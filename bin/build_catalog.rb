@@ -8,7 +8,7 @@
 # 1. Načte config + DB + instanci
 # 2. DataAggregator.aggregate → záznamy
 # 3. Renderer.render → tmp/catalog/{index.html,data.json,app.js,app.css}
-# 4. Upload na Surfer přes Surfer API (PUT /api/files/<path>, Net::HTTP)
+# 4. Upload na Surfer přes Surfer API (POST /api/files/<path>, Net::HTTP)
 #
 # Usage:
 #   ruby bin/build_catalog.rb                 # plný build + upload na PRODUKCI (katalog.zpravobot.news)
@@ -22,8 +22,10 @@
 #   ruby bin/build_catalog.rb --test          # zpravobot_test DB schema
 #
 # Surfer URL katalogu — v config/global.yml (infrastructure.catalog_prod_url /
-# catalog_test_url). Tokeny v env.sh:
-#   SURFER_TOKEN      prod access token (právo zápisu)
+# catalog_test_url). Přihlášení v env.sh:
+#   SURFER_USERNAME + SURFER_PASSWORD  prod, Surfer 7: jméno z Cloudronu a heslo
+#                     pro aplikace katalogu (HTTP Basic); mají přednost před tokenem
+#   SURFER_TOKEN      prod access token -- jen Surfer 6 a starší, Surfer 7 ho odmítne 401
 #   SURFER_TEST_TOKEN test access token
 #   SURFER_URL / SURFER_TEST_URL   volitelný env override URL z global.yml
 #
@@ -249,26 +251,28 @@ end # unless upload_only
 # ============================================================
 # Step 4 — Upload na Surfer (HTTP API)
 # ============================================================
-# Surfer access token se autentizuje proti Surfer API (/api/files/<path>),
-# ne proti /_webdav (to chce Basic auth s Cloudron heslem). Token jde buď
-# v hlavičce `Authorization: Bearer`, nebo jako `?access_token=` query param —
-# posíláme obojí kvůli kompatibilitě napříč verzemi Surferu.
+# Surfer 7 (od 26. 9. 2026 všechny naše) bere jen HTTP Basic: jméno z Cloudronu
+# + heslo pro aplikace. Access token (`?access_token=` / `Bearer`) odmítne 401;
+# ten zůstává jen pro Surfer 6 a starší.
 #
-# Prod:              SURFER_TOKEN       + infrastructure.catalog_prod_url
+# Prod:                 SURFER_USERNAME + SURFER_PASSWORD (jinak SURFER_TOKEN)
+#                       + infrastructure.catalog_prod_url
 # Test (--upload-test): SURFER_TEST_TOKEN + infrastructure.catalog_test_url
-# surfer_base = Surfer API host (bez subdir). Token v env.sh: SURFER_TOKEN (prod) / SURFER_TEST_TOKEN (test).
+# surfer_base = Surfer API host (bez subdir).
 if options[:target] == 'test'
-  surfer_token = ENV['SURFER_TEST_TOKEN']
-  token_var    = 'SURFER_TEST_TOKEN'
-  url_key      = 'infrastructure.catalog_test_url'
+  surfer_auth = { token: ENV['SURFER_TEST_TOKEN'].to_s }
+  auth_vars   = 'SURFER_TEST_TOKEN'
+  url_key     = 'infrastructure.catalog_test_url'
 else
-  surfer_token = ENV['SURFER_TOKEN']
-  token_var    = 'SURFER_TOKEN'
-  url_key      = 'infrastructure.catalog_prod_url'
+  user = ENV['SURFER_USERNAME'].to_s
+  pass = ENV['SURFER_PASSWORD'].to_s
+  surfer_auth = user.empty? || pass.empty? ? { token: ENV['SURFER_TOKEN'].to_s } : { user: user, password: pass }
+  auth_vars   = 'SURFER_USERNAME + SURFER_PASSWORD (nebo SURFER_TOKEN)'
+  url_key     = 'infrastructure.catalog_prod_url'
 end
 surfer_base = surfer_dir.empty? ? catalog_url : catalog_url.delete_suffix("/#{surfer_dir}")
 die "Chybí URL katalogu (global.yml #{url_key} nebo env override).", code: 2 if catalog_url.empty?
-die "Chybí #{token_var} v prostředí (env.sh). Upload nelze provést.", code: 2 if surfer_token.to_s.empty?
+die "Chybí #{auth_vars} v prostředí (env.sh). Upload nelze provést.", code: 2 if surfer_auth[:token] && surfer_auth[:token].empty?
 
 log "Upload na #{catalog_url} (#{options[:target]}) …"
 
@@ -284,9 +288,11 @@ CONTENT_TYPES = {
 
 # Surfer API očekává multipart/form-data s polem `file`. Cesta v URL určuje cíl,
 # `overwrite=true` povolí přepis existujícího souboru.
-def put_file(base, token, file_path, remote_name)
+def put_file(base, auth, file_path, remote_name)
   uri = URI("#{base}/api/files/#{remote_name}")
-  uri.query = URI.encode_www_form(access_token: token, newFilePath: remote_name)
+  params = { newFilePath: remote_name }
+  params = { access_token: auth[:token] }.merge(params) if auth[:token]
+  uri.query = URI.encode_www_form(params)
   ext = File.extname(remote_name)
 
   boundary = "----ZbnwCatalog#{Time.now.to_i}#{rand(1_000_000)}"
@@ -303,7 +309,11 @@ def put_file(base, token, file_path, remote_name)
   http.read_timeout = 30
 
   req = Net::HTTP::Post.new(uri)
-  req['Authorization'] = "Bearer #{token}"
+  if auth[:token]
+    req['Authorization'] = "Bearer #{auth[:token]}"
+  else
+    req.basic_auth(auth[:user], auth[:password])
+  end
   req['Content-Type']  = "multipart/form-data; boundary=#{boundary}"
   req.body = body
 
@@ -344,7 +354,7 @@ upload_files.each do |name|
 
   begin
     remote = surfer_dir.empty? ? name : "#{surfer_dir}/#{name}"
-    code, message = put_file(surfer_base, surfer_token, path, remote)
+    code, message = put_file(surfer_base, surfer_auth, path, remote)
     if (200..299).include?(code)
       log "  ✓ #{name} (HTTP #{code})"
     else
@@ -365,7 +375,7 @@ if stub_paths.any?
   stub_paths.each do |path|
     remote = "#{surfer_dir.empty? ? '' : "#{surfer_dir}/"}zdroj/#{File.basename(path)}"
     begin
-      code, message = put_file(surfer_base, surfer_token, path, remote)
+      code, message = put_file(surfer_base, surfer_auth, path, remote)
       if (200..299).include?(code)
         stub_ok += 1
       else
