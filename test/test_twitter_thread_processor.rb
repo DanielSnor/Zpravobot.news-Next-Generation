@@ -223,6 +223,75 @@ test("invalid bytes replaced with ?", true, sanitized.include?('?'))
 test("valid ASCII part preserved", true, sanitized.include?('Hello'))
 
 # =============================================================================
+# reconstruct_chain + dry_run
+# Testovací prostředí míří na tytéž Mastodon účty jako produkce a v jeho
+# schématu nic publikované není → bez dry_run by --dry-run doplnil vlákno naostro.
+# =============================================================================
+section("reconstruct_chain respektuje dry_run")
+
+require_relative '../lib/models/post'
+require_relative '../lib/models/author'
+
+class RecordingPublisher
+  attr_reader :published
+  def initialize = @published = []
+  def publish(text, media_ids: [], in_reply_to_id: nil)
+    @published << text
+    { 'id' => "m#{@published.length}" }
+  end
+end
+
+class ChainStateManager
+  attr_reader :marked
+  def initialize = @marked = []
+  def find_by_post_id(_source_id, _post_id) = nil
+  def mark_published(source_id, post_id, **) = @marked << post_id
+end
+
+class ChainAdapter
+  def fetch_single_post(tweet_id)
+    Post.new(platform: 'twitter', id: tweet_id, url: "https://x.com/alice/status/#{tweet_id}",
+             text: "tweet #{tweet_id}", published_at: Time.now,
+             author: Author.new(username: 'alice', full_name: 'alice', url: 'https://x.com/alice'))
+  end
+end
+
+def chain_processor(dry_run:)
+  pub = RecordingPublisher.new
+  sm = ChainStateManager.new
+  kwargs = { state_manager: sm, twitter_adapter: ChainAdapter.new, publisher: pub,
+             nitter_instance: 'https://nitter.example.com' }
+  kwargs[:dry_run] = dry_run unless dry_run.nil?
+  [Processors::TwitterThreadProcessor.new(**kwargs), pub, sm]
+end
+
+chain = [{ id: '111', username: 'alice', text_preview: 'prvni' }]
+
+begin
+  dry, dry_pub, dry_sm = chain_processor(dry_run: true)
+  dry_result = dry.send(:reconstruct_chain, 'alice_twitter', 'alice', chain)
+  test("dry_run: nic se nepublikuje", [], dry_pub.published)
+  test("dry_run: nic se neeviduje jako publikované", [], dry_sm.marked)
+  test("dry_run: bez in_reply_to", nil, dry_result)
+rescue ArgumentError => e
+  test("dry_run: konstruktor přijímá dry_run", 'ok', e.message)
+end
+
+live, live_pub, live_sm = chain_processor(dry_run: nil)
+live_result = live.send(:reconstruct_chain, 'alice_twitter', 'alice', chain)
+test("bez dry_run: chybějící tweet vlákna se publikuje", 1, live_pub.published.length)
+test("bez dry_run: eviduje se", ['111'], live_sm.marked)
+test("bez dry_run: vrací Mastodon ID", 'm1', live_result)
+
+section("TwitterTweetProcessor předá dry_run do vláken")
+require_relative '../lib/processors/twitter_tweet_processor'
+ttp = Processors::TwitterTweetProcessor.new(state_manager: ChainStateManager.new, config_loader: nil,
+                                             nitter_instance: 'https://nitter.example.com', dry_run: true)
+ttp.define_singleton_method(:build_publisher) { |_cfg| RecordingPublisher.new }
+built = ttp.send(:build_thread_processor, { source: { handle: 'alice' } })
+test("thread processor zdědí dry_run", true, built.instance_variable_get(:@dry_run))
+
+# =============================================================================
 # Summary
 # =============================================================================
 puts

@@ -444,7 +444,8 @@ module Processors
         twitter_adapter: twitter_adapter,
         publisher:       publisher,
         nitter_instance: nitter_inst,
-        url_domain:      url_domain
+        url_domain:      url_domain,
+        dry_run:         @dry_run
       )
     end
 

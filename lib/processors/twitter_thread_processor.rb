@@ -30,10 +30,13 @@ module Processors
     # @param publisher [Publishers::MastodonPublisher] For publishing missing tweets
     # @param nitter_instance [String] Nitter base URL
     # @param url_domain [String] Domain for rewriting Twitter URLs (default from config)
-    def initialize(state_manager:, twitter_adapter:, publisher:, nitter_instance:, url_domain: nil)
+    # @param dry_run [Boolean] Chybějící tweety vlákna jen zalogovat, nepublikovat
+    #   (testovací prostředí míří na tytéž Mastodon účty jako produkce)
+    def initialize(state_manager:, twitter_adapter:, publisher:, nitter_instance:, url_domain: nil, dry_run: false)
       @state_manager = state_manager
       @twitter_adapter = twitter_adapter
       @publisher = publisher
+      @dry_run = dry_run
       @nitter_instance = nitter_instance.chomp('/')
       @url_domain = (url_domain || Formatters::TWITTER_URL_DOMAIN).to_s.sub(%r{^https?://}, '').chomp('/')
     end
@@ -173,6 +176,11 @@ module Processors
           break
         end
         
+        if @dry_run
+          log_info("[#{source_id}] 🧵 DRY RUN - would publish missing chain tweet: #{tweet[:id]}")
+          next
+        end
+
         # Need to publish this missing tweet
         log_info("[#{source_id}] 🧵 Publishing missing chain tweet: #{tweet[:id]}")
         
