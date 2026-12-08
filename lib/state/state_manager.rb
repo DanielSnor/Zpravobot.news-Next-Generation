@@ -6,6 +6,7 @@ require_relative 'source_state_repository'
 require_relative 'activity_logger'
 require_relative 'edit_buffer_manager'
 require_relative 'media_fingerprint_repository'
+require_relative 'twitter_seen_repository'
 
 module State
   # Facade for all state management operations
@@ -31,6 +32,7 @@ module State
       @activity = ActivityLogger.new(@db)
       @edit_buffer = EditBufferManager.new(@db)
       @media_fingerprints = MediaFingerprintRepository.new(@db)
+      @twitter_seen = TwitterSeenRepository.new(@db)
     end
 
     # ============================================================
@@ -221,6 +223,32 @@ module State
     def cleanup_media_fingerprints(retention_hours: 96)
       ensure_connection
       @media_fingerprints.cleanup(retention_hours: retention_hours)
+    end
+
+    # ============================================================
+    # Twitter Seen (Nitter polling) — delegate to TwitterSeenRepository
+    # Chyby DB se záměrně NEpolykají: prázdná odpověď by znamenala
+    # „vše je nové" a zdroj by přehrál celou stránku timeline.
+    # ============================================================
+
+    def twitter_seen_any?(source_id)
+      ensure_connection
+      @twitter_seen.any?(source_id)
+    end
+
+    def twitter_seen_ids(source_id, tweet_ids)
+      ensure_connection
+      @twitter_seen.seen_ids(source_id, tweet_ids)
+    end
+
+    def touch_twitter_seen(source_id, tweet_ids)
+      ensure_connection
+      @twitter_seen.touch(source_id, tweet_ids)
+    end
+
+    def cleanup_twitter_seen(retention_days: 30)
+      ensure_connection
+      @twitter_seen.cleanup(retention_days: retention_days)
     end
   end
 end

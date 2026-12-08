@@ -47,10 +47,13 @@ require 'orchestrator'
 # Lockfile - prevents overlapping runs
 # ============================================================
 LOCKFILE = File.expand_path('../tmp/run_zbnw.lock', __dir__)
+# Twitter (Nitter polling) běží z vlastního cronu souběžně s ostatními
+# platformami — se společným zámkem by se oba běhy navzájem vyřazovaly.
+TWITTER_LOCKFILE = File.expand_path('../tmp/run_zbnw_twitter.lock', __dir__)
 
-def acquire_lock
-  FileUtils.mkdir_p(File.dirname(LOCKFILE))
-  @lock_file = File.open(LOCKFILE, File::RDWR | File::CREAT)
+def acquire_lock(path = LOCKFILE)
+  FileUtils.mkdir_p(File.dirname(path))
+  @lock_file = File.open(path, File::RDWR | File::CREAT)
   # flock vrací 0 při úspěchu (LOCK_NB), false při kolizi. Explicitní převod
   # na true/false brání křehkosti při budoucím refaktoru typu `== true`.
   @lock_file.flock(File::LOCK_NB | File::LOCK_EX) ? true : false
@@ -150,7 +153,8 @@ end
 # ============================================================
 # Acquire lock
 # ============================================================
-unless acquire_lock
+lock_path = options[:platform] == 'twitter' ? TWITTER_LOCKFILE : LOCKFILE
+unless acquire_lock(lock_path)
   warn 'Another instance is already running (lockfile present). Exiting.'
   exit 3
 end

@@ -16,6 +16,14 @@ mastodon:
 nitter:
   instance: http://your-nitter-instance:8080
 
+# Twitter přes Nitter polling místo IFTTT webhooků (runner: cron_zbnw.sh --platform twitter).
+# Vyjmenované zdroje převezme runner a jejich IFTTT webhooky se ignorují.
+#   sources: []                        # nic — vše přes IFTTT
+#   sources: [seznamzpravy_twitter]    # pilot
+#   sources: all                       # všechny twitterové zdroje
+nitter_polling:
+  sources: []
+
 # Twitter URL handling
 twitter:
   url_domain: xcancel.com

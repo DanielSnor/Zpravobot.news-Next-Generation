@@ -39,6 +39,20 @@ module Orchestrator
   attr_reader :config_loader, :state_manager, :stats
   VALID_PLATFORMS = %w[twitter bluesky rss youtube].freeze
 
+  # Nitter polling: kolik nových tweetů zpracovat v jednom běhu na zdroj.
+  # Zbytek se NEoznačí jako viděný, takže přijde v dalším běhu — nic se nezahazuje
+  # (na rozdíl od max_posts_per_run, který u ostatních platforem bere jen nejnovější).
+  TWITTER_MAX_NEW_PER_RUN = 50
+
+  # Jak dlouho držet viděný tweet v evidenci od posledního výskytu ve feedu.
+  TWITTER_SEEN_RETENTION_DAYS = 30
+
+  # Cron pouští runner v pevném taktu, ale last_check se zapisuje až po zpracování
+  # zdroje — o pár sekund později než minule. Bez tolerance pak „uplynulo 599 s
+  # z 600" zdroj odloží o celý další takt (změřeno 8. 12. 2026: Bluesky s 10 min
+  # chodil po 20, RSS s 15 po 20).
+  DUE_TOLERANCE_SECONDS = 60
+
   def initialize(config_dir: 'config', schema: nil, first_run: false, verbose: false)
     @config_dir = config_dir
     @config_loader = Config::ConfigLoader.new(config_dir)
@@ -109,6 +123,8 @@ module Orchestrator
     sources = @config_loader.load_all_sources
     sources = sources.select { |s| s.dig(:scheduling, :priority) == priority } if priority
     sources = sources.reject { |s| s[:platform] == exclude_platform } if exclude_platform
+    sources = drop_ifttt_twitter_sources(sources)
+    cleanup_twitter_seen if sources.any? { |s| s[:platform].to_s == 'twitter' }
 
     log_info("Found #{sources.length} enabled sources")
 
@@ -137,6 +153,10 @@ module Orchestrator
     @state_manager.connect
     source_data = @config_loader.load_source(source_id)
     source = Config::SourceConfig.new(source_data)
+    if source.platform.to_s == 'twitter' && !source.nitter_polling?
+      log_warn("[#{source_id}] Twitter source is handled by IFTTT (not in nitter_polling.sources), skipping")
+      return @stats
+    end
     process_source(source)
 
     log_info("Source complete: #{@stats}")
@@ -161,6 +181,8 @@ module Orchestrator
 
     @state_manager.connect
     sources = @config_loader.load_sources_by_platform(platform)
+    sources = drop_ifttt_twitter_sources(sources)
+    cleanup_twitter_seen if platform == 'twitter'
 
     log_info("Found #{sources.length} sources for #{platform}")
 
@@ -201,6 +223,11 @@ module Orchestrator
     @state_manager.mark_check_success(source.id, posts_published: 0)
     return
     end
+
+    # Twitter jde přes Nitter polling se vlastní evidencí viděných tweetů;
+    # první běh zdroje sám jen zaseeduje (obdoba --first-run), takže ho
+    # process_first_run neobsluhuje.
+    return process_twitter_polling(source) if source.platform.to_s == 'twitter'
 
     if @first_run
     return process_first_run(source)
@@ -333,6 +360,100 @@ module Orchestrator
     :rate_limited
   end
 
+  # ============================================
+  # Nitter polling (náhrada IFTTT webhooků)
+  # ============================================
+
+  # Stáhne timeline zdroje z /with_replies/rss a zpracuje tweety, které ještě
+  # neviděl. O novosti rozhoduje evidence twitter_seen_tweets, NE čas:
+  # retweet nese datum původního tweetu a filtr `published_at > last_success`
+  # by ho zahodil.
+  #
+  # - první běh zdroje: vše na první stránce se jen označí jako viděné (přepnutí
+  #   z IFTTT nesmí přehrát, co už vyšlo, ani připnutý tweet)
+  # - cizí odpovědi se odbydou před stažením z Nitteru (nestojí TweetDetail volání)
+  # - zpracování od nejstaršího, bez zahazování; strop TWITTER_MAX_NEW_PER_RUN
+  #   jen odkládá zbytek do dalšího běhu
+  # - rate limit Mastodonu: zbytek zůstane neviděný a přijde příště
+  def process_twitter_polling(source)
+    adapter = create_adapter(source)
+    seeded = @state_manager.twitter_seen_any?(source.id)
+
+    posts = if seeded
+      # Další stránka jen tehdy, když ani nejstarší položka stránky ještě není známá.
+      # (Kontrola „cokoli na stránce" by nefungovala — připnutý tweet je nahoře vždy.)
+      adapter.fetch_timeline do |page|
+        @state_manager.twitter_seen_ids(source.id, [page.last.id]).any?
+      end
+    else
+      adapter.fetch_timeline(max_pages: 1)
+    end
+
+    posts = posts.select(&:id).uniq { |p| p.id.to_s }
+    ids = posts.map { |p| p.id.to_s }
+    @state_manager.log_fetch(source.id, posts_found: posts.length)
+
+    unless seeded
+      @state_manager.touch_twitter_seen(source.id, ids)
+      log_info("[#{source.id}] Nitter polling start: #{ids.length} tweets marked as seen, nothing published")
+      @state_manager.mark_check_success(source.id, posts_published: 0)
+      return
+    end
+
+    seen = @state_manager.twitter_seen_ids(source.id, ids)
+    if seen.empty? && posts.any?
+      log_warn("[#{source.id}] No known tweet in fetched timeline — older tweets may have been missed")
+    end
+
+    # Feed je od nejnovější položky timeline → otočit = zpracovat od nejstarší
+    fresh = posts.reject { |p| seen.include?(p.id.to_s) }.reverse
+    external, candidates = fresh.partition(&:external_reply?)
+
+    # Známým obnovit last_seen_at (drží připnuté tweety v evidenci),
+    # cizí odpovědi rovnou odbýt
+    @state_manager.touch_twitter_seen(source.id, seen.to_a + external.map { |p| p.id.to_s })
+
+    if candidates.length > TWITTER_MAX_NEW_PER_RUN
+      log_warn("[#{source.id}] #{candidates.length} new tweets, processing oldest #{TWITTER_MAX_NEW_PER_RUN}, rest next run")
+      candidates = candidates.first(TWITTER_MAX_NEW_PER_RUN)
+    end
+
+    log_info("[#{source.id}] Timeline: #{posts.length} items, #{candidates.length} new, #{external.length} external replies skipped")
+
+    published_count = 0
+    candidates.each_with_index do |post, index|
+      break if $shutdown_requested
+
+      result = process_twitter_post(source, post)
+      if result == :rate_limited
+        log_warn("[#{source.id}] Rate limited — #{candidates.length - index} tweets left for next run")
+        break
+      end
+
+      @state_manager.touch_twitter_seen(source.id, [post.id.to_s])
+      published_count += 1 if result == :published
+    end
+
+    @state_manager.mark_check_success(source.id, posts_published: published_count)
+  end
+
+  # Twitterové zdroje, které nejsou v global.yml nitter_polling.sources,
+  # dál obsluhuje IFTTT webhook — runner je přeskočí.
+  def drop_ifttt_twitter_sources(sources)
+    ifttt, rest = sources.partition do |s|
+      s[:platform].to_s == 'twitter' && !Config::SourceConfig.new(s).nitter_polling?
+    end
+    log_info("Skipping #{ifttt.length} Twitter sources handled by IFTTT") if ifttt.any?
+    rest
+  end
+
+  def cleanup_twitter_seen
+    removed = @state_manager.cleanup_twitter_seen(retention_days: TWITTER_SEEN_RETENTION_DAYS)
+    log_info("Twitter seen cleanup: #{removed} old entries removed") if removed.to_i.positive?
+  rescue StandardError => e
+    log_warn("Twitter seen cleanup failed: #{e.message}")
+  end
+
   # Extract tweet ID from URL — handles all known formats:
   #   https://twitter.com/user/status/123456
   #   https://x.com/user/status/123456
@@ -383,7 +504,7 @@ module Orchestrator
 
     last_check = Time.parse(last_check) if last_check.is_a?(String)
     interval = source.interval_minutes * 60
-    Time.now - last_check >= interval
+    Time.now - last_check >= interval - DUE_TOLERANCE_SECONDS
   end
 
   def skip_maintenance_window?(source)

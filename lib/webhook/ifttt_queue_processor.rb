@@ -421,6 +421,13 @@ module Webhook
         log "No config found for payload (bot_id=#{payload['bot_id']}, username=#{payload['username']}), skipping", level: :warn
         return :skipped
       end
+      # Zdroj převzal Nitter polling (global.yml nitter_polling.sources) → webhook
+      # jen odložit, jinak by tentýž tweet publikovaly obě cesty.
+      if nitter_polling_source?(parsed.bot_config)
+        log "Nitter polling active for '#{parsed.source_id}' → webhook @#{parsed.username}/#{parsed.post_id} ignored"
+        return :skipped
+      end
+
       log "Processing: @#{parsed.username}/#{parsed.post_id} for bot '#{parsed.bot_id}'#{force_tier2 ? ' [force_tier2]' : ''}"
 
       # Step 2: Edit detection
@@ -638,6 +645,14 @@ module Webhook
       else
         config
       end
+    end
+
+    # @param bot_config [Hash, nil] sloučená konfigurace zdroje (global → platform → source)
+    # @return [Boolean] true, pokud zdroj obsluhuje Nitter polling místo webhooků
+    def nitter_polling_source?(bot_config)
+      return false unless bot_config.is_a?(Hash)
+
+      Config::SourceConfig.new(bot_config).nitter_polling?
     end
 
     def safe_load_source(source_id)

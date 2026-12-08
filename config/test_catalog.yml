@@ -492,6 +492,13 @@ tests:
     exit_code_reliable: true
     description: "IftttQueueProcessor: partition, extract helpers, detect authors, constants (no DB)"
 
+  test_nitter_polling:
+    file: test/test_nitter_polling.rb
+    category: unit
+    tags: [offline, twitter, nitter, orchestrator, ifttt]
+    exit_code_reliable: true
+    description: "Nitter polling místo IFTTT: přepínač, with_replies + stránkování, seed, retweety, cizí odpovědi, rate limit (no DB/HTTP)"
+
   test_recurring_warnings_check:
     file: test/test_recurring_warnings_check.rb
     category: unit

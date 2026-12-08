@@ -128,7 +128,12 @@ processing:
 # ------------------------------------------------------------
 scheduling:
   priority: normal
-  interval_minutes: 15
+  # Interval podle priority zdroje (minuty). Vlastní `interval_minutes`
+  # ve zdroji má přednost. high = 10 odpovídá mezipaměti Nitteru (rssMinutes).
+  priority_intervals:
+    high: 10
+    normal: 20
+    low: 50
   max_posts_per_run: 10
 
 # ------------------------------------------------------------

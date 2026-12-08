@@ -48,6 +48,18 @@ module Adapters
 
     USER_AGENT = 'Zpravobot/1.0 (+https://zpravobot.news)'
 
+    # Nitter polling (náhrada IFTTT): /with_replies/rss volá UserTweetsAndReplies,
+    # který má u X 10× vyšší limit než UserTweets za /rss (500 vs 50 / 15 min / účet).
+    TIMELINE_PATH = 'with_replies/rss'
+
+    # Kolik stránek (po ~20 položkách) nejvýš projít, když se poslední známý tweet
+    # nenašel na první stránce (dávka retweetů, hodně odpovědí cizím).
+    TIMELINE_MAX_PAGES = 3
+
+    # Timeline se nepodařilo stáhnout (HTTP chyba nebo síť) — volající to má
+    # zaznamenat jako chybu zdroje, ne jako úspěšný běh bez nových tweetů.
+    class FeedError < StandardError; end
+
     attr_reader :handle, :nitter_instance
 
     # Initialize adapter
@@ -91,6 +103,63 @@ module Adapters
       posts = posts.first(limit)
 
       log "Returning #{posts.length} posts after filtering", level: :success
+      posts
+    end
+
+    # ============================================
+    # Timeline Fetch (Nitter polling)
+    # ============================================
+
+    # Stáhne timeline z /{handle}/with_replies/rss, případně víc stránek.
+    #
+    # Vrací VŠECHNY položky včetně odpovědí cizím účtům — co z nich publikovat,
+    # rozhoduje volající (Post#external_reply?). Pořadí je pořadí feedu, tedy
+    # od nejnovější položky timeline; retweet má v RSS datum PŮVODNÍHO tweetu,
+    # takže podle published_at řadit nelze.
+    #
+    # Stránkování: blok dostane posty každé stránky; vrátí-li true (stránka už
+    # obsahuje známý tweet), další stránka se nestahuje. Bez bloku jen 1 stránka.
+    #
+    # @param max_pages [Integer] strop počtu stránek
+    # @yieldparam page_posts [Array<Post>] posty právě stažené stránky
+    # @yieldreturn [Boolean] true = dohnáno, dál nestránkovat
+    # @return [Array<Post>]
+    # @raise [FeedError] když selže první stránka
+    def fetch_timeline(max_pages: TIMELINE_MAX_PAGES)
+      posts = []
+      cursor = nil
+
+      max_pages.times do |page|
+        url = timeline_url(cursor)
+        response = begin
+          HttpClient.get(url)
+        rescue StandardError => e
+          raise FeedError, "Fetch error for #{url}: #{e.message}" if page.zero?
+
+          log "Fetch error on page #{page + 1} (#{e.message}), stopping pagination", level: :warn
+          break
+        end
+
+        unless response.code.to_i == 200
+          raise FeedError, "HTTP #{response.code} for #{url}" if page.zero?
+
+          log "HTTP #{response.code} on page #{page + 1}, stopping pagination", level: :warn
+          break
+        end
+
+        xml = response.body.to_s.dup.force_encoding('UTF-8').scrub('?')
+        page_posts = parse_rss(xml).filter_map { |item| convert_to_post(item) }
+        posts.concat(page_posts)
+        log "Timeline @#{handle} page #{page + 1}: #{page_posts.length} items"
+
+        break if page_posts.empty?
+        break unless block_given?
+        break if yield(page_posts)
+
+        cursor = response['min-id']
+        break if cursor.nil? || cursor.strip.empty?
+      end
+
       posts
     end
 
@@ -140,6 +209,13 @@ module Adapters
     end
 
     private
+
+    def timeline_url(cursor)
+      url = "#{nitter_instance}/#{handle}/#{TIMELINE_PATH}"
+      return url unless cursor
+
+      "#{url}?cursor=#{URI.encode_www_form_component(cursor)}"
+    end
 
     # ============================================
     # HTTP Fetching (uses HttpClient from Phase 1)

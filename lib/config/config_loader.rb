@@ -70,6 +70,7 @@ module Config
       end
       configs << source_config
       merged = @merger.merge(*configs)
+      merged = apply_priority_intervals(merged, source_config)
       # Resolve Mastodon credentials
       credentials_loader = method(:mastodon_credentials)
       @credentials_resolver.resolve(merged, credentials_loader, load_global)
@@ -218,6 +219,25 @@ module Config
     def load_global
       @global ||= load_yaml('global.yml') || {}
     end
+
+    # Platforma může v `scheduling.priority_intervals` určit interval podle
+    # priority zdroje (např. twitter: high 10, normal 20, low 50). Rozhodnout to
+    # jde jen tady: po sloučení už nejde poznat, jestli `interval_minutes` přišel
+    # z global.yml (tam je vždy), nebo ho zdroj nastavil sám.
+    # Pořadí: vlastní interval zdroje → tabulka priorit → sloučený interval.
+    def apply_priority_intervals(merged, source_config)
+      table = merged.dig(:scheduling, :priority_intervals)
+      return merged unless table.is_a?(Hash) && !table.empty?
+      return merged if source_config.dig(:scheduling, :interval_minutes)
+
+      priority = (merged.dig(:scheduling, :priority) || 'normal').to_s
+      minutes = table[priority.to_sym]
+      return merged unless minutes
+
+      # Nový hash: merged[:scheduling] může být tentýž objekt jako v cache platformy
+      merged[:scheduling] = merged[:scheduling].merge(interval_minutes: minutes)
+      merged
+    end
     def load_platform(platform)
       return @platforms[platform] if @platforms.key?(platform)
       @platforms[platform] = load_yaml("platforms/#{platform}.yml") || {}
@@ -348,6 +368,21 @@ module Config
     end
     def nitter_instance
       @data.dig(:source, :nitter_instance) || ENV['NITTER_INSTANCE']
+    end
+
+    # Twitter přes Nitter polling místo IFTTT webhooků.
+    # Řídí se JEDINÝM klíčem v global.yml (merguje se do každého zdroje):
+    #   nitter_polling:
+    #     sources: all                      # všechny twitterové zdroje
+    #     sources: [seznamzpravy_twitter]   # pilot — jen vyjmenované
+    # Bez klíče (nebo prázdný seznam) = vše dál přes IFTTT.
+    def nitter_polling?
+      return false unless platform.to_s == 'twitter'
+
+      sources = @data.dig(:nitter_polling, :sources)
+      return true if sources.to_s.strip.downcase == 'all'
+
+      Array(sources).map { |s| s.to_s.strip }.include?(id.to_s)
     end
 
     # Target
