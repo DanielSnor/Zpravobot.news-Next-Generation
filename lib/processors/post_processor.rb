@@ -441,6 +441,32 @@ module Processors
     # @param fallback_url [String, nil] URL to append when trimming occurs and no trailing URL is present.
     #   Used for platforms (Twitter, Bluesky) where the formatter does not add a URL for regular posts,
     #   and for cases where url_already_in_content? prevented appending the URL at formatting time.
+    # Length the post text of a given source is trimmed to. Shared with thread chain
+    # reconstruction (TwitterThreadProcessor), so both paths respect the limit of the
+    # instance the bot lives on (e.g. mastodonczech.cz = 500, zpravobot.news = 2500).
+    #
+    # Priority: truncation.max_length (instance-specific) > formatting.max_length > processing.max_length > 500
+    # truncation.max_length is a hard per-bot limit matching the Mastodon instance character limit — trim exactly to it.
+    # processing.max_length is a platform-level soft limit (e.g. 2400 for Twitter) — trim to 90% of it
+    # to leave headroom for post-trim additions (URL rewriting, video fallback URLs, etc.).
+    # Standard Mastodon limit (≤500) uses exact value — no headroom factor needed.
+    # @param source_config [Hash] Source configuration
+    # @return [Integer]
+    def self.content_max_length(source_config)
+      processing = source_config[:processing] || {}
+      formatting = source_config[:formatting] || {}
+      truncation = source_config[:truncation] || {}
+
+      soft_max = truncation[:max_length] || formatting[:max_length] || processing[:max_length] || 500
+      if truncation[:max_length]
+        soft_max              # Hard per-bot limit: use exactly
+      elsif soft_max > 500
+        (soft_max * 0.9).to_i # High soft limit (e.g. Twitter 2400): apply 90% headroom
+      else
+        soft_max              # Standard Mastodon limit (≤500): use exactly
+      end
+    end
+
     def process_content(text, source_config, fallback_url: nil)
       return text unless defined?(Processors::ContentProcessor)
 
@@ -448,19 +474,7 @@ module Processors
       formatting = source_config[:formatting] || {}
       truncation = source_config[:truncation] || {}
 
-      # Priority: truncation.max_length (instance-specific) > formatting.max_length > processing.max_length > 500
-      # truncation.max_length is a hard per-bot limit matching the Mastodon instance character limit — trim exactly to it.
-      # processing.max_length is a platform-level soft limit (e.g. 2400 for Twitter) — trim to 90% of it
-      # to leave headroom for post-trim additions (URL rewriting, video fallback URLs, etc.).
-      # Standard Mastodon limit (≤500) uses exact value — no headroom factor needed.
-      soft_max = truncation[:max_length] || formatting[:max_length] || processing[:max_length] || 500
-      max_length = if truncation[:max_length]
-                     soft_max              # Hard per-bot limit: use exactly
-                   elsif soft_max > 500
-                     (soft_max * 0.9).to_i # High soft limit (e.g. Twitter 2400): apply 90% headroom
-                   else
-                     soft_max              # Standard Mastodon limit (≤500): use exactly
-                   end
+      max_length = self.class.content_max_length(source_config)
       strategy = (processing[:trim_strategy] || 'smart').to_sym
       tolerance = processing[:smart_tolerance_percent] || 12
 

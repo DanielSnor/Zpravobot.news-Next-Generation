@@ -445,7 +445,8 @@ module Processors
         publisher:       publisher,
         nitter_instance: nitter_inst,
         url_domain:      url_domain,
-        dry_run:         @dry_run
+        dry_run:         @dry_run,
+        max_length:      PostProcessor.content_max_length(source_config)
       )
     end
 

@@ -13,6 +13,7 @@ require 'net/http'
 require 'uri'
 require_relative '../utils/http_client'
 require_relative '../formatters/universal_formatter'
+require_relative 'content_processor'
 require_relative '../support/loggable'
 
 module Processors
@@ -32,11 +33,15 @@ module Processors
     # @param url_domain [String] Domain for rewriting Twitter URLs (default from config)
     # @param dry_run [Boolean] Chybějící tweety vlákna jen zalogovat, nepublikovat
     #   (testovací prostředí míří na tytéž Mastodon účty jako produkce)
-    def initialize(state_manager:, twitter_adapter:, publisher:, nitter_instance:, url_domain: nil, dry_run: false)
+    # @param max_length [Integer, nil] Trim limit for missing chain tweets, the same one the
+    #   source's regular posts use (PostProcessor.content_max_length); nil = no trimming
+    def initialize(state_manager:, twitter_adapter:, publisher:, nitter_instance:, url_domain: nil, dry_run: false,
+                   max_length: nil)
       @state_manager = state_manager
       @twitter_adapter = twitter_adapter
       @publisher = publisher
       @dry_run = dry_run
+      @max_length = max_length
       @nitter_instance = nitter_instance.chomp('/')
       @url_domain = (url_domain || Formatters::TWITTER_URL_DOMAIN).to_s.sub(%r{^https?://}, '').chomp('/')
     end
@@ -266,16 +271,24 @@ module Processors
     # @param post [Post] Post object
     # @return [String] Formatted text
     def format_chain_tweet(post)
-      text = sanitize_encoding(post.text || '')
+      text = sanitize_encoding(post.text || '').strip
 
-      # Add source URL at the end
+      # The tweet link belongs at the end. If the text already ends with it, take it
+      # off and re-attach it after trimming so the trim cannot cut it.
       url = post.url&.gsub(/twitter\.com|x\.com/, @url_domain)
-      
-      if url && !text.include?(url)
-        text = "#{text}\n\n#{url}"
+      if url && text.end_with?(url)
+        text = text.delete_suffix(url).rstrip
       end
-      
-      text.strip
+      suffix = url && !text.include?(url) ? "\n\n#{url}" : ''
+
+      # Missing chain tweets bypass PostProcessor, so trim here to the source's limit —
+      # otherwise a bot on an instance with a 500-char limit gets the status rejected.
+      budget = @max_length && (@max_length - suffix.length)
+      if budget && text.length > budget
+        text = Processors::ContentProcessor.new(max_length: budget).process(text)
+      end
+
+      "#{text}#{suffix}".strip
     end
     
     # Upload media attachments

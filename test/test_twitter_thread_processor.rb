@@ -292,6 +292,94 @@ built = ttp.send(:build_thread_processor, { source: { handle: 'alice' } })
 test("thread processor zdědí dry_run", true, built.instance_variable_get(:@dry_run))
 
 # =============================================================================
+# Délka doplňovaného tweetu vlákna
+# Chybějící tweet vlákna jde do Mastodonu mimo PostProcessor, takže ho nic
+# nezkrátilo. 8.12.2026 mastodonczech.cz (limit 500) odmítl 552znakový tweet
+# ČT24 živě bota telekafkycky (truncation.max_length: 500) a vlákno přišlo
+# o jeden díl. Limit se bere ze zdroje stejně jako u běžných postů —
+# zpravobot.news má 2500, tam se 552 znaků zkracovat nesmí.
+# =============================================================================
+section("format_chain_tweet drží limit zdroje")
+
+long_text = ('Vláda dnes projednala návrh rozpočtu na příští rok, schodek má činit zhruba ' \
+             'tři sta miliard korun. Opozice kritizuje výdaje na dopravu i obranu. ') * 4
+long_text = long_text.strip
+chain_post = lambda do |text, id = '777'|
+  Post.new(platform: 'twitter', id: id, url: "https://x.com/ct24zive/status/#{id}",
+           text: text, published_at: Time.now,
+           author: Author.new(username: 'ct24zive', full_name: 'ČT24', url: 'https://x.com/ct24zive'))
+end
+
+def limited_processor(max_length, adapter: ChainAdapter.new, publisher: RecordingPublisher.new)
+  Processors::TwitterThreadProcessor.new(state_manager: ChainStateManager.new, twitter_adapter: adapter,
+                                         publisher: publisher, nitter_instance: 'https://nitter.example.com',
+                                         max_length: max_length)
+end
+
+fmt = limited_processor(500)
+expected_url = "https://#{fmt.url_domain}/ct24zive/status/777"
+
+test("fixture: text je delší než 500", true, long_text.length > 500)
+long_out = fmt.send(:format_chain_tweet, chain_post.call(long_text))
+test("dlouhý tweet: výsledek má nejvýš 500 znaků", true, long_out.length <= 500)
+test("dlouhý tweet: končí odkazem na tweet", true, long_out.end_with?(expected_url))
+test("dlouhý tweet: začátek textu zůstal", true, long_out.start_with?('Vláda dnes projednala'))
+
+# Bez vět se zkracuje po slovech těsně k limitu → odkaz se musí odečíst z rozpočtu
+words_text = ('zpráva ' * 100).strip
+words_out = fmt.send(:format_chain_tweet, chain_post.call(words_text))
+test("text bez vět: výsledek má nejvýš 500 znaků", true, words_out.length <= 500)
+test("text bez vět: končí odkazem na tweet", true, words_out.end_with?(expected_url))
+
+short_out = fmt.send(:format_chain_tweet, chain_post.call('Krátký tweet.'))
+test("krátký tweet: beze změny + odkaz", "Krátký tweet.\n\n#{expected_url}", short_out)
+
+with_url = "#{long_text}\n\n#{expected_url}"
+with_url_out = fmt.send(:format_chain_tweet, chain_post.call(with_url))
+test("dlouhý tweet s odkazem v textu: nejvýš 500 znaků", true, with_url_out.length <= 500)
+test("dlouhý tweet s odkazem v textu: odkaz zůstal", true, with_url_out.include?(expected_url))
+
+class LongChainAdapter
+  def initialize(text) = @text = text
+  def fetch_single_post(tweet_id)
+    Post.new(platform: 'twitter', id: tweet_id, url: "https://x.com/ct24zive/status/#{tweet_id}",
+             text: @text, published_at: Time.now,
+             author: Author.new(username: 'ct24zive', full_name: 'ČT24', url: 'https://x.com/ct24zive'))
+  end
+end
+long_pub = RecordingPublisher.new
+long_proc = limited_processor(500, adapter: LongChainAdapter.new(long_text), publisher: long_pub)
+long_proc.send(:reconstruct_chain, 'ct24zive_twitter', 'ct24zive', [{ id: '777', username: 'ct24zive', text_preview: 'x' }])
+test("reconstruct_chain: publikuje se tweet do 500 znaků", [true],
+     long_pub.published.map { |t| t.length <= 500 })
+
+section("zpravobot.news (2500): 552 znaků se nezkracuje")
+big = limited_processor(2160)
+big_out = big.send(:format_chain_tweet, chain_post.call(long_text))
+test("limit 2160: text celý + odkaz", "#{long_text}\n\n#{expected_url}", big_out)
+nolimit_out = chain_processor(dry_run: nil).first.send(:format_chain_tweet, chain_post.call(long_text))
+test("bez limitu: text celý + odkaz", "#{long_text}\n\n#{expected_url}", nolimit_out)
+
+section("limit vlákna = limit běžných postů zdroje")
+require_relative '../lib/processors/post_processor'
+cml = ->(cfg) { Processors::PostProcessor.content_max_length(cfg) }
+test("truncation.max_length 500 (jiná instance) → 500", 500,
+     cml.call({ truncation: { max_length: 500 }, processing: { max_length: 2400 } }))
+test("twitter platforma processing.max_length 2400 → 2160", 2160, cml.call({ processing: { max_length: 2400 } }))
+test("nic nenastaveno → 500", 500, cml.call({}))
+
+limit_ttp = Processors::TwitterTweetProcessor.new(state_manager: ChainStateManager.new, config_loader: nil,
+                                                   nitter_instance: 'https://nitter.example.com')
+limit_ttp.define_singleton_method(:build_publisher) { |_cfg| RecordingPublisher.new }
+built500 = limit_ttp.send(:build_thread_processor,
+                          { source: { handle: 'ct24zive' }, truncation: { max_length: 500 },
+                            processing: { max_length: 2400 } })
+test("build_thread_processor: zdroj na instanci s 500 → 500", 500, built500.instance_variable_get(:@max_length))
+built2160 = limit_ttp.send(:build_thread_processor,
+                           { source: { handle: 'alice' }, processing: { max_length: 2400 } })
+test("build_thread_processor: zpravobot.news zdroj → 2160", 2160, built2160.instance_variable_get(:@max_length))
+
+# =============================================================================
 # Summary
 # =============================================================================
 puts
