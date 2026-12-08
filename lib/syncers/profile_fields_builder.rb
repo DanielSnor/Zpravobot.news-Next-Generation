@@ -40,6 +40,15 @@ module Syncers
     VALID_RETENTION_DAYS = [7, 14, 30, 90, 180].freeze
     MANAGED_BY = '@zpravobot@zpravobot.news'
 
+    # Placeholder for a missing field value (e.g. no website). Em dash is the
+    # established convention on zpravobot.news (61 bots on 2026-12-08).
+    EMPTY_FIELD_VALUE = '—'
+
+    # Current web: values that mean "no website" and must be replaced by
+    # EMPTY_FIELD_VALUE on sync: the former sync placeholder '""' and
+    # hand-written dashes. Compared after strip.
+    EMPTY_WEB_MARKERS = ['', '""', '-', '--', '—'].freeze
+
     # Mastodon hard limit for a single field value (characters).
     MASTODON_FIELD_VALUE_MAX = 255
 
@@ -93,7 +102,7 @@ module Syncers
                   else
                     extract_web_value(current_fields)
                   end
-      web_value = '""' if web_value.empty?
+      web_value = EMPTY_FIELD_VALUE if web_value.empty?
 
       [
         { name: field_prefix,       value: sanitize_url_field(build_profile_url(handle)) },
@@ -105,11 +114,12 @@ module Syncers
 
     # Extract the current web: field value from Mastodon fields.
     # @param fields [Array<Hash>] Current fields (each with :name and :value)
-    # @return [String] Web value, or '""' if absent/empty
+    # @return [String] Web value, or EMPTY_FIELD_VALUE if absent/empty
+    #   (including legacy placeholders listed in EMPTY_WEB_MARKERS)
     def extract_web_value(fields)
       web_field = fields.find { |f| f[:name].downcase.start_with?('web') }
       value = web_field&.dig(:value)&.strip
-      (value.nil? || value.empty?) ? '""' : value.chomp('/')
+      (value.nil? || EMPTY_WEB_MARKERS.include?(value)) ? EMPTY_FIELD_VALUE : value.chomp('/')
     end
 
     # Build the SPRAVUJE field value, e.g. "@zpravobot@zpravobot.news z X".
@@ -153,7 +163,7 @@ module Syncers
     #
     # Rejects any URL whose scheme is not http or https (e.g. javascript:,
     # data:, vbscript:). Returns '' for blank or unparseable input so the
-    # caller can fall back to '""'.
+    # caller can fall back to EMPTY_FIELD_VALUE.
     #
     # @param url [String, nil]
     # @return [String] sanitized http/https URL, or ''
