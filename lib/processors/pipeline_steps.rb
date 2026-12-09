@@ -86,8 +86,12 @@ module Processors
 
   # Step 2: Content filtering (replies, reposts, banned phrases)
   class ContentFilterStep
+    # @param thread_parent_published [Boolean] předchozí díl vlákna už z tohoto
+    #   zdroje vyšel (známe jeho Mastodon ID). Pokračování pak nemusí obsahovat
+    #   required_keywords — vlákno @drozd začíná „DROZD: Řecko…“, další díly
+    #   to slovo nemají a bez dědění by se zpráva uřízla. banned_phrases platí dál.
     # @return [String, nil] skip reason or nil
-    def call(post, source_config)
+    def call(post, source_config, thread_parent_published: false)
       filtering = source_config[:filtering] || {}
 
       # Reply handling
@@ -111,12 +115,12 @@ module Processors
       end
 
       # Content-based filtering
-      check_content_filters(post, filtering)
+      check_content_filters(post, filtering, skip_required: thread_parent_published)
     end
 
     private
 
-    def check_content_filters(post, filtering)
+    def check_content_filters(post, filtering, skip_required: false)
       content_parts = []
       content_parts << post.text if post.text
       content_parts << post.title if post.title
@@ -131,7 +135,7 @@ module Processors
       end
 
       required = filtering[:required_keywords] || []
-      if required.any? && !matches_all?(combined_content, required)
+      if !skip_required && required.any? && !matches_all?(combined_content, required)
         return 'missing_required_keyword'
       end
 

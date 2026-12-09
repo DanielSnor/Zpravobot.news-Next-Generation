@@ -218,6 +218,30 @@ config_banned2 = { filtering: { banned_phrases: ['spam'] } }
 test("Banned phrase in title detected", 'banned_phrase',
      filter.call(post_title_url, config_banned2))
 
+section("ContentFilterStep: pokračování vlákna dědí required_keywords")
+# Vlákno @drozd začíná „DROZD: Řecko…“, další díly to slovo nemají.
+# Když předchozí díl z tohoto zdroje prokazatelně vyšel, pokračování projde;
+# zakázaná slova platí dál.
+
+thread_cfg = { filtering: { required_keywords: [{ type: 'regex', pattern: '\\A[^\\p{L}\\p{N}]*DROZD\\b', flags: '' }],
+                            banned_phrases: ['reklama'] } }
+continuation = MockPost.new(is_reply: true, is_thread_post: true,
+                            text: 'V Athénách bude omezen provoz městské hromadné dopravy.')
+inherit_call = lambda do |post, cfg, published|
+  filter.call(post, cfg, thread_parent_published: published)
+rescue ArgumentError => e
+  "ArgumentError: #{e.message}"
+end
+test("pokračování s vydaným rodičem projde bez klíčového slova", nil,
+     inherit_call.call(continuation, thread_cfg, true))
+test("pokračování bez vydaného rodiče klíčové slovo potřebuje", 'missing_required_keyword',
+     inherit_call.call(continuation, thread_cfg, false))
+test("bez parametru se chová jako dřív (nedědí)", 'missing_required_keyword',
+     filter.call(continuation, thread_cfg))
+banned_cont = MockPost.new(is_reply: true, is_thread_post: true, text: 'Placená reklama na zájezd.')
+test("dědění neuvolní zakázaná slova", 'banned_phrase',
+     inherit_call.call(banned_cont, thread_cfg, true))
+
 section("ContentFilterStep: Empty/No Filtering")
 
 post_normal = MockPost.new(text: 'Normal post')

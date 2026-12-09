@@ -35,9 +35,14 @@ module Processors
     #   (testovací prostředí míří na tytéž Mastodon účty jako produkce)
     # @param max_length [Integer, nil] Trim limit for missing chain tweets, the same one the
     #   source's regular posts use (PostProcessor.content_max_length); nil = no trimming
+    # @param chain_filter [#call, nil] (post, parent_published) → skip reason nebo nil.
+    #   Chybějící tweet vlákna se publikuje mimo PostProcessor, takže by jinak obešel
+    #   filtr zdroje: @drozd (jen zprávy DROZD z @mzvcr) by s pokračováním libovolného
+    #   vlákna MZV dostal i jeho úvod. nil = bez filtru.
     def initialize(state_manager:, twitter_adapter:, publisher:, nitter_instance:, url_domain: nil, dry_run: false,
-                   max_length: nil)
+                   max_length: nil, chain_filter: nil)
       @state_manager = state_manager
+      @chain_filter = chain_filter
       @twitter_adapter = twitter_adapter
       @publisher = publisher
       @dry_run = dry_run
@@ -192,7 +197,9 @@ module Processors
         begin
           mastodon_id = publish_chain_tweet(source_id, handle, tweet[:id], last_mastodon_id)
           
-          if mastodon_id
+          if mastodon_id == :filtered
+            next
+          elsif mastodon_id
             last_mastodon_id = mastodon_id
             log_info("[#{source_id}] 🧵 Published chain tweet #{tweet[:id]} → #{mastodon_id}")
           else
@@ -216,7 +223,8 @@ module Processors
     # @param handle [String] Twitter handle  
     # @param tweet_id [String] Tweet ID to publish
     # @param in_reply_to_id [String, nil] Mastodon status ID to reply to
-    # @return [String, nil] New Mastodon status ID or nil on failure
+    # @return [String, Symbol, nil] New Mastodon status ID, :filtered when the source
+    #   filter rejects the tweet, or nil on failure
     def publish_chain_tweet(source_id, handle, tweet_id, in_reply_to_id)
       # Fetch full tweet data from Nitter
       post = twitter_adapter.fetch_single_post(tweet_id)
@@ -224,6 +232,16 @@ module Processors
       unless post
         log_warn("[#{source_id}] 🧵 Could not fetch tweet #{tweet_id} from Nitter")
         return nil
+      end
+
+      # Stejný filtr jako běžný post; předchozí díl vlákna, který už vyšel,
+      # uvolní required_keywords (dědění jako v ContentFilterStep)
+      if @chain_filter
+        reason = @chain_filter.call(post, !in_reply_to_id.nil?)
+        if reason
+          log_info("[#{source_id}] 🧵 Chain tweet #{tweet_id} not published: #{reason}")
+          return :filtered
+        end
       end
       
       # Format the post (simplified - caller should provide formatter if needed)

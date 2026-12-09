@@ -380,6 +380,102 @@ built2160 = limit_ttp.send(:build_thread_processor,
 test("build_thread_processor: zpravobot.news zdroj → 2160", 2160, built2160.instance_variable_get(:@max_length))
 
 # =============================================================================
+# Doplňovaný tweet vlákna musí projít filtrem zdroje
+# Od 8.12.2026 dostává @drozd přes Nitter polling každý tweet @mzvcr. Pokračování
+# libovolného vlákna MZV („Celý projev si můžete přečíst zde“) spustilo doplnění
+# vlákna a jeho úvod (projev ministra) šel na @drozd dřív, než se zeptal filtr.
+# =============================================================================
+section("doplňovaný tweet vlákna prochází filtrem zdroje")
+
+class TextChainAdapter
+  def initialize(texts) = @texts = texts
+  def fetch_single_post(tweet_id)
+    Post.new(platform: 'twitter', id: tweet_id, url: "https://x.com/mzvcr/status/#{tweet_id}",
+             text: @texts.fetch(tweet_id), published_at: Time.now,
+             author: Author.new(username: 'mzvcr', full_name: 'MZV', url: 'https://x.com/mzvcr'))
+  end
+end
+
+class ReplyRecordingPublisher < RecordingPublisher
+  attr_reader :replies
+  def publish(text, media_ids: [], in_reply_to_id: nil)
+    (@replies ||= []) << in_reply_to_id
+    super
+  end
+end
+
+drozd_cfg = { id: 'drozd_mzvcr_twitter', source: { handle: 'mzvcr' },
+              filtering: { required_keywords: [{ type: 'regex', pattern: '\\A[^\\p{L}\\p{N}]*DROZD\\b', flags: '' }] } }
+
+drozd_chain = lambda do |texts|
+  pub = ReplyRecordingPublisher.new
+  ttp = Processors::TwitterTweetProcessor.new(state_manager: ChainStateManager.new, config_loader: nil,
+                                              nitter_instance: 'https://nitter.example.com')
+  ttp.define_singleton_method(:build_publisher) { |_cfg| pub }
+  tp = ttp.send(:build_thread_processor, drozd_cfg)
+  tp.instance_variable_set(:@twitter_adapter, TextChainAdapter.new(texts))
+  tp.define_singleton_method(:sleep) { |_s| nil }
+  chain = texts.keys.map { |id| { id: id, username: 'mzvcr', text_preview: texts[id][0, 50] } }
+  [tp.send(:reconstruct_chain, 'drozd_mzvcr_twitter', 'mzvcr', chain), pub]
+end
+
+projev = { '111' => 'Šéf české diplomacie dnes na Valném shromáždění OSN zdůraznil…',
+           '222' => 'Projev ministra najdete na webu MZV.' }
+res, pub = drozd_chain.call(projev)
+test("cizí vlákno: na @drozd nic nevyjde", [], pub.published)
+test("cizí vlákno: pokračování nemá rodiče", nil, res)
+
+recko = { '111' => 'DROZD: Řecko MZV upozorňuje návštěvníky na celodenní stávku.',
+          '222' => 'V Athénách bude zřejmě omezen provoz městské hromadné dopravy.' }
+res, pub = drozd_chain.call(recko)
+test("vlákno DROZD: úvod i pokračování vyjdou", 2, pub.published.length)
+test("vlákno DROZD: pokračování odpovídá na úvod", [nil, 'm1'], pub.replies)
+test("vlákno DROZD: rodičem dalšího dílu je poslední díl", 'm2', res)
+
+smiseny = { '111' => 'Ministr Macinka jednal v Ammánu o repatriacích.',
+            '222' => 'DROZD: Jordánsko Další repatriační let odlétá zítra.',
+            '333' => 'Zájem nahlaste na nouzovou linku.' }
+res, pub = drozd_chain.call(smiseny)
+test("smíšené vlákno: vyjde jen DROZD a jeho pokračování", 2, pub.published.length)
+test("smíšené vlákno: DROZD začíná samostatně", [nil, 'm1'], pub.replies)
+
+section("TwitterTweetProcessor: dědění filtru jen u ověřeného rodiče")
+
+class CapturingPostProcessor
+  attr_reader :options
+  Res = Struct.new(:status) do
+    def published? = false
+    def rate_limited? = false
+    def skipped? = true
+  end
+  def process(_post, _cfg, options = {})
+    @options = options
+    Res.new(:skipped)
+  end
+end
+
+verified_run = lambda do |thread_result, cache_parent: nil|
+  pp = CapturingPostProcessor.new
+  ttp = Processors::TwitterTweetProcessor.new(state_manager: ChainStateManager.new, config_loader: nil,
+                                              nitter_instance: 'https://nitter.example.com', post_processor: pp)
+  stub_tp = Object.new
+  stub_tp.define_singleton_method(:process) { |*_a| thread_result }
+  ttp.define_singleton_method(:get_thread_processor) { |_cfg| stub_tp }
+  post = TextChainAdapter.new({ '9' => 'Zájem nahlaste na nouzovou linku.' }).fetch_single_post('9')
+  ttp.define_singleton_method(:fetch_from_nitter_with_retry) { |*_a, **_k| post }
+  ttp.define_singleton_method(:thread_cache_lookup) { |*_a| cache_parent }
+  ttp.process(post_id: '9', username: 'mzvcr', source_config: drozd_cfg.merge(thread_handling: { enabled: true }))
+  pp.options || {}
+end
+
+opts = verified_run.call({ in_reply_to_id: 'm5', is_thread: true, html: nil })
+test("rodič z řetězce vlákna: dědí", [ 'm5', true ], [opts[:in_reply_to_id], opts[:thread_parent_published]])
+opts = verified_run.call({ in_reply_to_id: nil, is_thread: false, html: nil, nitter_failed: true }, cache_parent: 'm7')
+test("rodič odhadnutý z cache: nedědí", [ 'm7', false ], [opts[:in_reply_to_id], opts[:thread_parent_published]])
+opts = verified_run.call({ in_reply_to_id: nil, is_thread: false, html: nil })
+test("bez rodiče: nedědí", [ nil, false ], [opts[:in_reply_to_id], opts[:thread_parent_published]])
+
+# =============================================================================
 # Summary
 # =============================================================================
 puts

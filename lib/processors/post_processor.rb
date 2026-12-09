@@ -136,7 +136,10 @@ module Processors
       end
 
       # Step 2: Content filtering
-      skip_reason = @filter_step.call(post, source_config)
+      # Dědění filtru jen při ověřeném rodiči vlákna (volající ho zná z řetězce
+      # vlákna). in_reply_to_id sám nestačí — umí být i odhad „poslední post zdroje“.
+      skip_reason = @filter_step.call(post, source_config,
+                                      thread_parent_published: options[:thread_parent_published] == true)
       if skip_reason
         log_debug("[#{source_id}] Skipping: #{skip_reason}")
         # Mark as processed to avoid re-checking

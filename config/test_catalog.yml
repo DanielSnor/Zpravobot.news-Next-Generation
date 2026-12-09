@@ -438,6 +438,13 @@ tests:
     exit_code_reliable: true
     description: "HttpClient extended: post_json, put_json, delete, download, request_with_retry (no network)"
 
+  test_drozd_filter:
+    file: test/test_drozd_filter.rb
+    category: unit
+    tags: [offline, processor, config]
+    exit_code_reliable: true
+    description: "Filtr @drozd: z @mzvcr jen tweety začínající DROZD, pokračování vlákna dědí"
+
   test_pipeline_steps:
     file: test/test_pipeline_steps.rb
     category: unit

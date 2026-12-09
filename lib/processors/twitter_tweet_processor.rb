@@ -94,6 +94,7 @@ module Processors
     def process(post_id:, username:, source_config:, fallback_post: nil)
       source_id = source_config[:id]
       log_info("[#{source_id}] Processing tweet #{post_id} by @#{username}")
+      @verified_thread_parent = nil
 
       nitter_enabled = source_config.dig(:nitter_processing, :enabled) != false
 
@@ -120,7 +121,11 @@ module Processors
         return :skipped
       end
 
-      result = post_processor.process(post, source_config, in_reply_to_id: in_reply_to_id)
+      # Pokračování vlákna, jehož předchozí díl z tohoto zdroje prokazatelně vyšel,
+      # nemusí obsahovat required_keywords (ContentFilterStep)
+      parent_verified = !in_reply_to_id.nil? && in_reply_to_id == @verified_thread_parent
+      result = post_processor.process(post, source_config, in_reply_to_id: in_reply_to_id,
+                                                           thread_parent_published: parent_verified)
 
       if result.published?
         update_thread_cache(source_id, post, result.mastodon_id)
@@ -202,6 +207,9 @@ module Processors
       thread_processor = get_thread_processor(source_config)
       thread_result    = thread_processor.process(source_id, post_id, username)
       in_reply_to_id   = thread_result[:in_reply_to_id]
+      # Rodič z řetězce vlákna (Nitter HTML) je ověřený; pozdější fallback
+      # z cache/DB je jen odhad a dědění filtru nespouští
+      @verified_thread_parent = in_reply_to_id
 
       if thread_result[:is_thread]
         chain_info = thread_result[:chain_length] ? " (chain: #{thread_result[:chain_length]})" : ""
@@ -438,6 +446,10 @@ module Processors
       )
 
       publisher = build_publisher(source_config)
+      filter_step = ContentFilterStep.new
+      chain_filter = lambda do |chain_post, parent_published|
+        filter_step.call(chain_post, source_config, thread_parent_published: parent_published)
+      end
 
       TwitterThreadProcessor.new(
         state_manager:   @state_manager,
@@ -446,7 +458,8 @@ module Processors
         nitter_instance: nitter_inst,
         url_domain:      url_domain,
         dry_run:         @dry_run,
-        max_length:      PostProcessor.content_max_length(source_config)
+        max_length:      PostProcessor.content_max_length(source_config),
+        chain_filter:    chain_filter
       )
     end
 
