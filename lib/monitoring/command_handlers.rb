@@ -39,7 +39,6 @@ module Monitoring
       'webhook'    => 'Webhook Server',
       'nitter'     => 'Nitter Instance',
       'accounts'   => 'Nitter Accounts',
-      'queue'      => 'IFTTT Queue',
       'processing' => 'Processing',
       'mastodon'   => 'Mastodon API',
       'logs'       => 'Log Errors',

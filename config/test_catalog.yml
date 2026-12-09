@@ -403,6 +403,13 @@ tests:
     exit_code_reliable: true
     description: "Logging: format_message, log_path_for_date, setup, MultiLogger"
 
+  test_ifttt_shutdown:
+    file: test/test_ifttt_shutdown.rb
+    category: unit
+    tags: [offline, monitoring, webhook]
+    exit_code_reliable: true
+    description: "IFTTT retired: no IFTTT health checks, webhook answers 410 Gone and queues nothing"
+
   test_command_handlers:
     file: test/test_command_handlers.rb
     category: unit

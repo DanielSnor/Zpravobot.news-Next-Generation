@@ -121,10 +121,12 @@ module Webhook
     def route(method, path, query_params, headers, client)
       case [method, path]
       when ['POST', '/api/ifttt/twitter']
-        status, data, msg = @ifttt_route.call(headers, client, query_params,
-                                              max_payload_size: MAX_PAYLOAD_SIZE)
-        @env_counts[query_params['env'] == 'test' ? 'test' : 'prod'] += 1 if status == 200
-        [status, data, msg]
+        # IFTTT is retired (Twitter via Nitter polling): nothing gets queued.
+        # Drain the body so the client reads the response instead of a reset.
+        length = headers['content-length'].to_i
+        client.read(length) if length.positive? && length <= MAX_PAYLOAD_SIZE
+        [410, { error: 'Gone', reason: 'IFTTT retired, Twitter via Nitter polling' },
+         "IFTTT webhook rejected (410 Gone)#{' [env=test]' if query_params['env'] == 'test'}"]
 
       when ['POST', '/api/mastodon/broadcast']
         status, data, msg = @broadcast_route.call(headers, client, max_payload_size: MAX_PAYLOAD_SIZE)
@@ -164,7 +166,7 @@ module Webhook
 
     def send_response(client, status, body)
       text = { 200 => 'OK', 400 => 'Bad Request', 401 => 'Unauthorized',
-               404 => 'Not Found', 413 => 'Payload Too Large',
+               404 => 'Not Found', 410 => 'Gone', 413 => 'Payload Too Large',
                500 => 'Internal Server Error' }[status] || 'Unknown'
       client.print([
         "HTTP/1.1 #{status} #{text}",
