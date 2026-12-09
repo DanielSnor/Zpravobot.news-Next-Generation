@@ -410,6 +410,13 @@ tests:
     exit_code_reliable: true
     description: "IFTTT retired: no IFTTT health checks, webhook answers 410 Gone and queues nothing"
 
+  test_hrubot_commenter:
+    file: test/test_hrubot_commenter.rb
+    category: unit
+    tags: [offline, trending]
+    exit_code_reliable: true
+    description: "Hrubot on Sonnet 5.5: no temperature, thinking via between_tools, text block not content[0], refusal → nil"
+
   test_command_handlers:
     file: test/test_command_handlers.rb
     category: unit
