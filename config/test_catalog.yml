@@ -667,6 +667,13 @@ tests:
     exit_code_reliable: true
     description: "ZpravobotStats: SkokanDetector (activity/followers, newcomer filter, edge cases), StatsPostFormatter (all 4 rotations, trend arrows, auto-truncation)"
 
+  test_stats_cron:
+    file: test/test_stats_cron.rb
+    category: unit
+    tags: [offline, stats, cron]
+    exit_code_reliable: true
+    description: "cron_stats.sh saves the snapshot only (catalog needs it), never publishes the weekly post"
+
   test_trending_checker:
     file: test/test_trending_checker.rb
     category: unit
