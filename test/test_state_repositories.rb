@@ -37,7 +37,7 @@ end
 
 # Helper: extract `def method_name` from a file
 def extract_public_methods(file_path)
-  content = File.read(file_path)
+  content = File.read(file_path, encoding: 'UTF-8')
   # Extract method names, skip private/protected sections
   in_private = false
   methods = []

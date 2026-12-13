@@ -44,13 +44,6 @@ module Syncers
     IMAGE_CACHE_TTL = 86_400 * 14 # 14 days in seconds
     DEFAULT_CACHE_DIR = (ENV['ZBNW_DIR'] ? "#{ENV['ZBNW_DIR']}/cache/profiles" : 'cache/profiles').freeze
 
-    # Cache soubory zapsané před zavedením záznamů o uploadu byly starým kódem
-    # vždy i nahrány — chybějící záznam u nich neznamená selhání uploadu.
-    # Nasazeno 24. 9. 2026 večer; poslední běh starého kódu zapsal cache ráno.
-    # Po 2026-10-08 (14denní TTL) už žádný takový soubor v cache není a větev
-    # v `unchanged_since_upload?` lze odstranit.
-    UPLOAD_RECORDS_SINCE = Time.utc(2026, 9, 24, 12)
-
     # @param upload_scope [String, nil] rozliší záznamy o uploadu pro stejný handle
     #   na různých platformách (typicky platform_key syncera)
     def initialize(source_handle:, cache_dir:, use_cache:, download_options: {}, validate_content_type: false,
@@ -97,19 +90,11 @@ module Syncers
 
     # @param type [String] 'avatar' nebo 'banner'
     # @param data [String] binární obsah obrázku
-    # @param cached_at [Time, nil] mtime cache souboru, ze kterého data pocházejí
     # @return [Boolean] true, když byl přesně tento obsah už úspěšně nahrán
-    def unchanged_since_upload?(type, data, cached_at: nil)
+    def unchanged_since_upload?(type, data)
       return false unless @use_cache
 
-      recorded = uploaded_digest(type)
-      if recorded.nil? && cached_at && cached_at < UPLOAD_RECORDS_SINCE
-        # Přechodné pravidlo, viz UPLOAD_RECORDS_SINCE.
-        record_upload(type, data)
-        return true
-      end
-
-      !recorded.nil? && recorded == self.class.digest(data)
+      uploaded_digest(type) == self.class.digest(data)
     end
 
     # Zapíše digest po úspěšném uploadu.
@@ -234,8 +219,7 @@ module Syncers
         data: data,
         content_type: meta[:content_type],
         filename: meta[:filename],
-        from_cache: true,
-        cached_at: File.mtime(path)
+        from_cache: true
       }
     rescue StandardError => e
       log "  ⚠️ Cache read error: #{e.message}", level: :warn

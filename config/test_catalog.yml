@@ -576,6 +576,13 @@ tests:
     exit_code_reliable: true
     description: "BaseProfileSyncer: avatar/banner se nahrává jen při změně bajtů (stabilní URL na Mastodonu)"
 
+  test_report_generator:
+    file: test/test_report_generator.rb
+    category: unit
+    tags: [offline, test_runner]
+    exit_code_reliable: true
+    description: "TestRunner::ReportGenerator: report vznikne i bez UTF-8 locale"
+
   test_image_cache_manager:
     file: test/test_image_cache_manager.rb
     category: unit

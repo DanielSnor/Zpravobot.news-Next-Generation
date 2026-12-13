@@ -190,7 +190,7 @@ module Syncers
         avatar_data = @image_cache.download_image_cached(profile[:avatar_url], 'avatar', force: force)
         if avatar_data
           log_image_result('Avatar', avatar_data)
-          if !force && @image_cache.unchanged_since_upload?('avatar', avatar_data[:data], cached_at: avatar_data[:cached_at])
+          if !force && @image_cache.unchanged_since_upload?('avatar', avatar_data[:data])
             log '  ✔ Avatar unchanged since last upload, skipping'
           else
             files[:avatar] = avatar_data
@@ -209,7 +209,7 @@ module Syncers
         banner_data = @image_cache.download_image_cached(b_url, 'banner', force: force)
         if banner_data
           log_image_result(b_label.capitalize, banner_data)
-          if !force && @image_cache.unchanged_since_upload?('banner', banner_data[:data], cached_at: banner_data[:cached_at])
+          if !force && @image_cache.unchanged_since_upload?('banner', banner_data[:data])
             log "  ✔ #{b_label.capitalize} unchanged since last upload, skipping"
           else
             files[:header] = banner_data

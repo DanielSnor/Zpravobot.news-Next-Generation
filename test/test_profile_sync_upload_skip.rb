@@ -194,26 +194,13 @@ Dir.mktmpdir('upload_skip') do |tmpdir|
   test('use_cache: false → druhý běh nahrává') { r7[:changes].sort == %w[avatar banner] && updater3.calls.size == 2 }
 
   puts
-  puts '--- přechod: cache soubor ze starého kódu (před UPLOAD_RECORDS_SINCE) platí za nahraný ---'
-  dir4 = File.join(tmpdir, 'c4')
-  syncer4, updater4 = make_syncer(dir4)
-  # naplnit cache bez uploadu a antedatovat ji před zavedení záznamů
-  syncer4.instance_variable_get(:@image_cache).download_image_cached('https://cdn.test/avatar.jpg', 'avatar')
-  syncer4.instance_variable_get(:@image_cache).download_image_cached('https://cdn.test/banner.jpg', 'banner')
-  old = Syncers::ImageCacheManager::UPLOAD_RECORDS_SINCE - 3600
-  Dir.glob(File.join(dir4, '*')).each { |f| File.utime(old, old, f) }
-  r9 = sync_images(syncer4)
-  test('starý cache soubor bez záznamu: nic se nenahrává') { r9[:changes] == [] && updater4.calls.empty? }
-  test('starý cache soubor bez záznamu: záznam se dopíše') { File.exist?(File.join(dir4, 'avatar_fake_user.twitter.uploaded')) }
-
-  puts
-  puts '--- nový cache soubor bez záznamu (selhaný upload) se nahrává ---'
+  puts '--- obrázek z cache bez záznamu (selhaný upload) se nahrává ---'
   dir5 = File.join(tmpdir, 'c5')
   syncer5, updater5 = make_syncer(dir5)
   syncer5.instance_variable_get(:@image_cache).download_image_cached('https://cdn.test/avatar.jpg', 'avatar')
   syncer5.instance_variable_get(:@image_cache).download_image_cached('https://cdn.test/banner.jpg', 'banner')
   r10 = sync_images(syncer5)
-  test('nový cache soubor bez záznamu: nahrává se') { r10[:changes].sort == %w[avatar banner] && updater5.calls.size == 1 }
+  test('cache soubor bez záznamu: nahrává se') { r10[:changes].sort == %w[avatar banner] && updater5.calls.size == 1 }
 
   puts
   puts '--- záznam nese platformu: jiný scope pro stejný handle se nesdílí ---'
