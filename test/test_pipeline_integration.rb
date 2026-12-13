@@ -151,8 +151,8 @@ module State
     end
 
     # Edit buffer stubs
-    def find_by_text_hash(_username, _hash); nil; end
-    def find_recent_buffer_entries(_username, within_seconds: 3600); []; end
+    def find_by_text_hash(_username, _hash, source_ids:); nil; end
+    def find_recent_buffer_entries(_username, source_ids:, within_seconds: 3600); []; end
     def add_to_edit_buffer(**opts); end
     def update_edit_buffer_mastodon_id(*args); end
     def mark_edit_superseded(*args); end
@@ -166,6 +166,8 @@ module Config
     def load_global_config
       { url: { no_trim_domains: ['zpravy.aktualne.cz'] } }
     end
+
+    def account_source_ids(source_id) = [source_id]
 
     def mastodon_credentials(account_id)
       {

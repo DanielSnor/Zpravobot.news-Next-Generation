@@ -59,19 +59,21 @@ module State
     #
     # @param username [String] Twitter handle (lowercase)
     # @param text_hash [String] SHA-256 hash
+    # @param source_ids [Array<String>] Only entries of these sources (same Mastodon account)
     # @return [Hash, nil]
-    def find_by_text_hash(username, text_hash)
+    def find_by_text_hash(username, text_hash, source_ids:)
       result = @db.conn.exec_params(
         <<~SQL,
           SELECT post_id, mastodon_id
           FROM edit_detection_buffer
           WHERE username = $1
           AND text_hash = $2
+          AND source_id = ANY($3::text[])
           AND created_at > NOW() - INTERVAL '1 hour'
           ORDER BY created_at DESC
           LIMIT 1
         SQL
-        [username, text_hash]
+        [username, text_hash, PG::TextEncoder::Array.new.encode(source_ids)]
       )
 
       return nil if result.ntuples.zero?
@@ -89,19 +91,21 @@ module State
     # Find recent entries for a user (for similarity search)
     #
     # @param username [String] Twitter handle (lowercase)
+    # @param source_ids [Array<String>] Only entries of these sources (same Mastodon account)
     # @param within_seconds [Integer] Time window in seconds (default 3600 = 1h)
     # @return [Array<Hash>]
-    def find_recent_buffer_entries(username, within_seconds: 3600)
+    def find_recent_buffer_entries(username, source_ids:, within_seconds: 3600)
       result = @db.conn.exec_params(
         <<~SQL,
           SELECT post_id, text_normalized, mastodon_id, created_at
           FROM edit_detection_buffer
           WHERE username = $1
           AND created_at > NOW() - ($2 || ' seconds')::INTERVAL
+          AND source_id = ANY($3::text[])
           ORDER BY created_at DESC
           LIMIT 10
         SQL
-        [username, within_seconds.to_s]
+        [username, within_seconds.to_s, PG::TextEncoder::Array.new.encode(source_ids)]
       )
 
       result.map do |row|

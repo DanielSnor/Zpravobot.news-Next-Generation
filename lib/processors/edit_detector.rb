@@ -39,9 +39,13 @@ module Processors
 
     attr_reader :state_manager, :logger
 
-    def initialize(state_manager, logger: nil)
+    # @param source_scope [#call, nil] source_id → IDs zdrojů téhož Mastodon účtu.
+    #   Hledá se jen mezi nimi: tweet sdílený dvěma boty má vyjít u obou a post
+    #   cizího účtu nejde upravit. Bez něj jen vlastní zdroj.
+    def initialize(state_manager, logger: nil, source_scope: nil)
       @state_manager = state_manager
       @logger = logger
+      @source_scope = source_scope || ->(source_id) { [source_id] }
     end
 
     # Hlavní entry point - zkontrolovat zda je post editovaná verze
@@ -58,7 +62,7 @@ module Processors
       text_hash = compute_hash(normalized_text)
 
       # 1. Najít podobné posty v bufferu
-      similar = find_similar_in_buffer(normalized_username, normalized_text, text_hash)
+      similar = find_similar_in_buffer(source_id, normalized_username, normalized_text, text_hash)
 
       if similar.nil?
         # Žádný podobný post - normální publikace
@@ -170,13 +174,16 @@ module Processors
 
     # Najít podobný post v bufferu
     #
+    # @param source_id [String] Source identifier (určuje účet, na kterém se hledá)
     # @param username [String] Normalized username
     # @param normalized_text [String] Normalized text
     # @param text_hash [String] SHA-256 hash
     # @return [Hash, nil] { post_id:, mastodon_id:, similarity: } nebo nil
-    def find_similar_in_buffer(username, normalized_text, text_hash)
+    def find_similar_in_buffer(source_id, username, normalized_text, text_hash)
+      source_ids = @source_scope.call(source_id)
+
       # 1. Rychlý hash lookup (exact match)
-      exact = state_manager.find_by_text_hash(username, text_hash)
+      exact = state_manager.find_by_text_hash(username, text_hash, source_ids: source_ids)
       if exact
         return {
           post_id: exact[:post_id],
@@ -186,7 +193,7 @@ module Processors
       end
 
       # 2. Pomalý similarity search
-      recent = state_manager.find_recent_buffer_entries(username, within_seconds: EDIT_WINDOW)
+      recent = state_manager.find_recent_buffer_entries(username, source_ids: source_ids, within_seconds: EDIT_WINDOW)
       return nil if recent.empty?
 
       best_match = nil

@@ -43,9 +43,10 @@ class MockStateManager
     true
   end
 
-  def find_by_text_hash(username, text_hash)
+  def find_by_text_hash(username, text_hash, source_ids:)
     entry = @buffer.values.find do |e|
-      e[:username] == username && 
+      e[:username] == username &&
+      source_ids.include?(e[:source_id]) &&
       e[:text_hash] == text_hash &&
       (Time.now - e[:created_at]) < 3600
     end
@@ -53,9 +54,10 @@ class MockStateManager
     { post_id: entry[:post_id], mastodon_id: entry[:mastodon_id] }
   end
 
-  def find_recent_buffer_entries(username, within_seconds: 3600)
+  def find_recent_buffer_entries(username, source_ids:, within_seconds: 3600)
     @buffer.values.select do |e|
       e[:username] == username &&
+      source_ids.include?(e[:source_id]) &&
       (Time.now - e[:created_at]) < within_seconds
     end.sort_by { |e| -e[:created_at].to_i }
   end

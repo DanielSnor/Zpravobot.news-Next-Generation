@@ -176,12 +176,12 @@ module State
       @edit_buffer.update_edit_buffer_mastodon_id(source_id, post_id, mastodon_id)
     end
 
-    def find_by_text_hash(username, text_hash)
-      @edit_buffer.find_by_text_hash(username, text_hash)
+    def find_by_text_hash(username, text_hash, source_ids:)
+      @edit_buffer.find_by_text_hash(username, text_hash, source_ids: source_ids)
     end
 
-    def find_recent_buffer_entries(username, within_seconds: 3600)
-      @edit_buffer.find_recent_buffer_entries(username, within_seconds: within_seconds)
+    def find_recent_buffer_entries(username, source_ids:, within_seconds: 3600)
+      @edit_buffer.find_recent_buffer_entries(username, source_ids: source_ids, within_seconds: within_seconds)
     end
 
     def mark_edit_superseded(source_id, post_id)

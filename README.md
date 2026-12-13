@@ -324,7 +324,7 @@ Since September 2025, most bots are also bridged to BlueSky via [Brid.gy](https:
 Sources → Adapters → Unified Post Model → Orchestrator → PostProcessor (9 steps) → MastodonPublisher → PostgreSQL
 ```
 
-**PostProcessor pipeline:** Deduplication → Edit detection → Content filtering → Formatting → Content trimming → URL cleanup / Video dedup (pHash) / OGP fetch → Media upload → Publish → State update
+**PostProcessor pipeline:** Deduplication → Content filtering → Edit detection → Formatting → Content trimming → URL cleanup / Video dedup (pHash) / OGP fetch → Media upload → Publish → State update
 
 ## Source Platforms
 

@@ -39,6 +39,8 @@ module Config
       { mastodon: { instance: 'https://test.social' }, url: { no_trim_domains: [] } }
     end
 
+    def account_source_ids(source_id) = [source_id]
+
     def mastodon_credentials(_account_id)
       { token: 'test_token' }
     end

@@ -46,8 +46,10 @@ module Processors
   class EditDetectionStep
     EDIT_PLATFORMS = %w[bluesky twitter].freeze
 
-    def initialize(state_manager, edit_detector_available, logger: nil)
+    # @param source_scope [#call, nil] source_id → IDs zdrojů téhož Mastodon účtu
+    def initialize(state_manager, edit_detector_available, logger: nil, source_scope: nil)
       @state_manager = state_manager
+      @source_scope = source_scope
       @edit_detector_available = edit_detector_available
       @logger = logger
       @edit_detector = nil
@@ -58,7 +60,7 @@ module Processors
     end
 
     def get_detector
-      @edit_detector ||= Processors::EditDetector.new(@state_manager, logger: @logger)
+      @edit_detector ||= Processors::EditDetector.new(@state_manager, logger: @logger, source_scope: @source_scope)
     end
 
     # @return [Hash] { action: :publish_new/:skip_older_version/:update_existing, ... }

@@ -110,6 +110,13 @@ tests:
     exit_code_reliable: true
     description: "Edit detection with mock state manager"
 
+  test_edit_detection_accounts:
+    file: test/test_edit_detection_accounts.rb
+    category: unit
+    tags: [offline, processor, config]
+    exit_code_reliable: true
+    description: "Detekce úprav jen v rámci Mastodon účtu, filtr platí i pro úpravy"
+
   test_video_tweet_text:
     file: test/test_video_tweet_text.rb
     category: unit

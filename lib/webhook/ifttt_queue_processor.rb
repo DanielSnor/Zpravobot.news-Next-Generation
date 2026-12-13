@@ -86,7 +86,8 @@ module Webhook
       @media_dedup = Processors::MediaDedup.new(@state_manager, logger: nil)
 
       # Edit detector for Twitter edit deduplication
-      @edit_detector = Processors::EditDetector.new(@state_manager, logger: @logger)
+      @edit_detector = Processors::EditDetector.new(@state_manager, logger: @logger,
+                                                     source_scope: ->(id) { @config_loader.account_source_ids(id) })
 
       # PostProcessor for unified processing
       @post_processor = Processors::PostProcessor.new(

@@ -183,10 +183,10 @@ Post
 [Deduplikace]
  │
  ▼
-[Edit detection]
+[Filtrace]
  │
  ▼
-[Filtrace]
+[Edit detection]  (jen v rámci téhož Mastodon účtu)
  │
  ▼
 [Formátování]

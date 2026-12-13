@@ -8,8 +8,8 @@
 #
 # Pipeline:
 # 1. Dedupe check (already_published?)
-# 1b. Edit detection (check for similar posts - update or skip)
 # 2. Content filtering (should_skip?)
+# 2b. Edit detection (check for similar posts on the same account - update or skip)
 # 3. Format (UniversalFormatter)
 # 4. Apply content replacements
 # 5. Process content (trim, normalize)
@@ -81,7 +81,8 @@ module Processors
 
       # Pipeline steps (extracted to reduce cyclomatic complexity)
       @dedup_step          = DeduplicationStep.new(state_manager)
-      @edit_step           = EditDetectionStep.new(state_manager, true, logger: logger)
+      @edit_step           = EditDetectionStep.new(state_manager, true, logger: logger,
+                                                   source_scope: ->(id) { config_loader.account_source_ids(id) })
       @filter_step         = ContentFilterStep.new
       @format_step         = FormatStep.new
       @url_step            = UrlProcessingStep.new(config_loader)
@@ -117,7 +118,20 @@ module Processors
         return dedup_result
       end
 
-      # Step 1b: Edit detection (for Bluesky and Twitter where delete+repost happens)
+      # Step 2: Content filtering
+      # Před detekcí úprav: tweet, který filtrem neprojde, nesmí vyjít ani jako úprava.
+      # Dědění filtru jen při ověřeném rodiči vlákna (volající ho zná z řetězce
+      # vlákna). in_reply_to_id sám nestačí — umí být i odhad „poslední post zdroje“.
+      skip_reason = @filter_step.call(post, source_config,
+                                      thread_parent_published: options[:thread_parent_published] == true)
+      if skip_reason
+        log_debug("[#{source_id}] Skipping: #{skip_reason}")
+        # Mark as processed to avoid re-checking
+        mark_skipped(source_id, post_id, skip_reason)
+        return Result.new(status: :skipped, skipped_reason: skip_reason)
+      end
+
+      # Step 2b: Edit detection (for Bluesky and Twitter where delete+repost happens)
       if @edit_step.enabled?(platform)
         username = extract_username(post, fallback: source_id.to_s.split('_').first)
         edit_result = @edit_step.check(ctx, username)
@@ -133,18 +147,6 @@ module Processors
           return process_as_update(post, source_config, edit_result, options)
         end
         # :publish_new continues below
-      end
-
-      # Step 2: Content filtering
-      # Dědění filtru jen při ověřeném rodiči vlákna (volající ho zná z řetězce
-      # vlákna). in_reply_to_id sám nestačí — umí být i odhad „poslední post zdroje“.
-      skip_reason = @filter_step.call(post, source_config,
-                                      thread_parent_published: options[:thread_parent_published] == true)
-      if skip_reason
-        log_debug("[#{source_id}] Skipping: #{skip_reason}")
-        # Mark as processed to avoid re-checking
-        mark_skipped(source_id, post_id, skip_reason)
-        return Result.new(status: :skipped, skipped_reason: skip_reason)
       end
 
       # Steps 3–4: Format + apply content replacements

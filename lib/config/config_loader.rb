@@ -109,6 +109,16 @@ module Config
     def load_sources_by_mastodon_account(account_id)
       @source_finder.by_mastodon_account(load_all_sources, account_id)
     end
+    # Sources publishing to the same Mastodon account, the given one included
+    # (even when it is disabled). Edit detection compares only within this group:
+    # a tweet shared by two bots must appear on both.
+    # @param source_id [String]
+    # @return [Array<String>]
+    def account_source_ids(source_id)
+      account = load_source(source_id).dig(:target, :mastodon_account)
+      siblings = account ? load_sources_by_mastodon_account(account).map { |s| s[:id].to_s } : []
+      [source_id.to_s] | siblings
+    end
     # Get Mastodon credentials for an account
     # @param account_id [String] Account identifier
     # @return [Hash] { token: '...', instance: '...' }

@@ -94,6 +94,8 @@ module Config
     def mastodon_credentials(account_id)
       { token: 'test_token' }
     end
+
+    def account_source_ids(source_id) = [source_id]
   end
 end
 
@@ -121,11 +123,11 @@ module State
     end
 
     # Edit detector support
-    def find_by_text_hash(_username, _hash)
+    def find_by_text_hash(_username, _hash, source_ids:)
       nil
     end
 
-    def find_recent_buffer_entries(_username, within_seconds: 3600)
+    def find_recent_buffer_entries(_username, source_ids:, within_seconds: 3600)
       []
     end
 
