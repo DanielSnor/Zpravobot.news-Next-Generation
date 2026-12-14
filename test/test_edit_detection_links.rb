@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 # Dva různé posty, které se liší jen odkazem, nejsou původní verze a její úprava.
+# Krátký popisek po dlouhém tweetu taky ne (viz poslední oddíl).
 #
 # Nález 14.12.2026: porovnávaný text se čistil od odkazů, takže post složený
 # z odkazu (nebo z téhož krátkého textu a jiného odkazu) vyšel jako „100% similar"
@@ -155,6 +156,20 @@ test('t.co má každý tweet jiné, nic neříká', :update,
 test('týž komentář k téže citaci', :update,
      outcome(build('1001', 'Přesně tak', quote: 'https://x.com/jeden/status/501'),
              build('1002', 'Přesně tak', quote: 'https://nitter.net/jeden/status/501#m')))
+
+# Nález 14.12.2026 (ron_eisele): po dlouhém tweetu přijde k další fotce krátký
+# popisek se stejnými slovy. Kratší text je v delším celý obsažený, takže vyšel
+# jako úprava a dlouhý tweet přepsal.
+section('Krátký popisek po dlouhém tweetu')
+CAPTION = '15 December 1960. 09.11.00 UTC/GMT. Launch of Pioneer P-31.'
+STORY = '15 December 1960. 09.11.00 UTC/GMT. Launch of Pioneer P-31 (Atlas-Able 5B or Pioneer Z) from Cape Canaveral. ' \
+        'The American lunar orbiter probe was lost when the rocket exploded 68 seconds after launch at an altitude of 13 km.'
+test('popisek dlouhý tweet nepřepíše', :new, outcome(build('1001', STORY), build('1002', CAPTION)))
+test('ani dlouhý tweet nepřepíše popisek', :new, outcome(build('1001', CAPTION), build('1002', STORY)))
+test('kousek pod hranicí 60 % délky', :new, outcome(build('1001', 'aaaa bbbb cc dddd ee'), build('1002', 'aaaa bbbb c')))
+test('přesně 60 % délky je ještě úprava', :update, outcome(build('1001', 'aaaa bbbb cc dddd ee'), build('1002', 'aaaa bbbb cc')))
+test('odkaz se do délky nepočítá', :update,
+     outcome(build('1001', CAPTION), build('1002', "#{CAPTION} https://example.org/#{'a' * 200}")))
 
 puts "\n#{'=' * 60}"
 puts "Results: #{$passed} passed, #{$failed} failed"

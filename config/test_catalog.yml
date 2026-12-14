@@ -122,7 +122,7 @@ tests:
     category: unit
     tags: [offline, processor]
     exit_code_reliable: true
-    description: "Posty, které se liší jen odkazem nebo nemají vlastní text, se nepřepisují"
+    description: "Posty s jiným odkazem, bez vlastního textu a krátké popisky po dlouhém postu se nepřepisují"
 
   test_video_tweet_text:
     file: test/test_video_tweet_text.rb

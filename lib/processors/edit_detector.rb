@@ -20,6 +20,7 @@ module Processors
   # Úprava NENÍ (a post vyjde samostatně):
   # - stejný text, ale jiný odkaz, karta nebo citace („Aktuálny Shooty" + nový článek)
   # - post bez vlastních slov (jen odkaz, obrázek, citace nebo emotikony)
+  # - krátký popisek po dlouhém postu, i když je v něm celý obsažený
   # Přidaný nebo odebraný odkaz a opravený text úprava je.
   #
   # Použití:
@@ -40,6 +41,7 @@ module Processors
     EDIT_WINDOW = 3600              # 1 hodina v sekundách (Twitter edit window)
     SIMILARITY_THRESHOLD = 0.80    # 80% podobnost pro detekci editu
     EXACT_MATCH_THRESHOLD = 0.98   # 98%+ = téměř identický text
+    MIN_LENGTH_RATIO = 0.60        # kratší text musí mít aspoň 60 % délky delšího
     BUFFER_RETENTION = 7200        # 2 hodiny retence v bufferu
 
     # V bufferu jsou za textem i odkazy postu, každý na svém řádku. Samotný
@@ -219,6 +221,7 @@ module Processors
         entry_text = entry_text.to_s
         next if wordless?(entry_text)
         next if entry_text == normalized_text && links_replaced?(entry_links, normalized_links)
+        next if length_ratio(entry_text, normalized_text) < MIN_LENGTH_RATIO
 
         similarity = calculate_similarity(normalized_text, entry_text)
 
@@ -246,6 +249,13 @@ module Processors
       return false if old_links.empty? || new_links.empty?
 
       (old_links - new_links).any? && (new_links - old_links).any?
+    end
+
+    # Containment bere krátký popisek s týmiž slovy jako plnou shodu. Skutečné
+    # úpravy délku skoro nemění (změřeno 14.12.2026: 81-100 %, omyly 11-47 %).
+    def length_ratio(text1, text2)
+      shorter, longer = [text1.length, text2.length].minmax
+      shorter.to_f / longer
     end
 
     # Hash pro rychlé hledání. Post bez slov najde jen sám sebe (dva zdroje

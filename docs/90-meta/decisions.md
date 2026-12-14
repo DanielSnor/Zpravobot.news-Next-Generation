@@ -309,7 +309,7 @@ Threshold: 0.80 (80 % podobnost = edit).
 - ❌ Může selhat u velmi krátkých postů (nestabilní Jaccard)
 
 **Doplnění (prosinec 2026):**
-Odkazy se do podobnosti textu nepočítají, proto dva různé posty s týmž textem a jiným odkazem vycházely jako 100% shoda a druhý přepsal první. Za úpravu se proto nepovažuje post se stejným textem, ale jiným odkazem, kartou nebo citací, ani post bez vlastních slov (jen odkaz, obrázek, citace, emotikony). Přidaný nebo odebraný odkaz úprava je. Odkazy `t.co` se ignorují. Odkazy se ukládají do `text_normalized` za text, každý na vlastním řádku.
+Odkazy se do podobnosti textu nepočítají, proto dva různé posty s týmž textem a jiným odkazem vycházely jako 100% shoda a druhý přepsal první. Za úpravu se proto nepovažuje post se stejným textem, ale jiným odkazem, kartou nebo citací, ani post bez vlastních slov (jen odkaz, obrázek, citace, emotikony). Přidaný nebo odebraný odkaz úprava je. Krátký popisek po dlouhém postu (kratší text pod 60 % délky delšího) taky není úprava, i když ho containment hodnotí jako shodu. Odkazy `t.co` se ignorují. Odkazy se ukládají do `text_normalized` za text, každý na vlastním řádku.
 
 ---
 
