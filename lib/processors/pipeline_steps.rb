@@ -67,7 +67,7 @@ module Processors
     def check(ctx, username)
       detector = get_detector
       text = ctx.post.text
-      detector.check_for_edit(ctx.source_id, ctx.post_id, username, text)
+      detector.check_for_edit(ctx.source_id, ctx.post_id, username, text, links: extra_links(ctx.post))
     end
 
     def add_to_buffer(source_id, post, mastodon_id)
@@ -76,10 +76,18 @@ module Processors
       detector = get_detector
       username = extract_username(post)
       text = post.text
-      detector.add_to_buffer(source_id, post.id, username, text, mastodon_id: mastodon_id)
+      detector.add_to_buffer(source_id, post.id, username, text, mastodon_id: mastodon_id, links: extra_links(post))
     end
 
     private
+
+    # Odkazy, které nejsou v textu: karta (Bluesky) a citovaný post
+    def extra_links(post)
+      cards = Array(post.media).select { |media| media.respond_to?(:type) && media.type.to_s == 'link_card' }.map(&:url)
+      quoted = post.quoted_post if post.respond_to?(:quoted_post)
+      quoted_url = quoted[:url] || quoted['url'] if quoted.is_a?(Hash)
+      [*cards, quoted_url].compact
+    end
 
     def extract_username(post)
       post.author&.handle || 'unknown'

@@ -169,6 +169,7 @@ Pokud ZBNW‑NG zpracuje první verzi před smazáním, vznikne duplicita. Proto
 
 - porovnává nový post s nedávno publikovanými (okno 1 hodiny)
 - používá Jaccard + Containment podobnost (práh 80 %)
+- stejný text s jiným odkazem, kartou nebo citací a post bez vlastních slov editace nejsou, vyjdou samostatně
 - při nalezení podobného postu → UPDATE existujícího Mastodon statusu
 
 ### Bluesky TID

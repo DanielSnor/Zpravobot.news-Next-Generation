@@ -303,6 +303,7 @@ ZBNW‑NG s editacemi pracuje takto:
 
 - `EditDetector` porovnává obsah nově příchozího tweetu s bufferem posledních publikací
 - při detekci podobnosti ≥ 80 % je tweet označen jako editace
+- stejný text s jiným odkazem nebo citací a tweet bez vlastních slov editace nejsou, vyjdou samostatně
 
 Strategie aktualizace závisí na přítomnosti médií:
 

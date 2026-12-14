@@ -308,6 +308,9 @@ Threshold: 0.80 (80 % podobnost = edit).
 - ✅ Threshold 0.80 má nízký počet false positives v praxi
 - ❌ Může selhat u velmi krátkých postů (nestabilní Jaccard)
 
+**Doplnění (prosinec 2026):**
+Odkazy se do podobnosti textu nepočítají, proto dva různé posty s týmž textem a jiným odkazem vycházely jako 100% shoda a druhý přepsal první. Za úpravu se proto nepovažuje post se stejným textem, ale jiným odkazem, kartou nebo citací, ani post bez vlastních slov (jen odkaz, obrázek, citace, emotikony). Přidaný nebo odebraný odkaz úprava je. Odkazy `t.co` se ignorují. Odkazy se ukládají do `text_normalized` za text, každý na vlastním řádku.
+
 ---
 
 ### ADR-013: Edit s médii → delete + republish; edit bez médií → Mastodon update

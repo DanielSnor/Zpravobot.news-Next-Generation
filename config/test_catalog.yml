@@ -117,6 +117,13 @@ tests:
     exit_code_reliable: true
     description: "Detekce úprav jen v rámci Mastodon účtu, filtr platí i pro úpravy"
 
+  test_edit_detection_links:
+    file: test/test_edit_detection_links.rb
+    category: unit
+    tags: [offline, processor]
+    exit_code_reliable: true
+    description: "Posty, které se liší jen odkazem nebo nemají vlastní text, se nepřepisují"
+
   test_video_tweet_text:
     file: test/test_video_tweet_text.rb
     category: unit
