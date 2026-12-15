@@ -261,7 +261,9 @@ module Publishers
           }
         )
         if response == :too_large
-          log "Skipping media over #{max_size / 1024 / 1024}MB: #{try_url}", level: :warn
+          # Běžný výběr varianty, ne chyba: nevyhoví-li žádná, post.processor
+          # nahradí video náhledem s odkazem. Proto info, ne warn.
+          log "Skipping media over #{max_size / 1024 / 1024}MB: #{try_url}"
           next
         end
         next unless response

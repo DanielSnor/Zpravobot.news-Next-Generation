@@ -590,6 +590,13 @@ tests:
     exit_code_reliable: true
     description: "TestRunner::ReportGenerator: report vznikne i bez UTF-8 locale"
 
+  test_media_skip_log_level:
+    file: test/test_media_skip_log_level.rb
+    category: unit
+    tags: [offline, publisher]
+    exit_code_reliable: true
+    description: "MastodonPublisher: přeskočení příliš velké varianty videa se loguje jako info, ne warn"
+
   test_image_cache_manager:
     file: test/test_image_cache_manager.rb
     category: unit
