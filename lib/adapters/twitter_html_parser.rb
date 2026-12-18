@@ -158,11 +158,16 @@ module Adapters
       # Remove quote marker link tags
       text = text.gsub(/<a[^>]+href="[^"]*\/status\/\d+#m"[^>]*>[^<]*<\/a>/i, '')
 
-      # Replace truncated URLs with full href, converting Nitter status URLs to x.com
+      # Replace shortened link text with the full href, converting Nitter status URLs to x.com.
+      # Nitter shows links without the scheme ("example.cz/") and cuts long ones with "…".
       # Nitter rewrites tweet content links (e.g. https://x.com/user/status/ID) to its own
       # domain. We restore the canonical x.com URL so they survive the nitter-strip pass below.
-      text = text.gsub(/<a[^>]+href="([^"]+)"[^>]*>[^<]*…<\/a>/i) do
-        href = $1
+      text = text.gsub(/<a[^>]+href="([^"]+)"[^>]*>([^<]*)<\/a>/i) do
+        anchor = Regexp.last_match(0)
+        href = Regexp.last_match(1)
+        label = Regexp.last_match(2)
+        next anchor unless label.end_with?('…') || scheme_less_url?(label, href)
+
         if (m = href.match(%r{https?://[^/]+/(\w+)/status/(\d+)/?$})) &&
            href !~ %r{https?://(?:twitter|x)\.com/}
           "https://x.com/#{m[1]}/status/#{m[2]}"
@@ -206,6 +211,14 @@ module Adapters
       text = text.gsub(/\n{3,}/, "\n\n")
 
       text.strip
+    end
+
+    # Is the link text just the href without "https://" (and possibly "www.")?
+    def scheme_less_url?(label, href)
+      return false unless href.match?(%r{\Ahttps?://}i)
+
+      bare = ->(url) { url.sub(%r{\Ahttps?://}i, '').sub(/\Awww\./i, '') }
+      bare.call(label) == bare.call(href)
     end
 
     # Extract timestamp from tweet HTML

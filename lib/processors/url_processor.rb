@@ -121,10 +121,10 @@ module Processors
 	  result = result.gsub(/\u2026+/, '…')
 
 	  # 6. Clean up whitespace before ellipsis (e.g., "text  …" -> "text …")
-	  result = result.gsub(/\s+…/, ' …')
+	  result = result.gsub(/[ \t]+…/, ' …')
 
 	  # 7. Clean up trailing ellipsis with only whitespace before it
-	  result = result.sub(/\s{2,}…\s*$/, ' …')
+	  result = result.sub(/[ \t]{2,}…\s*$/, ' …')
 
 	  result.strip
 	end
@@ -208,7 +208,8 @@ module Processors
 	  result = result.gsub(/\u2026+/, '…')
 
 	  # Clean up double spaces that may result from URL removal
-	  result = result.gsub(/\s+/, ' ')
+	  result = result.gsub(/[ \t]+/, ' ')
+	  result = result.gsub(/ ?\n ?/, "\n")
 
 	  result.strip
 	end

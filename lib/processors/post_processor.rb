@@ -34,6 +34,9 @@ MENTION_BLOCKER_PNG_PATH = File.join(__dir__, '../../assets/white_strip_1280x1.p
 
 module Processors
   class PostProcessor
+    # post.raw[:source] values whose text is never cut by the source
+    FULL_TEXT_SOURCES = %w[nitter nitter_html].freeze
+
     include Support::Loggable
 
     # URL prefixes that indicate a prefix-style profile mention.
@@ -400,6 +403,7 @@ module Processors
     # Disabled platforms return text unchanged.
     def mark_source_truncation(text, post, source_config)
       return text if text.nil? || text.empty?
+      return text if full_text_source?(post)
 
       cfg = resolve_truncation_indicator_config(source_config)
       return text unless cfg[:enabled]
@@ -421,6 +425,11 @@ module Processors
       post.raw[:ellipsis_added]  = result[:ellipsis_added] if result[:ellipsis_added]
 
       result[:text]
+    end
+
+    # Nitter pages carry the whole tweet, so a missing final period is not a cut.
+    def full_text_source?(post)
+      post.respond_to?(:raw) && post.raw.is_a?(Hash) && FULL_TEXT_SOURCES.include?(post.raw[:source])
     end
 
     # Merge per-source truncation_indicator config with PLATFORM_DEFAULTS fallback.

@@ -208,6 +208,13 @@ tests:
     exit_code_reliable: true
     description: "Unifikovaná indikace uťatého textu skrz PostProcessor + UniversalFormatter"
 
+  test_nitter_text_integrity:
+    file: test/test_nitter_text_integrity.rb
+    category: unit
+    tags: [offline, processor, adapter]
+    exit_code_reliable: true
+    description: "Dlouhý tweet z Nitteru si nechá odstavce i odkaz (parser, indikátor uťatí, úklid URL)"
+
   test_ifttt_parity:
     file: test/test_ifttt_parity.rb
     category: unit
