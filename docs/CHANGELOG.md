@@ -27,6 +27,7 @@ Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje)
 
 ### Změněno
 - Webhook server obsluhuje jen tlambot broadcast; spouštěč `bin/ifttt_webhook.rb` → `bin/webhook_server.rb`, startuje bez `IFTTT_AUTH_TOKEN`. Stará IFTTT cesta vrací 404. Test `test_ifttt_shutdown`
+- Proměnné `IFTTT_PORT`/`IFTTT_BIND` → `WEBHOOK_PORT`/`WEBHOOK_BIND`; staré názvy se čtou jako záloha do přejmenování v `env.sh`
 
 ---
 ## 2026-09 — Stabilní URL avatarů

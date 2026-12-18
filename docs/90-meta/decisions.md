@@ -480,7 +480,7 @@ V repu zůstával nepoužívaný IFTTT kód (~2 500 řádků) a přepínač
   už nic neřídí
 - `TwitterTweetProcessor` zůstává: Tier 2 (Nitter HTML), 1.5/3.5 (Syndication),
   Tier 3 = položka z RSS timeline
-- proměnné `IFTTT_PORT`/`IFTTT_BIND` si nechávají název (port je namapovaný na hostiteli)
+- proměnné přejmenovány na `WEBHOOK_PORT`/`WEBHOOK_BIND` (port 8089 je namapovaný na hostiteli a zůstává)
 
 **Důsledky:**
 - ✅ Jeden vstupní kanál, žádná závislost na IFTTT Pro+
@@ -1060,7 +1060,7 @@ HMAC mechanika (proč je secret nutný): `TLAMBOT_WEBHOOK_SECRET` je **sdílené
 **Rozhodnutí:**
 Bezpečnostní model = dvě vrstvy:
 
-1. **Síťová izolace kontejneru** (`IFTTT_BIND="0.0.0.0"`) — webhook server poslouchá na všech rozhraních **kontejneru**, ale kontejner sám není přímo routovatelný z internetu. Nginx běží na **hostu** (mimo kontejner) a proxuje `wh.zpravobot.news → container-ip:8089` přes Docker bridge síť. Co nginx-on-host explicitně neproxuje, zvenčí dosažitelné není.
+1. **Síťová izolace kontejneru** (`WEBHOOK_BIND="0.0.0.0"`, dřív `IFTTT_BIND`) — webhook server poslouchá na všech rozhraních **kontejneru**, ale kontejner sám není přímo routovatelný z internetu. Nginx běží na **hostu** (mimo kontejner) a proxuje `wh.zpravobot.news → container-ip:8089` přes Docker bridge síť. Co nginx-on-host explicitně neproxuje, zvenčí dosažitelné není.
 
    **Proč ne loopback (`127.0.0.1`):** Vyzkoušeno empiricky 2026-05-23 18:44 — nginx na hostu se na loopback uvnitř kontejneru nedosáhne (loopback je per-network-namespace). Důsledek: 13h výpadek IFTTT pipeline (do 2026-05-24 07:46), vráceno na `0.0.0.0`. Loopback model by fungoval jen kdyby nginx běžel ve stejném kontejneru — což v Cloudronu není.
 

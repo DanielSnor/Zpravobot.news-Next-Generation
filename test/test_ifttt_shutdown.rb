@@ -173,6 +173,38 @@ if File.exist?(launcher)
 end
 
 # =============================================================================
+section('WEBHOOK_PORT/WEBHOOK_BIND (IFTTT_PORT/IFTTT_BIND only as fallback)')
+# =============================================================================
+
+clean = { 'TLAMBOT_WEBHOOK_SECRET' => 'sec', 'WEBHOOK_PORT' => nil, 'WEBHOOK_BIND' => nil,
+          'IFTTT_PORT' => nil, 'IFTTT_BIND' => nil }
+port_bind = lambda do |env|
+  probe = "load #{launcher.dump}; print PORT, ' ', BIND_ADDRESS"
+  out, = Open3.capture2e(clean.merge(env), RbConfig.ruby, '-e', probe)
+  out.strip
+end
+
+test('WEBHOOK_PORT/WEBHOOK_BIND are read', '18123 127.0.0.2',
+     port_bind.call('WEBHOOK_PORT' => '18123', 'WEBHOOK_BIND' => '127.0.0.2'))
+test('old IFTTT_PORT/IFTTT_BIND still work as fallback', '18124 127.0.0.3',
+     port_bind.call('IFTTT_PORT' => '18124', 'IFTTT_BIND' => '127.0.0.3'))
+test('new names win over old ones', '18123 127.0.0.2',
+     port_bind.call('WEBHOOK_PORT' => '18123', 'WEBHOOK_BIND' => '127.0.0.2',
+                    'IFTTT_PORT' => '18124', 'IFTTT_BIND' => '127.0.0.3'))
+test('defaults without any variable', '8089 0.0.0.0', port_bind.call({}))
+
+watchdog = File.read(File.join(ROOT, 'cron_webhook.sh'))
+port_line = watchdog.lines.find { |l| l.start_with?('WEBHOOK_PORT=') }.to_s
+watchdog_port = lambda do |env|
+  out, = Open3.capture2e(clean.merge(env), 'bash', '-c', "#{port_line}\necho \"$WEBHOOK_PORT\"")
+  out.strip
+end
+test('watchdog health check uses WEBHOOK_PORT', true, watchdog.include?('localhost:${WEBHOOK_PORT}/health'))
+test('watchdog: WEBHOOK_PORT', '18123', watchdog_port.call('WEBHOOK_PORT' => '18123'))
+test('watchdog: falls back to IFTTT_PORT', '18124', watchdog_port.call('IFTTT_PORT' => '18124'))
+test('watchdog: default 8089', '8089', watchdog_port.call({}))
+
+# =============================================================================
 section('Runner — every Twitter source is polled (no nitter_polling gate)')
 # =============================================================================
 

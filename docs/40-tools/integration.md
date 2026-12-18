@@ -200,7 +200,7 @@ Webhook server (port 8089) obsluhuje dva endpointy s **odlišnými** mechanismy.
 
 Bezpečnostní model webhooku stojí na dvou vrstvách:
 
-- **Bind adresa** (`IFTTT_BIND="0.0.0.0"`) — server musí poslouchat na všech rozhraních kontejneru. Nginx běží na **hostu** a proxuje `wh.zpravobot.news → container-ip:8089` přes Docker bridge síť; na bridge IP (`172.x.x.x`) se dostane pouze pokud je bind `0.0.0.0`. Hodnota `127.0.0.1` je **nesprávná** — loopback kontejneru je izolovaný, nginx na hostu na něj nedosáhne a žádný webhook neprojde. Bind se čte při startu, změna vyžaduje restart procesu.
+- **Bind adresa** (`WEBHOOK_BIND="0.0.0.0"`, dřív `IFTTT_BIND`) — server musí poslouchat na všech rozhraních kontejneru. Nginx běží na **hostu** a proxuje `wh.zpravobot.news → container-ip:8089` přes Docker bridge síť; na bridge IP (`172.x.x.x`) se dostane pouze pokud je bind `0.0.0.0`. Hodnota `127.0.0.1` je **nesprávná** — loopback kontejneru je izolovaný, nginx na hostu na něj nedosáhne a žádný webhook neprojde. Bind se čte při startu, změna vyžaduje restart procesu.
 - **HMAC** (`TLAMBOT_WEBHOOK_SECRET`) — sdílené tajemství, musí sedět s podpisovým klíčem v Mastodon adminu. Secret se neposílá; Mastodon posílá jen `X-Hub-Signature` odvozenou z těla. `TLAMBOT_WEBHOOK_SECRET` je povinný — server bez něj nenastartuje.
 
 ---

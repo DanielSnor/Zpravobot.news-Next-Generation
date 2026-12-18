@@ -28,10 +28,10 @@ $stderr.sync = true
 require 'optparse'
 require 'webhook/http_server'
 
-# Configuration from environment (IFTTT_PORT/IFTTT_BIND keep their historical
-# names: the port is mapped at host level and set in env.sh)
-PORT                = ENV['IFTTT_PORT']&.to_i || 8089
-BIND_ADDRESS        = ENV['IFTTT_BIND'] || '0.0.0.0'
+# Configuration from environment. IFTTT_PORT/IFTTT_BIND are the old names,
+# read only as a fallback until env.sh is renamed (then drop the fallback).
+PORT                = (ENV['WEBHOOK_PORT'] || ENV['IFTTT_PORT'] || 8089).to_i
+BIND_ADDRESS        = ENV['WEBHOOK_BIND'] || ENV['IFTTT_BIND'] || '0.0.0.0'
 BROADCAST_SECRET    = ENV['TLAMBOT_WEBHOOK_SECRET']
 BROADCAST_QUEUE_DIR = ENV['BROADCAST_QUEUE_DIR'] ||
                       (ENV['ZBNW_DIR'] ? "#{ENV['ZBNW_DIR']}/queue/broadcast" : 'queue/broadcast')

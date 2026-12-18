@@ -90,7 +90,8 @@ Citlivé části konfigurace (tokeny, cookies, secrets) **nesmí být commitnuty
 
 | Proměnná | Zdroj | Popis |
 |---|---|---|
-| `IFTTT_PORT` | `env.sh` | Port webhook serveru (default 8089; historický název) |
+| `WEBHOOK_PORT` | `env.sh` | Port webhook serveru (default 8089) |
+| `WEBHOOK_BIND` | `env.sh` | Bind adresa webhook serveru (`0.0.0.0`, viz ADR-055) |
 | `TLAMBOT_WEBHOOK_SECRET` | `env.sh` | HMAC secret pro broadcast webhook (Tlambot) — povinný, bez něj server nenastartuje |
 | `NITTER_INSTANCE` | `env.sh` | URL Nitter instance |
 
