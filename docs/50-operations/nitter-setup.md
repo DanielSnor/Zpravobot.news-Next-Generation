@@ -4,10 +4,11 @@
 
 Nitter slouží jako **proxy vrstva** pro přístup k Twitter/X datům bez oficiálního API:
 
-- **Tier 2 enrichment** — fetchuje plný text tweetu, média a thread kontext pro zpracování IFTTT webhooků
+- **Timeline zdrojů** — `/with_replies/rss`, z něj runner bere nové tweety
+- **Tier 2 enrichment** — fetchuje plný text tweetu, média a thread kontext
 - **Profile sync** — scraping profilové stránky pro synchronizaci avataru, banneru a bio na Mastodon
 
-Nitter je **kritická komponenta** pro Twitter/X ingest. Její kritičnost lze snížit používáním IFTTT webhooků jako primárního triggeru — v takovém případě Nitter slouží jako Tier 2 enrichment (kvalita dat) a jeho výpadek pipeline nezastaví.
+Nitter je **kritická komponenta** pro Twitter/X ingest: od prosince 2026 (konec IFTTT) je jediným zdrojem nových tweetů. Při jeho výpadku Twitter zdroje nepublikují, ostatní platformy běží dál.
 
 Viz [`../40-tools/nitter.md`](../40-tools/nitter.md) pro architekturu, endpointy a failure model.
 

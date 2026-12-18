@@ -16,6 +16,19 @@ Tento changelog je psaný **chronologicky po měsících** (projekt nepoužívá
 ---
 
 ---
+## 2026-12 — Twitter jen přes Nitter polling, konec IFTTT
+
+Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje). Po smazání IFTTT appletů a týdnu bez webhooků je IFTTT kód odstraněn. Viz ADR-056.
+
+### Odstraněno
+- Zpracovatel IFTTT fronty (`IftttQueueProcessor` a webhook handlery), IFTTT trasa webhook serveru, hybridní `TwitterNitterAdapter` s tiery, `bin/retry_failed_queue.rb`, crony `cron_ifttt.sh` a `cron_retry_failed.sh`
+- Údržbot: checky IFTTT aktivity a fronty, čtení `ifttt_processor.log`; `instance_status.rb` a `log_report.rb` bez IFTTT sekcí
+- Přepínač `nitter_polling.sources` v `global.yml`: runner bere všechny twitterové zdroje
+
+### Změněno
+- Webhook server obsluhuje jen tlambot broadcast; spouštěč `bin/ifttt_webhook.rb` → `bin/webhook_server.rb`, startuje bez `IFTTT_AUTH_TOKEN`. Stará IFTTT cesta vrací 404. Test `test_ifttt_shutdown`
+
+---
 ## 2026-09 — Stabilní URL avatarů
 
 ### Opraveno

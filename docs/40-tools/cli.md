@@ -31,7 +31,6 @@ Normální provoz zajišťuje scheduler automaticky — CLI je pro výjimečné 
 | `create_source.rb` | `bin/` | Interaktivní průvodce vytvořením zdroje |
 | `manage_source.rb` | `bin/` | Správa životního cyklu zdrojů (pause/resume/retire) |
 | `force_update_source.rb` | `bin/` | Reset source state (vynutí zpracování při příštím běhu) |
-| `retry_failed_queue.rb` | `bin/` | Ruční opakování selhavších IFTTT webhooků |
 | `health_monitor.rb` | `bin/` | Monitoring infrastruktury (Údržbot) |
 | `command_listener.rb` | `bin/` | Interaktivní příkazy přes Mastodon mentions (Údržbot) |
 | `broadcast.rb` | `bin/` | Hromadná zpráva na Mastodon účty (Tlambot) |
@@ -114,19 +113,6 @@ Vynuluje `last_check` v DB, takže zdroj bude zpracován při příštím cron b
 
 ```bash
 ruby bin/force_update_source.rb ct24_twitter
-```
-
----
-
-## IFTTT queue
-
-### `retry_failed_queue.rb` — ruční retry
-
-Přesune soubory z `queue/ifttt/failed/` zpět do `pending/` pro zpracování.
-Soubory s prefixem `DEAD_` jsou přeskočeny (trvalý archiv).
-
-```bash
-ruby bin/retry_failed_queue.rb
 ```
 
 ---

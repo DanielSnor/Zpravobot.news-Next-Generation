@@ -72,7 +72,7 @@ Použití:
 | API-based | Bluesky, Mastodon | AT Protocol / REST API, token autentizace |
 | RSS-based | RSS, Facebook (RSS.app), Instagram (RSS.app), YouTube | Polling RSS/Atom feedu |
 | Proxy-based | Twitter/X (Nitter) | Scraping přes alternativní frontend |
-| Push webhook | Twitter/X (IFTTT) | Event-driven push do lokální fronty |
+| Push webhook | Mastodon (tlambot broadcast) | Event-driven push do lokální fronty |
 | Headless browser | Facebook, Instagram, YouTube (profile sync) | Browserless.io — EU consent bypass |
 
 ---
@@ -201,7 +201,7 @@ Webhook server (port 8089) obsluhuje dva endpointy s **odlišnými** mechanismy.
 Bezpečnostní model webhooku stojí na dvou vrstvách:
 
 - **Bind adresa** (`IFTTT_BIND="0.0.0.0"`) — server musí poslouchat na všech rozhraních kontejneru. Nginx běží na **hostu** a proxuje `wh.zpravobot.news → container-ip:8089` přes Docker bridge síť; na bridge IP (`172.x.x.x`) se dostane pouze pokud je bind `0.0.0.0`. Hodnota `127.0.0.1` je **nesprávná** — loopback kontejneru je izolovaný, nginx na hostu na něj nedosáhne a žádný webhook neprojde. Bind se čte při startu, změna vyžaduje restart procesu.
-- **HMAC** (`TLAMBOT_WEBHOOK_SECRET`) — sdílené tajemství, musí sedět s podpisovým klíčem v Mastodon adminu. Secret se neposílá; Mastodon posílá jen `X-Hub-Signature` odvozenou z těla. Oba secrety (`IFTTT_AUTH_TOKEN`, `TLAMBOT_WEBHOOK_SECRET`) jsou povinné — server bez nich nenastartuje.
+- **HMAC** (`TLAMBOT_WEBHOOK_SECRET`) — sdílené tajemství, musí sedět s podpisovým klíčem v Mastodon adminu. Secret se neposílá; Mastodon posílá jen `X-Hub-Signature` odvozenou z těla. `TLAMBOT_WEBHOOK_SECRET` je povinný — server bez něj nenastartuje.
 
 ---
 
@@ -211,8 +211,7 @@ Integrační vrstva využívá specializované komponenty mezi platformou a adap
 
 | Nástroj | Platforma | Model | Role |
 |---|---|---|---|
-| IFTTT | Twitter/X | Push (webhook) | Doručuje Twitter události do lokální fronty přes HTTP webhook |
-| Nitter | Twitter/X | Pull (HTTP) | Scraping layer pro enrichment tweetů — viz [`nitter.md`](nitter.md) |
+| Nitter | Twitter/X | Pull (HTTP) | Timeline (`/with_replies/rss`) a enrichment tweetů — viz [`nitter.md`](nitter.md) |
 | Twitter Syndication API | Twitter/X | Pull (HTTP) | Fallback pro média a plný text, nevyžaduje auth |
 | RSS.app | Facebook, Instagram | Pull (RSS) | Generuje RSS feed z platforem bez veřejného API |
 | Browserless.io | Facebook, Instagram, YouTube | Pull (headless) | Headless browser pro profile sync (EU consent bypass) |

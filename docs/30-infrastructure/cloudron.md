@@ -45,18 +45,17 @@ Standardní struktura aplikace:
 │   ├── publishers/               # MastodonPublisher, BlueskyPublisher
 │   ├── state/                    # StateManager (DB)
 │   ├── syncers/                  # Profile syncery
-│   └── webhook/                  # IftttQueueProcessor
+│   └── webhook/                  # Webhook server (tlambot broadcast)
 ├── logs/
 │   ├── health/                   # JSON health reporty (7 dní retence)
 │   ├── runner_YYYYMMDD.log       # Orchestrator (denní rotace)
-│   ├── ifttt_processor.log       # Queue processor
-│   ├── ifttt_webhook.log         # Webhook server
+│   ├── webhook_server.log        # Webhook server
 │   ├── profile_sync_*.log        # Profile sync per platforma
 │   └── health_monitor.log        # Údržbot
-├── queue/ifttt/
-│   ├── pending/                  # Čekající webhook payloady (JSON)
-│   ├── processing/               # Právě zpracovávané
-│   └── failed/                   # Neúspěšné (pro debug; DEAD_ prefix = archiv)
+├── queue/broadcast/
+│   ├── pending/                  # Čekající broadcast payloady (JSON)
+│   ├── processed/                # Zpracované
+│   └── failed/                   # Neúspěšné
 ├── cache/
 │   ├── profiles/                 # Avatar/banner cache (14 dní TTL) + *.uploaded (digest posledního uploadu)
 │   └── threads/                  # Thread context cache
@@ -91,10 +90,8 @@ Citlivé části konfigurace (tokeny, cookies, secrets) **nesmí být commitnuty
 
 | Proměnná | Zdroj | Popis |
 |---|---|---|
-| `IFTTT_PORT` | `env.sh` | Port webhook serveru (default 8089) |
-| `IFTTT_QUEUE_DIR` | `env.sh` | Cesta k IFTTT queue adresáři |
-| `IFTTT_AUTH_TOKEN` | `env.sh` | Bearer token pro autentizaci IFTTT webhooků — bez něj server přijímá neautentizované požadavky (warn při startu) |
-| `TLAMBOT_WEBHOOK_SECRET` | `env.sh` | HMAC secret pro broadcast webhook (Tlambot) — bez něj se podpis neověřuje (warn při startu) |
+| `IFTTT_PORT` | `env.sh` | Port webhook serveru (default 8089; historický název) |
+| `TLAMBOT_WEBHOOK_SECRET` | `env.sh` | HMAC secret pro broadcast webhook (Tlambot) — povinný, bez něj server nenastartuje |
 | `NITTER_INSTANCE` | `env.sh` | URL Nitter instance |
 
 **Social cookies (profile sync)**
@@ -126,8 +123,7 @@ Cron joby se konfigurují přes **Cloudron Dashboard → Cron**, ne přes `cront
 | Skupina | Interval | Shell wrapper |
 |---|---|---|
 | Webhook watchdog | `* * * * *` | `cron_webhook.sh` |
-| IFTTT queue processor | `*/2 * * * *` | `cron_ifttt.sh` |
-| IFTTT failed queue retry | `0 * * * *` | `cron_retry_failed.sh` |
+| Twitter (Nitter polling) | `2-59/5 * * * *` | `cron_zbnw.sh --platform twitter` |
 | Content sync (Bluesky, RSS, YT) | `*/10 * * * *` | `cron_zbnw.sh --exclude-platform twitter` |
 | Trending / reporting | různé | `cron_trending.sh`, `cron_stats.sh`, … |
 | Health monitoring | `*/5 * * * *` | `cron_health.sh`, `cron_command_listener.sh` |
@@ -163,8 +159,7 @@ Intervaly a celkový přehled schedulingu viz [`../40-tools/runtime.md`](../40-t
 | Soubor | Rotace | Obsah |
 |---|---|---|
 | `runner_YYYYMMDD.log` | Denní (datum v názvu) | Orchestrator — hlavní pipeline |
-| `ifttt_processor.log` | Kontinuální | IFTTT queue processing |
-| `ifttt_webhook.log` | Kontinuální | Webhook server |
+| `webhook_server.log` | Kontinuální | Webhook server (tlambot broadcast) |
 | `profile_sync_PLATFORM.log` | Per-platforma | Profile sync |
 | `health_monitor.log` | Kontinuální | Údržbot monitoring |
 | `health/health_*.json` | 7 dní auto-delete | JSON health reporty |

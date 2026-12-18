@@ -87,14 +87,14 @@ Orchestrátor si sám rozhodne, které zdroje jsou „na řadě" podle priority 
 **Datum:** duben 2026
 
 **Kontext:**
-IFTTT webhook server (`bin/ifttt_webhook.rb`) musí běžet jako long-running proces.
+Webhook server (`bin/webhook_server.rb`, do prosince 2026 `bin/ifttt_webhook.rb`) musí běžet jako long-running proces.
 Cloudron cron po skončení skriptu zabíjí všechny child procesy – `nohup &` nestačí.
 Supervisord je read-only (Cloudron managed), nelze přidat vlastní service.
 
 **Rozhodnutí:**
 Webhook spouštíme přes `setsid`, který odpojí proces od parent session:
 ```bash
-setsid ruby bin/ifttt_webhook.rb >> "$LOG_FILE" 2>&1 < /dev/null &
+setsid ruby bin/webhook_server.rb >> "$LOG_FILE" 2>&1 < /dev/null &
 ```
 
 **Důsledky:**
@@ -357,6 +357,8 @@ Empiricky ověřeno, že Twitter při opakovaném zveřejnění stejného videa 
 
 **Datum:** leden 2026
 
+**Stav:** nahrazeno [ADR-056](#adr-056-twitter-jen-přes-nitter-polling-ifttt-odstraněn) (prosinec 2026). Ponecháno jako historie.
+
 **Kontext:**
 Twitter/X neumožňuje scraping bez API. Alternativy:
 - Čistý Nitter polling – spaluje burner účty při 300+ zdrojích
@@ -380,6 +382,8 @@ Třístupňový systém:
 ### ADR-016: Priority jako sémantická zkratka pro scheduling i IFTTT frontu
 
 **Datum:** leden 2026
+
+**Stav:** část o IFTTT frontě nahrazena [ADR-056](#adr-056-twitter-jen-přes-nitter-polling-ifttt-odstraněn) (prosinec 2026); scheduling interval platí dál.
 
 **Kontext:**
 Priorita `high/normal/low` mohla být jen interní konfigurace intervalů, nebo mohla řídit i chování IFTTT fronty. Záměrem bylo jednoduché sémantické pravidlo: „jak rychle potřebuji aktualizace".
@@ -435,6 +439,8 @@ Cookies se získávají výhradně přes SSH SOCKS5 tunel do Nitter VPS (`ssh -D
 
 **Datum:** únor 2026
 
+**Stav:** nahrazeno [ADR-056](#adr-056-twitter-jen-přes-nitter-polling-ifttt-odstraněn) (prosinec 2026). Ponecháno jako historie.
+
 **Kontext:**
 Twitter posty přicházely dvěma cestami: IFTTT webhook (real-time push) a Nitter RSS polling (periodický pull). Každá cesta měla vlastní Tier logiku, threading a zpracování — funkčně nekonzistentní a obtížně udržovatelné. Adaptér se původně jmenoval `IftttTwitterAdapter`, název odrážel IFTTT původ místo skutečné funkce.
 
@@ -452,9 +458,43 @@ Adaptér přejmenován `IftttTwitterAdapter → TwitterNitterAdapter` (název po
 
 ---
 
+### ADR-056: Twitter jen přes Nitter polling, IFTTT odstraněn
+
+**Datum:** prosinec 2026
+
+**Kontext:**
+Od 8. 12. 2026 běžely všechny twitterové zdroje přes Nitter polling
+(`/with_replies/rss`, evidence `twitter_seen_tweets`), IFTTT webhooky dostávaly
+`410 Gone`. Do 16. 12. byly smazány všechny IFTTT applety a webhooky ustaly.
+V repu zůstával nepoužívaný IFTTT kód (~2 500 řádků) a přepínač
+`nitter_polling.sources`, který tiše přeskakoval zdroje mimo seznam.
+
+**Rozhodnutí:**
+- smazán zpracovatel IFTTT fronty, IFTTT trasa webhook serveru, hybridní adaptér
+  s tiery (`TwitterNitterAdapter`), health checky IFTTT aktivity a fronty,
+  `retry_failed_queue.rb` a crony `cron_ifttt.sh`, `cron_retry_failed.sh`
+- webhook server obsluhuje jen tlambot broadcast; spouštěč přejmenován na
+  `bin/webhook_server.rb`, startuje bez `IFTTT_AUTH_TOKEN` (povinný zůstává
+  `TLAMBOT_WEBHOOK_SECRET`); stará IFTTT cesta vrací 404
+- runner zpracuje každý zapnutý twitterový zdroj; klíč `nitter_polling` v `global.yml`
+  už nic neřídí
+- `TwitterTweetProcessor` zůstává: Tier 2 (Nitter HTML), 1.5/3.5 (Syndication),
+  Tier 3 = položka z RSS timeline
+- proměnné `IFTTT_PORT`/`IFTTT_BIND` si nechávají název (port je namapovaný na hostiteli)
+
+**Důsledky:**
+- ✅ Jeden vstupní kanál, žádná závislost na IFTTT Pro+
+- ✅ Zdroj nemůže tiše vypadnout kvůli chybějící položce v seznamu
+- ❌ Latence je dána intervalem pollingu (priorita), ne push triggerem
+- ❌ Nitter je kritická komponenta: bez něj nepřijdou ani nové tweety (timeline), ne jen obohacení
+
+---
+
 ### ADR-049: IFTTT Failed Queue — `DEAD_` prefix místo mazání selhavších webhooků
 
 **Datum:** únor 2026
+
+**Stav:** nahrazeno [ADR-056](#adr-056-twitter-jen-přes-nitter-polling-ifttt-odstraněn) (prosinec 2026). Ponecháno jako historie.
 
 **Kontext:**
 Selhavší webhooky v `failed/` se nikdy neopakovaly — trvalá ztráta obsahu při přechodných selháních (Nitter timeout, Mastodon rate limit). Alternativy: mazat soubory (ztráta auditní stopy), retryovat vše donekonečna (nevratné chyby se opakují zbytečně), klasifikovat na retryable vs. DEAD.
@@ -1008,7 +1048,7 @@ CPU threshold = `load_average / n_cores`. Alert cooldown brání opakovaným ale
 **Datum:** květen 2026
 
 **Kontext:**
-Webhook server (`bin/ifttt_webhook.rb`, port 8089) obsluhuje dva nezávislé endpointy: IFTTT (`/api/ifttt/...`) a Tlambot broadcast (`/api/mastodon/broadcast`). Při auditu vznikl opakovaný omyl o tom, jak broadcast funguje a zda má jeho HMAC verifikace smysl. Příčina omylu: `cron_command_listener.sh` spouští ve stejném kroku dva mechanismy, které vypadají souvisle, ale fungují opačně:
+Webhook server (`bin/webhook_server.rb`, do prosince 2026 `bin/ifttt_webhook.rb`, port 8089) obsluhoval dva nezávislé endpointy: IFTTT (`/api/ifttt/...`, odstraněn v ADR-056) a Tlambot broadcast (`/api/mastodon/broadcast`). Při auditu vznikl opakovaný omyl o tom, jak broadcast funguje a zda má jeho HMAC verifikace smysl. Příčina omylu: `cron_command_listener.sh` spouští ve stejném kroku dva mechanismy, které vypadají souvisle, ale fungují opačně:
 
 - **Údržbot** (`command_listener.rb`) — **pull / polling**. Cron tahá Mastodon notifications API (cursor přes `last_notification_id`), zpracuje DM příkazy. Bez cronu se nic neděje; cron je řídící prvek.
 - **Tlambot** (`process_broadcast_queue.rb`) — **push / webhook**. Mastodon server-level webhook (`status.created` na účtu `@tlambot`) volá endpoint v reálném čase. Request **okamžitě** zapíše soubor do `queue/broadcast/pending/` (jediný zapisovatel je `handle_broadcast_webhook`). Cron pak frontu jen slepě konzumuje — `TlambotQueueProcessor` s Mastodonem nekomunikuje, věří obsahu souboru včetně pole `username == tlambot`.
@@ -1026,7 +1066,7 @@ Bezpečnostní model = dvě vrstvy:
 
 2. **HMAC verifikace** (`TLAMBOT_WEBHOOK_SECRET`, musí sedět s podpisovým klíčem v Mastodonu) — autentizuje původ payloadu. Při bindu `0.0.0.0` je HMAC **primární autentizace broadcast endpointu**, nikoli pouhý defense-in-depth — kdokoli s přístupem na container-ip:8089 (Docker bridge) by jinak mohl frontu napustit.
 
-Oba secrety (`IFTTT_AUTH_TOKEN`, `TLAMBOT_WEBHOOK_SECRET`) jsou **povinné**: server bez nich fail-closed odmítne nastartovat (`bin/ifttt_webhook.rb` zkontroluje při startu a `exit 1`). `SignatureVerifier.verify_broadcast_signature` i `IftttRoute#call` mají navíc defense-in-depth kontroly, které odmítnou request pokud by sem secret nil přesto přišel (např. programaticky vytvořené instance v testech).
+`TLAMBOT_WEBHOOK_SECRET` je **povinný**: server bez něj fail-closed odmítne nastartovat (`bin/webhook_server.rb` zkontroluje při startu a `exit 1`). `SignatureVerifier.verify_broadcast_signature` má navíc defense-in-depth kontrolu, která odmítne request, pokud by sem secret nil přesto přišel (např. programaticky vytvořené instance v testech). Do prosince 2026 byl povinný i `IFTTT_AUTH_TOKEN` pro IFTTT trasu (ADR-056).
 
 **Důsledky:**
 - ✅ Broadcast endpoint není přímo dostupný z internetu — nginx na hostu by ho musel vědomě proxovat (dnes nikoli; proxuje jen IFTTT cestu)

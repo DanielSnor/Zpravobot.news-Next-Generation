@@ -18,12 +18,13 @@ Nitter je **self-hosted alternativní frontend pro Twitter/X**, který ZBNW‑NG
 
 | Role | Popis |
 |---|---|
+| **Timeline zdroje** | `fetch_timeline()` — `/<handle>/with_replies/rss` se stránkováním; zdroj nových tweetů pro runner |
 | **Tweet enrichment (Tier 2)** | `fetch_single_post()` — HTML parsing konkrétního tweetu pro plný text, média a kontext vlákna |
 | **Profile sync** | Scraping profilové stránky pro synchronizaci avataru, banneru a bio na Mastodon |
 
-> **Důležité:** ZBNW‑NG **nepoužívá** Nitter RSS feed pro polling. Primárním triggerem pro Twitter jsou IFTTT webhooky. Nitter vstupuje do hry až v Tier 2, kdy má systém konkrétní tweet ID k obohacení.
+> **Důležité:** Od prosince 2026 je Nitter jediným zdrojem nových tweetů (IFTTT webhooky jsou vypnuté, ADR-056). Bez Nitteru nepřijde ani timeline, nejen obohacení.
 
-Zapojení do Twitter 5-tier systému viz [`../20-platforms/twitter.md`](../20-platforms/twitter.md).
+Zapojení do Twitter Tier systému viz [`../20-platforms/twitter.md`](../20-platforms/twitter.md).
 
 ---
 
@@ -162,10 +163,11 @@ Nitter může selhat:
 
 **Důsledky:**
 
-- Tier 2 enrichment se nezdaří → systém propadne na Tier 3.5 (Syndication API) nebo Tier 3 (IFTTT only)
+- Tier 2 enrichment se nezdaří → systém propadne na Tier 3.5 (Syndication API) nebo Tier 3 (položka z RSS timeline)
+- timeline se nestáhne → nové tweety počkají do obnovení Nitteru (evidence viděných tweetů nic neztratí, dokud jsou na stažených stránkách)
 - Profile sync selže → `error_count` roste, next run zkusí znovu
 
-Výpadek Nitteru **neblokuje** celý systém — Twitter zdroje dále fungují s nižší kvalitou dat.
+Výpadek Nitteru **neblokuje** ostatní platformy — Twitter zdroje během něj nepublikují.
 
 ---
 

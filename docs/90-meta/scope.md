@@ -205,7 +205,7 @@ ZBNW‑NG komunikuje s okolím:
 
 ### Vstupy
 - API / RSS / scraping zdroje
-- webhook payloady (např. IFTTT)
+- webhook payloady (např. tlambot broadcast)
 
 ### Výstupy
 - Mastodon API, Bluesky API (publikace)

@@ -13,80 +13,36 @@ Konkrétní příkazy s provozními cestami a přístupy → [`../../docs-privat
 | Symptom | Kde hledat |
 |---|---|
 | Žádné nové posty (všechny platformy) | Sekce Infrastruktura: Cron neběží / Webhook server |
-| Twitter/IFTTT nic nechodí | Sekce Twitter / IFTTT pipeline |
+| Twitter nic nechodí | Sekce Twitter (Nitter polling) |
 | Zdroj je zaseknutý, ignoruje nové příspěvky | Sekce Infrastruktura: Zdroj zaseknutý |
-| Queue roste, backlog se nehýbe | Sekce Infrastruktura: Queue se hromadí |
 | Duplicitní text u FB/IG zdroje | Sekce Facebook / Instagram |
 | Nitter nedostupný nebo rate-limited | Sekce Nitter |
 
 ---
 
-## Twitter / IFTTT pipeline
+## Twitter (Nitter polling)
 
-### Webhook nepřichází
+### Twitterový zdroj nepublikuje
 
 **Příčiny:**
-- Webhook server neběží
-- IFTTT applet deaktivován nebo pozastaven
-- Firewall blokuje port webhook serveru
+- na účtu opravdu nic nového není (častá příčina u tichých zdrojů)
+- nové položky jsou jen cizí odpovědi nebo odpovědi mimo vlákno (přeskakují se)
+- zdroj je vypnutý (`enabled: false`) nebo pozastavený (`manage_source.rb pause`)
+- Nitter nevrací timeline (výpadek, rate limit, zamčený nebo neexistující účet)
+- první běh zdroje: tweety na první stránce se jen označí jako viděné, nic nevyjde
 
 **Diagnostika:**
 ```bash
-curl http://localhost:8089/health
-curl http://localhost:8089/stats | jq .
-tail -f logs/webhook_server.log
+grep "\[<source_id>\]" logs/runner_$(date +%Y%m%d).log | tail -20
+# "Timeline: N items, M new, K external replies skipped" = polling běží
+curl -s "$NITTER_INSTANCE/<handle>/with_replies/rss" | head -40
+ruby bin/run_zbnw.rb --source <source_id> --dry-run
 ```
 
 **Řešení:**
-- Zkontrolovat `cron_webhook.sh` — watchdog, který server restartuje pokud neběží
-- Ověřit stav IFTTT appletu v dashboardu
-
----
-
-### Test webhook jde do produkce
-
-**Příčina:** IFTTT testovací applet nemá `?env=test` v URL.
-
-**Řešení:** Ověřit URL testovacího appletu — musí obsahovat `?env=test` parametr. Bez něj jde webhook do produkční fronty.
-
----
-
-### Webhook směřuje na špatný zdroj / duplicitní posty
-
-**Příčiny:**
-- Chybějící nebo špatný `bot_id` v IFTTT payload
-- `bot_id` neodpovídá hodnotě `id:` v YAML konfiguraci
-- Více appletů pro stejný účet bez rozlišujícího `bot_id`
-
-**Důsledky:**
-- Post jde na fallback aggregator místo správného bota
-- `published?()` check selže (hledá pod jiným `source_id`) → duplicitní posty
-- Filtry a nastavení z YAML konfigurace se neaplikují
-
-**Diagnostika:**
-```bash
-grep "Looking for config" logs/ifttt_processor.log | tail -20
-grep "using default aggregator" logs/ifttt_processor.log | tail -10
-```
-
-**Řešení:**
-- V IFTTT appletu přidat/opravit `bot_id` v Body — musí přesně odpovídat hodnotě `id:` v YAML
-- Pro více appletů sledujících stejný účet: každý applet musí mít **unikátní `bot_id`**
-
----
-
-### Duplicitní posty (stejný tweet publikován vícekrát)
-
-**Příčina:** Cron spouštěl nové instance queue processoru zatímco předchozí ještě běžel — race condition.
-
-**Diagnostika:**
-```bash
-# Více "Processing batch" ve stejnou sekundu = race condition
-grep "Processing batch" logs/ifttt_processor.log | tail -20
-```
-
-**Řešení:** `cron_ifttt.sh` musí obsahovat `flock` lock — chrání před souběžným spuštěním.
-Ověřit přítomnost `.ifttt_processor.lock` souboru a `flock` volání v cron skriptu.
+- `Nitter polling start: N tweets marked as seen` je očekávané jen při prvním běhu
+- `No known tweet in fetched timeline` = mezi běhy vyšlo víc tweetů, než pokryla stránkování; ověřit log
+- mrtvý účet pozastavit přes `manage_source.rb pause`, ne úpravou YAML
 
 ---
 
@@ -103,7 +59,8 @@ curl "$NITTER_INSTANCE/ct24zive/status/1"
 docker compose logs nitter --tail 50
 ```
 
-**Chování systému:** Tier 2 automaticky fallbackuje na Tier 3.5 (Syndication) nebo Tier 3 (IFTTT data).
+**Chování systému:** Tier 2 automaticky fallbackuje na Tier 3.5 (Syndication) nebo Tier 3 (položka z RSS timeline).
+Pokud Nitter neodpovídá vůbec, nepřijde ani timeline a nové tweety se zpracují až po jeho obnovení.
 Post se publikuje s nižší kvalitou dat — žádná akce potřeba pokud je Nitter dočasně nedostupný.
 
 **Řešení trvalého výpadku:** viz [`../../docs-private/40-tools/nitter.private.md`](../../docs-private/40-tools/nitter.private.md)
@@ -123,41 +80,23 @@ curl -A "Googlebot/2.1" "https://cdn.syndication.twimg.com/tweet-result?id=TWEET
 ```
 
 **Chování systému:**
-- Tier 1.5 automaticky fallbackuje na Tier 1 (IFTTT data bez médií)
-- Tier 3.5 automaticky fallbackuje na Tier 3 (IFTTT data)
+- Tier 1.5 i 3.5 automaticky fallbackují na Tier 3 (položka z RSS timeline)
 
 ---
 
-### Obrázky se nezobrazují
+### Tweet smazán před stažením z Nitteru
 
-**Příčiny:**
-- `has_image_in_embed?` nedetekuje obrázky správně
-- Embed code neobsahuje `pbs.twimg.com/media`
-- Media URL processing selhává
+**Příčina:** Autor smazal tweet mezi stažením timeline a Tier 2 Nitter fetchem.
 
 **Diagnostika:**
 ```bash
-grep "embed_code check:" logs/ifttt_processor.log | tail -10
-```
-
-Zkontrolovat raw IFTTT payload — ověřit, že `embed_code` obsahuje `pbs.twimg.com/media`.
-
----
-
-### Tweet smazán mezi IFTTT triggerem a Nitter fetchem
-
-**Příčina:** Autor smazal tweet v okně 1–2 minut mezi zachycením IFTTT a Tier 2 Nitter fetchem.
-
-**Diagnostika:**
-```bash
-grep "empty content\|tweet likely deleted" logs/ifttt_processor.log | tail -20
+grep "empty content\|tweet likely deleted" logs/runner_$(date +%Y%m%d).log | tail -20
 ```
 
 **Očekávané logy:**
 ```
-⚠️ Nitter HTML structure found but tweet content is empty for 123456 (tweet likely deleted between IFTTT trigger and Nitter fetch)
+⚠️ Nitter HTML structure found but tweet content is empty for 123456 (tweet likely deleted before Nitter fetch)
 ⚠️ Nitter returned empty content for post 123456 (tweet likely deleted)
-Tier 2: ⚠️ Nitter returned HTTP 200 but tweet content is empty for 123456 (tweet likely deleted)
 ```
 
 **Řešení:** Žádná akce — systém pracuje správně. Post se nepublikuje, `⚠️` log pouze informuje.
@@ -184,13 +123,12 @@ Tier 2: ⚠️ Nitter returned HTTP 200 but tweet content is empty for 123456 (t
 
 **Diagnostika:**
 ```bash
-grep "Threading.*Cached\|in_reply_to\|chain extraction" logs/ifttt_processor.log | tail -20
+grep "Threading.*Cached\|in_reply_to\|chain extraction" logs/runner_$(date +%Y%m%d).log | tail -20
 ```
 
 **Typický chybový log:**
 ```
 [14:32:34] ⚠️  [source_id] 🧵 Thread detected but chain extraction failed
-[14:32:34] ℹ️  [IftttQueue] Thread detected, in_reply_to: none (thread start)
 ```
 
 **Poznámky k implementaci:**
@@ -208,9 +146,9 @@ grep "Threading.*Cached\|in_reply_to\|chain extraction" logs/ifttt_processor.log
 
 **Diagnostika:**
 ```bash
-grep "incompatible character encodings" logs/ifttt_processor.log | tail -20
+grep "incompatible character encodings" logs/runner_$(date +%Y%m%d).log | tail -20
 # 100% korelace: každý encoding error je předcházen "Thread chain found: N tweets"
-grep "Thread chain found" logs/ifttt_processor.log | tail -20
+grep "Thread chain found" logs/runner_$(date +%Y%m%d).log | tail -20
 ```
 
 ---
@@ -426,28 +364,10 @@ psql "$CLOUDRON_POSTGRESQL_URL" -c "SELECT 1"
 **Diagnostika:**
 ```bash
 curl http://localhost:8089/health
-tail -f logs/ifttt_webhook.log
+tail -f logs/webhook_server.log
 ```
 
 **Řešení:** Spustit watchdog: `./cron_webhook.sh` — ten server nastartuje, pokud neběží.
-
----
-
-### Queue se hromadí (pending fronta roste)
-
-**Diagnostika:**
-```bash
-find queue/ifttt/pending -name "*.json" | wc -l
-```
-
-**Příčiny:**
-- `cron_ifttt.sh` neběží (zkontrolovat cron konfiguraci v Cloudron Dashboardu)
-- Chybí `flock` lock → race condition → procesor se sám blokuje
-
-**Manuální spuštění processoru:**
-```bash
-ruby lib/webhook/ifttt_queue_processor.rb
-```
 
 ---
 

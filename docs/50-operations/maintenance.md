@@ -267,7 +267,6 @@ Reaguj, pokud se objeví:
 
 **Co:**
 - webhook server (nereaguje na `/health`)
-- IFTTT queue processor (backlog roste, processing se neděje)
 
 **Kdy:** komponenta nereaguje, health endpoint neodpovídá, nebo monitoring hlásí CRITICAL
 
