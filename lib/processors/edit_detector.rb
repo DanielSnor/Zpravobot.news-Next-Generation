@@ -10,7 +10,7 @@ module Processors
   #
   # Detekuje editované tweety na základě textové podobnosti.
   # Twitter umožňuje editaci do 1 hodiny, přičemž vzniká nové status ID.
-  # IFTTT zachytí obě verze jako samostatné triggery.
+  # Nitter vrátí obě verze jako samostatné položky.
   #
   # Strategie:
   # 1. Původní tweet přijde → uložíme do bufferu, publikujeme
@@ -339,7 +339,6 @@ module Processors
     def normalize_for_comparison(text)
       return '' if text.nil? || text.empty?
 
-      # Text is already URL-decoded by WebhookPayloadParser#parse
       normalized = text.downcase
 
       # Odstranit URL (můžou se lišit - t.co linky)

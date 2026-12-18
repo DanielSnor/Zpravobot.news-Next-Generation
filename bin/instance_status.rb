@@ -13,7 +13,6 @@ require 'uri'
 BASE_DIR    = ENV['ZBNW_DIR'] || File.expand_path('..', __dir__)
 CONFIG_DIR  = ENV['ZBNW_CONFIG_DIR'] || File.join(BASE_DIR, 'config')
 LOG_DIR     = [File.join(BASE_DIR, 'logs'), File.join(BASE_DIR, 'log')].find { |d| Dir.exist?(d) } || File.join(BASE_DIR, 'logs')
-QUEUE_DIR   = ENV['IFTTT_QUEUE_DIR'] || File.join(BASE_DIR, 'queue', 'ifttt')
 SCHEMA      = ENV['ZPRAVOBOT_SCHEMA'] || 'zpravobot'
 NITTER_URL  = ENV['NITTER_INSTANCE'] || begin
   tw_cfg = File.join(CONFIG_DIR, 'platforms', 'twitter.yml')
@@ -120,21 +119,6 @@ rescue StandardError => e
 end
 
 # ---------------------------------------------------------------------------
-# IFTTT queue (file-based)
-# ---------------------------------------------------------------------------
-def ifttt_info
-  pending_dir = File.join(QUEUE_DIR, 'pending')
-  failed_dir  = File.join(QUEUE_DIR, 'failed')
-
-  pending = Dir.exist?(pending_dir) ? Dir.glob(File.join(pending_dir, '*.json')).size : 0
-  failed  = Dir.exist?(failed_dir)  ? Dir.glob(File.join(failed_dir,  '*.json')).reject { |f| File.basename(f).start_with?('DEAD_') }.size : 0
-
-  { pending: pending, failed: failed }
-rescue StandardError
-  { pending: -1, failed: -1 }
-end
-
-# ---------------------------------------------------------------------------
 # Pauzované zdroje (z YAML + DB)
 # ---------------------------------------------------------------------------
 def paused_sources
@@ -212,50 +196,17 @@ rescue StandardError => e
 end
 
 # ---------------------------------------------------------------------------
-# IFTTT log errors last hour
-# ---------------------------------------------------------------------------
-def ifttt_errors_last_hour
-  today    = Time.now.strftime('%Y%m%d')
-  log_path = File.join(LOG_DIR, "ifttt_#{today}.log")
-  return 0 unless File.exist?(log_path)
-
-  cutoff = Time.now - 3600
-  count  = 0
-
-  IO.popen(['tail', '-5000', log_path]) do |io|
-    io.each_line do |line|
-      ts_str = line[TIMESTAMP_RE, 1]
-      next unless ts_str
-      begin
-        next unless Time.parse(ts_str) >= cutoff
-      rescue ArgumentError
-        next
-      end
-      next if EXCLUDE_PATTERNS.any? { |p| line =~ p }
-      count += 1 if ERROR_PATTERNS.any? { |p| line =~ p }
-    end
-  end
-
-  count
-rescue StandardError
-  0
-end
-
-# ---------------------------------------------------------------------------
 # Assemble
 # ---------------------------------------------------------------------------
 runner = runner_info
-ifttt  = ifttt_info
 
 result = {
   timestamp:      Time.now.strftime('%Y-%m-%d %H:%M:%S'),
   disk:           disk_info,
   runner:         runner,
-  ifttt:          ifttt,
   paused_sources: paused_sources,
   errors_last_hour: {
-    runner: runner[:errors_last_hour],
-    ifttt:  ifttt_errors_last_hour
+    runner: runner[:errors_last_hour]
   },
   nitter: { status: nitter_status }
 }

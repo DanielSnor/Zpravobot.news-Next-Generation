@@ -54,7 +54,7 @@ module Processors
     # Process a tweet that might be part of a thread
     #
     # @param source_id [String] Source identifier (e.g., 'andrewofpolesia_twitter')
-    # @param post_id [String] Tweet ID from IFTTT
+    # @param post_id [String] Tweet ID
     # @param handle [String] Twitter handle
     # @return [Hash] { in_reply_to_id: String|nil, html: String|nil, is_thread: Boolean }
     def process(source_id, post_id, handle)

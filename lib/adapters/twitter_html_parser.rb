@@ -37,7 +37,7 @@ module Adapters
         if tweet_html.include?('tweet-content')
           log "tweet-content div found in main-tweet section but text extraction returned empty for #{post_id} — possible parsing issue", level: :warn
         else
-          log "Nitter HTML structure found but tweet content is empty for #{post_id} (tweet likely deleted between IFTTT trigger and Nitter fetch)", level: :warn
+          log "Nitter HTML structure found but tweet content is empty for #{post_id} (tweet likely deleted before Nitter fetch)", level: :warn
         end
       end
 

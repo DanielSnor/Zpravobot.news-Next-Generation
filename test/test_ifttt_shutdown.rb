@@ -1,25 +1,43 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# IFTTT shutdown: Twitter runs via Nitter polling, IFTTT is retired.
-#   - Údržbot no longer watches IFTTT (activity, queue, processing sub-check)
-#   - webhook server answers POST /api/ifttt/twitter with 410 Gone and queues nothing
-#   - broadcast and health endpoints keep working
+# IFTTT removal: Twitter runs via Nitter polling, IFTTT code is gone.
+#   - Údržbot does not watch IFTTT (activity, queue, processing sub-check, log file)
+#   - webhook server serves only the tlambot broadcast: no IFTTT route, queue or token
+#   - the server starts without IFTTT_AUTH_TOKEN
+#   - the runner processes every Twitter source (no nitter_polling.sources gate)
 # Run: ruby test/test_ifttt_shutdown.rb
 
 $LOAD_PATH.unshift File.expand_path('../lib', __dir__)
 require 'tmpdir'
 require 'stringio'
 require 'json'
+require 'open3'
+require 'rbconfig'
+
+# Stub 'pg' gem — DB is not used here
+unless defined?(PG)
+  module PG
+    class Connection
+      def initialize(*); end
+    end
+    class Error < StandardError; end
+  end
+  $LOADED_FEATURES << 'pg.rb'
+end
+
 require_relative '../lib/health/health_config'
 require_relative '../lib/health/health_monitor'
-require_relative '../lib/health/checks/queue_check'
-require_relative '../lib/health/checks/ifttt_activity_check'
+require_relative '../lib/health/checks/log_analysis_check'
 require_relative '../lib/monitoring/command_handlers'
 require_relative '../lib/webhook/http_server'
+require_relative '../lib/config/config_loader'
+require_relative '../lib/orchestrator'
+
+ROOT = File.expand_path('..', __dir__)
 
 puts '=' * 60
-puts 'IFTTT shutdown Tests'
+puts 'IFTTT removal Tests'
 puts '=' * 60
 
 $passed = 0
@@ -48,11 +66,27 @@ config = HealthConfig.new
 section('HealthMonitor — no IFTTT checks')
 # =============================================================================
 
-check_classes = HealthMonitor.new(config).instance_variable_get(:@checks).map(&:class)
-test('IftttActivityCheck is not run', false, check_classes.include?(HealthChecks::IftttActivityCheck))
-test('QueueCheck (IFTTT queue) is not run', false, check_classes.include?(HealthChecks::QueueCheck))
-test('WebhookCheck still runs (server serves broadcast)', true, check_classes.include?(HealthChecks::WebhookCheck))
-test('ProcessingCheck still runs', true, check_classes.include?(HealthChecks::ProcessingCheck))
+check_names = HealthMonitor.new(config).instance_variable_get(:@checks).map { |c| c.class.name }
+test('no IFTTT activity check', false, check_names.any? { |n| n.include?('Ifttt') })
+test('no IFTTT queue check', false, check_names.include?('HealthChecks::QueueCheck'))
+test('WebhookCheck still runs (server serves broadcast)', true, check_names.include?('HealthChecks::WebhookCheck'))
+test('ProcessingCheck still runs', true, check_names.include?('HealthChecks::ProcessingCheck'))
+test('IFTTT check files are gone', [false, false],
+     [File.exist?(File.join(ROOT, 'lib/health/checks/ifttt_activity_check.rb')),
+      File.exist?(File.join(ROOT, 'lib/health/checks/queue_check.rb'))])
+
+test('HealthConfig has no IFTTT queue dir', nil, config[:queue_dir])
+test('HealthConfig has no IFTTT webhook threshold', nil, config.threshold('ifttt_no_webhook_minutes'))
+
+Dir.mktmpdir('ifttt_logs') do |dir|
+  cfg = HealthConfig.new
+  cfg.instance_variable_get(:@config)[:log_dir] = dir
+  stamp = Time.now.strftime('%Y-%m-%d %H:%M:%S')
+  # 60 errors in the last hour would be critical if the old IFTTT log were still read
+  File.write(File.join(dir, 'ifttt_processor.log'), "[#{stamp}] ERROR: stale IFTTT error\n" * 60)
+  result = HealthChecks::LogAnalysisCheck.new(cfg).run
+  test('old ifttt_processor.log is not read by LogAnalysisCheck', :ok, result.level)
+end
 
 # =============================================================================
 section('ProcessingCheck — no IFTTT Activity sub-check')
@@ -64,7 +98,6 @@ processing.define_singleton_method(:connect_db) { nil }
 processing.define_singleton_method(:check_last_publish) { ok.call('Last Publish') }
 processing.define_singleton_method(:check_error_sources) { ok.call('Error Sources') }
 processing.define_singleton_method(:check_activity_trend) { ok.call('Activity Trend') }
-# Stale IFTTT would warn — must not be consulted any more
 processing.define_singleton_method(:check_ifttt_activity) do
   CheckResult.new(name: 'IFTTT Activity', level: :warning, message: 'Žádný IFTTT webhook')
 end
@@ -85,52 +118,101 @@ test('no alias points to IFTTT Queue', false, aliases.value?('IFTTT Queue'))
 test("CHECK_ALIASES keeps 'webhook'", 'Webhook Server', aliases['webhook'])
 
 # =============================================================================
-section('HttpServer — IFTTT route is gone')
+section('HttpServer — broadcast only')
 # =============================================================================
 
 Dir.mktmpdir('ifttt_shutdown') do |dir|
-  prod_q = File.join(dir, 'ifttt')
-  test_q = File.join(dir, 'ifttt-test')
-  bc_q   = File.join(dir, 'broadcast')
-  server = Webhook::HttpServer.new(
-    port: 0, bind: '127.0.0.1', auth_token: 'tok',
-    queue_dirs: { 'prod' => prod_q, 'test' => test_q },
-    broadcast_queue_dir: bc_q, broadcast_secret: 'sec'
-  )
-  server.define_singleton_method(:log) { |*_a, **_k| nil }
+  bc_q = File.join(dir, 'broadcast')
+  server = begin
+    Webhook::HttpServer.new(port: 0, bind: '127.0.0.1', broadcast_queue_dir: bc_q, broadcast_secret: 'sec')
+  rescue ArgumentError => e
+    e
+  end
+  test('server builds without IFTTT token and queue dirs', true, server.is_a?(Webhook::HttpServer))
 
-  queued = -> { Dir.glob(File.join(dir, '**', '*.json')).size }
+  if server.is_a?(Webhook::HttpServer)
+    server.define_singleton_method(:log) { |*_a, **_k| nil }
+    test('only the broadcast queue is created', ['broadcast'], Dir.children(dir).sort)
 
-  payload = JSON.generate(
-    'text' => 'Hello', 'username' => 'SeznamZpravy',
-    'link_to_tweet' => 'https://x.com/SeznamZpravy/status/2130527897857171878'
-  )
-  headers = { 'authorization' => 'Bearer tok', 'content-length' => payload.bytesize.to_s }
+    payload = JSON.generate('text' => 'Hello', 'username' => 'SeznamZpravy')
+    headers = { 'content-length' => payload.bytesize.to_s }
 
-  status, _data, _msg = server.send(:route, 'POST', '/api/ifttt/twitter', {}, headers, StringIO.new(payload))
-  test('valid authorized IFTTT webhook → 410', 410, status)
-  test('nothing queued for prod', 0, queued.call)
+    status, = server.send(:route, 'POST', '/api/ifttt/twitter', headers, StringIO.new(payload))
+    test('old IFTTT path → 404 like any unknown path', 404, status)
+    test('nothing queued', 0, Dir.glob(File.join(dir, '**', '*.json')).size)
 
-  status, = server.send(:route, 'POST', '/api/ifttt/twitter', { 'env' => 'test' }, headers, StringIO.new(payload))
-  test('IFTTT webhook with env=test → 410', 410, status)
-  test('nothing queued for test', 0, queued.call)
+    status, data, = server.send(:route, 'GET', '/health', {}, StringIO.new(''))
+    test('GET /health still healthy', [200, 'healthy'], [status, data[:status]])
 
-  status, = server.send(:route, 'POST', '/api/ifttt/twitter', {}, {}, StringIO.new(''))
-  test('unauthenticated IFTTT webhook → 410', 410, status)
+    status, data, = server.send(:route, 'GET', '/stats', {}, StringIO.new(''))
+    test('/stats has no IFTTT environments', [200, false], [status, data.key?(:environments)])
 
-  out = StringIO.new
-  server.send(:send_response, out, 410, '{}')
-  test('410 status line says Gone', 'HTTP/1.1 410 Gone', out.string.lines.first.strip)
-
-  status, data, = server.send(:route, 'GET', '/health', {}, {}, StringIO.new(''))
-  test('GET /health still healthy', [200, 'healthy'], [status, data[:status]])
-
-  status, = server.send(:route, 'POST', '/api/mastodon/broadcast', {}, {}, StringIO.new(''))
-  test('broadcast route still answers itself (unsigned → 401)', 401, status)
-
-  status, = server.send(:route, 'GET', '/nope', {}, {}, StringIO.new(''))
-  test('unknown path → 404', 404, status)
+    status, = server.send(:route, 'POST', '/api/mastodon/broadcast', {}, StringIO.new(''))
+    test('broadcast route still answers itself (unsigned → 401)', 401, status)
+  end
 end
+
+# =============================================================================
+section('bin/webhook_server.rb — starts without IFTTT_AUTH_TOKEN')
+# =============================================================================
+
+launcher = File.join(ROOT, 'bin', 'webhook_server.rb')
+test('launcher bin/webhook_server.rb exists', true, File.exist?(launcher))
+test('old launcher bin/ifttt_webhook.rb is gone', false, File.exist?(File.join(ROOT, 'bin', 'ifttt_webhook.rb')))
+test('cron_webhook.sh starts bin/webhook_server.rb', true,
+     File.read(File.join(ROOT, 'cron_webhook.sh')).include?('bin/webhook_server.rb'))
+
+if File.exist?(launcher)
+  env = { 'IFTTT_AUTH_TOKEN' => nil, 'TLAMBOT_WEBHOOK_SECRET' => 'sec' }
+  out, status = Open3.capture2e(env, RbConfig.ruby, launcher, '--help')
+  test('--help works without IFTTT_AUTH_TOKEN', true, status.success?)
+  test('help mentions no IFTTT route', false, out.include?('/api/ifttt'))
+
+  _out, status = Open3.capture2e({ 'IFTTT_AUTH_TOKEN' => 'tok', 'TLAMBOT_WEBHOOK_SECRET' => nil }, RbConfig.ruby, launcher, '--help')
+  test('still refuses to start without TLAMBOT_WEBHOOK_SECRET', false, status.success?)
+end
+
+# =============================================================================
+section('Runner — every Twitter source is polled (no nitter_polling gate)')
+# =============================================================================
+
+runner = Orchestrator::Runner.new(config_dir: File.join(ROOT, 'config'), schema: 'zpravobot_test')
+fake_state = Object.new
+fake_state.define_singleton_method(:connect) { nil }
+fake_state.define_singleton_method(:disconnect) { nil }
+fake_state.define_singleton_method(:cleanup_twitter_seen) { |**_k| 0 }
+fake_state.define_singleton_method(:cleanup_media_fingerprints) { |**_k| 0 }
+runner.instance_variable_set(:@state_manager, fake_state)
+
+sources = [
+  { id: 'a_twitter', platform: 'twitter', source: { handle: 'a' } },
+  { id: 'b_twitter', platform: 'twitter', source: { handle: 'b' }, nitter_polling: { sources: [] } },
+  { id: 'c_rss', platform: 'rss', source: { feed_url: 'https://example.com/feed' } }
+]
+fake_loader = Object.new
+fake_loader.define_singleton_method(:load_sources_by_platform) { |p| sources.select { |s| s[:platform] == p } }
+fake_loader.define_singleton_method(:load_all_sources) { sources }
+fake_loader.define_singleton_method(:load_source) { |id| sources.find { |s| s[:id] == id } }
+runner.instance_variable_set(:@config_loader, fake_loader)
+
+processed = []
+runner.define_singleton_method(:process_source) { |s| processed << s.id }
+runner.define_singleton_method(:log_info) { |*_a| nil }
+runner.define_singleton_method(:log_warn) { |*_a| nil }
+
+runner.run_platform('twitter')
+test('run_platform twitter polls sources with and without the old key', %w[a_twitter b_twitter], processed)
+
+processed.clear
+runner.run_source('b_twitter')
+test('run_source polls a Twitter source outside the old list', %w[b_twitter], processed)
+
+processed.clear
+runner.run
+test('run polls all sources', %w[a_twitter b_twitter c_rss], processed)
+
+test('SourceConfig#nitter_polling? is gone', false,
+     Config::SourceConfig.new(sources.first).respond_to?(:nitter_polling?))
 
 puts
 puts '=' * 60

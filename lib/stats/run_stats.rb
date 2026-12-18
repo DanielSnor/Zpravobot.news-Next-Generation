@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Stats
-  # Lightweight stats accumulator used by Orchestrator and IftttQueueProcessor.
+  # Lightweight stats accumulator used by Orchestrator.
   # Eliminates repeated Hash.new(0) / (|| 0) patterns and unifies increment API.
   #
   # Usage:

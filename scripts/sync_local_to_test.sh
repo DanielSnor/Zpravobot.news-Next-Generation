@@ -66,7 +66,7 @@ echo ""
 
 # ============================================================
 # 1. bin/*.rb
-#    ifttt_webhook.rb se od 25. 9. 2026 synchronizuje také (čte tytéž ENV jako
+#    webhook_server.rb (dřív ifttt_webhook.rb) se od 25. 9. 2026 synchronizuje také (čte tytéž ENV jako
 #    dřív, žádná dual-env konfigurace). Změna se projeví až po restartu serveru:
 #    kill běžícího procesu + ./cron_webhook.sh (watchdog startuje jen neběžící).
 # ============================================================

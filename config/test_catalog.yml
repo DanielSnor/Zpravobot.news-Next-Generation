@@ -252,13 +252,6 @@ tests:
     exit_code_reliable: false
     description: "Tier 3 force-read-more handling"
 
-  test_ifttt_hybrid:
-    file: test/test_ifttt_hybrid.rb
-    category: unit
-    tags: [offline, twitter, ifttt]
-    exit_code_reliable: false
-    description: "IFTTT hybrid adapter tier classification"
-
   test_config_loader:
     file: test/test_config_loader.rb
     category: unit
@@ -429,7 +422,7 @@ tests:
     category: unit
     tags: [offline, monitoring, webhook]
     exit_code_reliable: true
-    description: "IFTTT retired: no IFTTT health checks, webhook answers 410 Gone and queues nothing"
+    description: "IFTTT removed: no IFTTT health checks, webhook server broadcast-only (no IFTTT route/queue/token), runner polls every Twitter source"
 
   test_hrubot_commenter:
     file: test/test_hrubot_commenter.rb
@@ -502,13 +495,6 @@ tests:
     exit_code_reliable: true
     description: "ConfigMerger, CredentialsResolver, SourceFinder (Phase 14.1 extraction)"
 
-  test_webhook_split:
-    file: test/test_webhook_split.rb
-    category: unit
-    tags: [offline, ifttt, processor]
-    exit_code_reliable: true
-    description: "WebhookPayloadParser, WebhookEditHandler, WebhookThreadHandler, WebhookPublisher + BUG-7 bot_id lookup + BUG-2 nil guard"
-
   # =====================================================
   # PHASE 15 — Tests for remaining untested files
   # =====================================================
@@ -516,7 +502,7 @@ tests:
   test_twitter_tweet_processor:
     file: test/test_twitter_tweet_processor.rb
     category: unit
-    tags: [offline, twitter, processor, nitter, ifttt]
+    tags: [offline, twitter, processor, nitter]
     exit_code_reliable: true
     description: "TwitterTweetProcessor: tier determination, Nitter retry, syndication fallback, threading, PostProcessor result propagation (TASK-10)"
 
@@ -527,19 +513,12 @@ tests:
     exit_code_reliable: true
     description: "CommandListener: parse_command, authorization, rate limiting, split_response (no HTTP)"
 
-  test_ifttt_queue_processor:
-    file: test/test_ifttt_queue_processor.rb
-    category: unit
-    tags: [offline, ifttt, processor]
-    exit_code_reliable: true
-    description: "IftttQueueProcessor: partition, extract helpers, detect authors, constants (no DB)"
-
   test_nitter_polling:
     file: test/test_nitter_polling.rb
     category: unit
-    tags: [offline, twitter, nitter, orchestrator, ifttt]
+    tags: [offline, twitter, nitter, orchestrator]
     exit_code_reliable: true
-    description: "Nitter polling místo IFTTT: přepínač, with_replies + stránkování, seed, retweety, cizí odpovědi, rate limit (no DB/HTTP)"
+    description: "Nitter polling: with_replies + stránkování, seed, retweety, cizí odpovědi, rate limit (no DB/HTTP)"
 
   test_recurring_warnings_check:
     file: test/test_recurring_warnings_check.rb
@@ -565,9 +544,9 @@ tests:
   test_repost_author_attribution:
     file: test/test_repost_author_attribution.rb
     category: unit
-    tags: [offline, twitter, ifttt, formatter, adapter]
+    tags: [offline, twitter, formatter]
     exit_code_reliable: true
-    description: "Repost author attribution: RT author/reposted_by semantics across Tier 1/2/3, self_repost?, header formatting"
+    description: "Repost author attribution: RT author/reposted_by semantics, self_repost?, header formatting"
 
   test_twitter_profile_syncer:
     file: test/test_twitter_profile_syncer.rb
@@ -673,13 +652,6 @@ tests:
     tags: [offline, processor, twitter]
     exit_code_reliable: true
     description: "ThumbnailPhash: parse_pixels, Hamming distance, similar? threshold, compute() s mockovaným Open3 (video dedup pHash)"
-
-  test_retry_failed_queue:
-    file: test/test_retry_failed_queue.rb
-    category: unit
-    tags: [offline, ifttt]
-    exit_code_reliable: true
-    description: "bin/retry_failed_queue.rb: permanent/too_old/max_retries klasifikace, DEAD_ rename, retry_count increment, dry-run"
 
   test_poll_extraction:
     file: test/test_poll_extraction.rb

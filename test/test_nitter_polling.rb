@@ -4,12 +4,10 @@
 # Nitter polling — náhrada IFTTT webhooků (offline, bez DB a sítě)
 #
 # Hlídá:
-# - přepínač nitter_polling v global.yml (SourceConfig#nitter_polling?)
 # - TwitterAdapter#fetch_timeline: /with_replies/rss, stránkování přes min-id, chyby
 # - Orchestrator#process_twitter_polling: seed při přepnutí, evidence viděných
 #   místo filtru podle času (retweet nese datum původního tweetu), cizí odpovědi
 #   mimo zpracování, od nejstaršího bez zahazování, rate limit nic neztratí
-# - IftttQueueProcessor: webhook zdroje v pollingu se ignoruje
 # - interval podle priority (platforms/twitter.yml) a tolerance taktu cronu
 #
 # Run: ruby test/test_nitter_polling.rb
@@ -20,7 +18,7 @@ require 'set'
 require 'time'
 require 'stringio'
 
-# Stub 'pg' gem (stejně jako test_ifttt_queue_processor.rb) — DB se tu nepoužívá
+# Stub 'pg' gem — DB se tu nepoužívá
 unless defined?(PG)
   module PG
     class Connection
@@ -34,7 +32,6 @@ end
 require_relative '../lib/config/config_loader'
 require_relative '../lib/adapters/twitter_adapter'
 require_relative '../lib/orchestrator'
-require_relative '../lib/webhook/ifttt_queue_processor'
 
 puts '=' * 60
 puts 'Nitter Polling Tests'
@@ -136,25 +133,6 @@ def adapter
 end
 
 # =============================================================================
-# 1. Přepínač v global.yml
-# =============================================================================
-section('SourceConfig#nitter_polling?')
-
-def src(id: 'zbtest_twitter', platform: 'twitter', polling: nil)
-  data = { id: id, platform: platform, source: { handle: HANDLE } }
-  data[:nitter_polling] = { sources: polling } unless polling.nil?
-  Config::SourceConfig.new(data)
-end
-
-test('bez klíče = IFTTT', false, src.nitter_polling?)
-test('prázdný seznam = IFTTT', false, src(polling: []).nitter_polling?)
-test('vyjmenovaný zdroj = polling', true, src(polling: ['zbtest_twitter']).nitter_polling?)
-test('jiný zdroj v seznamu = IFTTT', false, src(polling: ['jiny_twitter']).nitter_polling?)
-test('all = polling', true, src(polling: 'all').nitter_polling?)
-test('ALL s mezerami = polling', true, src(polling: ' ALL ').nitter_polling?)
-test('netwitterový zdroj nikdy', false, src(platform: 'rss', polling: 'all').nitter_polling?)
-
-# =============================================================================
 # 2. TwitterAdapter#fetch_timeline
 # =============================================================================
 section('TwitterAdapter#fetch_timeline')
@@ -243,7 +221,7 @@ class FakeState
   def mark_check_success(_sid, posts_published:) = @checks << posts_published
 end
 
-POLL_SOURCE = src(polling: ['zbtest_twitter'])
+POLL_SOURCE = Config::SourceConfig.new(id: 'zbtest_twitter', platform: 'twitter', source: { handle: HANDLE })
 
 # @return [Hash] { processed: [ids v pořadí zpracování], state: FakeState, requests: [...] }
 def poll(pages, seen: [], results: {})
@@ -308,50 +286,6 @@ feed = (660).downto(601).map { |i| { id: i } } + [{ id: 200 }]
 r = poll({ nil => [feed, nil] }, seen: %w[200])
 test("strop #{Orchestrator::Runner::TWITTER_MAX_NEW_PER_RUN} — zpracuje nejstarší", (601..650).map(&:to_s), r[:processed])
 test('zbytek nad stropem zůstane neviděný', false, r[:state].seen.include?('651'))
-
-# 3f. Twitterové zdroje mimo polling runner vynechá
-section('Orchestrator#drop_ifttt_twitter_sources')
-runner = Orchestrator::Runner.new(config_dir: 'config', schema: 'zpravobot_test')
-list = [
-  { id: 'a_twitter', platform: 'twitter', nitter_polling: { sources: ['a_twitter'] } },
-  { id: 'b_twitter', platform: 'twitter', nitter_polling: { sources: ['a_twitter'] } },
-  { id: 'c_rss', platform: 'rss', nitter_polling: { sources: ['a_twitter'] } }
-]
-kept = nil
-quietly { kept = runner.send(:drop_ifttt_twitter_sources, list) }
-test('zůstane polling zdroj a netwitterové', %w[a_twitter c_rss], kept.map { |s| s[:id] })
-
-# =============================================================================
-# 4. IFTTT fronta: zdroj v pollingu
-# =============================================================================
-section('IftttQueueProcessor: webhook zdroje v pollingu')
-
-processor = Webhook::IftttQueueProcessor.allocate
-processor.instance_variable_set(:@priority_cache, {})
-processor.instance_variable_set(:@thread_cache, {})
-
-polling_cfg = { id: 'zbtest_twitter', platform: 'twitter', nitter_polling: { sources: ['zbtest_twitter'] } }
-ifttt_cfg = { id: 'zbtest_twitter', platform: 'twitter', nitter_polling: { sources: [] } }
-
-test('nitter_polling_source? — v seznamu', true, processor.send(:nitter_polling_source?, polling_cfg))
-test('nitter_polling_source? — mimo seznam', false, processor.send(:nitter_polling_source?, ifttt_cfg))
-test('nitter_polling_source? — nil', false, processor.send(:nitter_polling_source?, nil))
-
-parsed = Webhook::WebhookPayloadParser::ParsedPayload.new(
-  bot_id: 'zbtest_twitter', post_id: '999', username: HANDLE, text: 'x',
-  bot_config: polling_cfg, source_id: 'zbtest_twitter'
-)
-fake_parser = Object.new
-fake_parser.define_singleton_method(:parse) { |_payload, _finder| parsed }
-processor.instance_variable_set(:@payload_parser, fake_parser)
-# @edit_handler/@thread_handler nejsou nastavené: kdyby se webhook zpracoval, spadne to
-result = begin
-  quietly { @r = processor.send(:process_webhook, {}) }
-  @r
-rescue StandardError => e
-  "#{e.class}: #{e.message}"
-end
-test('webhook zdroje v pollingu → :skipped, nezpracuje se', :skipped, result)
 
 # =============================================================================
 # 5. Interval podle priority (scheduling.priority_intervals platformy)

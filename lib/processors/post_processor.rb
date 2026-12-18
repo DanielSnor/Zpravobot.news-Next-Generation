@@ -4,7 +4,7 @@
 # ============================================
 #
 # Centralizovaná logika pro zpracování postů.
-# Používá se z Orchestratoru (cron) i IftttQueueProcessor (webhook).
+# Používá se z Orchestratoru (cron).
 #
 # Pipeline:
 # 1. Dedupe check (already_published?)
@@ -156,7 +156,7 @@ module Processors
       @format_step.call(ctx)
       formatted_text = ctx.formatted_text
 
-      # Step 4.5: Mark source-side truncation (Syndication API ~280, IFTTT 257).
+      # Step 4.5: Mark source-side truncation (Syndication API ~280).
       # Adds `…` and sets force_read_more so the formatter appends a read-more URL.
       # Runs BEFORE process_content so trim does not interact with the marker.
       formatted_text = mark_source_truncation(formatted_text, post, source_config)
@@ -394,8 +394,8 @@ module Processors
     # Step 4.5: Source Truncation Indicator
     # ============================================
 
-    # Detect that the source delivered an incomplete body (Syndication API cuts at ~280,
-    # IFTTT at 257) and append `…` so the reader sees that the text was cut.
+    # Detect that the source delivered an incomplete body (Syndication API cuts at ~280)
+    # and append `…` so the reader sees that the text was cut.
     # Also flips post.raw[:force_read_more] so UniversalFormatter appends a read-more URL.
     #
     # Gated by source_config[:processing][:truncation_indicator] (per-source override)
@@ -726,7 +726,7 @@ module Processors
         # Try direct token first (from Orchestrator)
         token = source_config[:_mastodon_token]
 
-        # Fall back to config_loader (for IftttQueueProcessor)
+        # Fall back to config_loader (caller without a pre-resolved token)
         unless token
           account_creds = @config_loader.mastodon_credentials(account_id)
           token = account_creds[:token]

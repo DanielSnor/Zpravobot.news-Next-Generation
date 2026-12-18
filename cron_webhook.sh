@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-# Zpravobot: IFTTT Webhook Server - Cron Watchdog
+# Zpravobot: Webhook Server (tlambot broadcast) - Cron Watchdog
 # ============================================================
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/env.sh"
@@ -17,9 +17,9 @@ is_running() {
 }
 
 start_server() {
-    log "Starting IFTTT webhook server..."
+    log "Starting webhook server..."
     cd "$ZBNW_DIR" || exit 1
-    setsid bundle exec ruby bin/ifttt_webhook.rb >> "$LOG_FILE" 2>&1 < /dev/null &
+    setsid bundle exec ruby bin/webhook_server.rb >> "$LOG_FILE" 2>&1 < /dev/null &
     log "Server started with PID $!"
 }
 

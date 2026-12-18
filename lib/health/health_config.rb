@@ -18,9 +18,6 @@ class HealthConfig
     thresholds: {
       webhook_timeout: 5,           # sekundy
       nitter_timeout: 10,           # sekundy
-      ifttt_no_webhook_minutes: 120, # 2 hodiny bez webhooku
-      queue_stale_minutes: 30,      # pending > 30 min
-      queue_max_pending: 100,       # max pending polozek
       no_publish_minutes: 60,       # 1 hodina bez publikovani (aktivni platformy)
       error_threshold: 5,           # po sobe jdouci chyby
       nitter_error_keywords: %w[rate_limit guest_account unauthorized suspended],
@@ -41,7 +38,6 @@ class HealthConfig
     },
 
     # Paths
-    queue_dir: ENV['ZBNW_DIR'] ? "#{ENV['ZBNW_DIR']}/queue/ifttt" : '/app/data/zbnw-ng/queue/ifttt',
     log_dir: ENV['ZBNW_DIR'] ? "#{ENV['ZBNW_DIR']}/logs" : '/app/data/zbnw-ng/logs',
     health_log_dir: ENV['ZBNW_DIR'] ? "#{ENV['ZBNW_DIR']}/logs/health" : '/app/data/zbnw-ng/logs/health'
   }.freeze

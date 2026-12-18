@@ -25,13 +25,6 @@ thresholds:
   webhook_timeout: 5
   nitter_timeout: 10
   
-  # IFTTT (minuty)
-  ifttt_no_webhook_minutes: 120      # 2 hodiny bez webhooku = warning
-  
-  # Queue
-  queue_stale_minutes: 30            # Položka čeká > 30 min = warning
-  queue_max_pending: 100             # Více než 100 pending = critical
-  
   # Publikování
   no_publish_minutes: 60             # 1 hodina bez publikování = warning
   

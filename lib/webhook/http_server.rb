@@ -4,22 +4,19 @@ require 'socket'
 require 'json'
 require 'time'
 require 'fileutils'
-require 'uri'
 
-require_relative 'routes/ifttt_route'
 require_relative 'routes/broadcast_route'
 
 module Webhook
-  # Lightweight HTTP server for IFTTT and broadcast webhooks.
+  # Lightweight HTTP server for the tlambot broadcast webhook.
   #
-  # Accepts incoming POST requests, routes them to the appropriate handler,
-  # and optionally runs an integrated queue processor thread.
+  # Accepts incoming POST requests and routes them to the appropriate handler.
+  # Twitter no longer arrives here (IFTTT is retired, Twitter runs via Nitter
+  # polling), so the old /api/ifttt/twitter path answers 404 like any unknown path.
   #
   # Usage:
   #   server = Webhook::HttpServer.new(
   #     port: 8089, bind: '0.0.0.0',
-  #     auth_token: ENV['IFTTT_AUTH_TOKEN'],
-  #     queue_dirs: { 'prod' => '/path/to/queue', 'test' => '/path/to/queue-test' },
   #     broadcast_queue_dir: '/path/to/broadcast',
   #     broadcast_secret: ENV['TLAMBOT_WEBHOOK_SECRET']
   #   )
@@ -28,22 +25,17 @@ module Webhook
     MAX_PAYLOAD_SIZE = 1_048_576  # 1 MB — defence against OOM via crafted Content-Length
     REQUEST_TIMEOUT  = 5          # seconds — SO_RCVTIMEO/SO_SNDTIMEO on accepted sockets
 
-    def initialize(port:, bind:, auth_token:, queue_dirs:, broadcast_queue_dir:,
-                   broadcast_secret:, process_queue: false, idle_shutdown: nil)
+    def initialize(port:, bind:, broadcast_queue_dir:, broadcast_secret:, idle_shutdown: nil)
       @port                = port
       @bind                = bind
-      @process_queue       = process_queue
       @idle_shutdown       = idle_shutdown
-      @queue_dirs          = queue_dirs
       @broadcast_queue_dir = broadcast_queue_dir
 
       @running         = true
       @request_count   = 0
-      @env_counts      = { 'prod' => 0, 'test' => 0 }
       @broadcast_count = 0
       @last_activity   = Time.now
 
-      @ifttt_route     = Routes::IftttRoute.new(queue_dirs: queue_dirs, auth_token: auth_token)
       @broadcast_route = Routes::BroadcastRoute.new(queue_dir: broadcast_queue_dir, secret: broadcast_secret)
 
       ensure_queue_dirs
@@ -55,17 +47,12 @@ module Webhook
       server.bind(Socket.sockaddr_in(@port, @bind))
       server.listen(Socket::SOMAXCONN)
 
-      log "IFTTT Webhook server listening on #{@bind}:#{@port}"
-      log "Queue directories:"
-      log "  IFTTT PROD: #{@queue_dirs['prod']}"
-      log "  IFTTT TEST: #{@queue_dirs['test']}"
-      log "  Broadcast:  #{@broadcast_queue_dir}"
-      log "Process queue: #{@process_queue ? 'enabled' : 'disabled (use cron)'}"
+      log "Webhook server listening on #{@bind}:#{@port}"
+      log "Broadcast queue: #{@broadcast_queue_dir}"
       log "Idle shutdown: #{@idle_shutdown ? "#{@idle_shutdown}s" : 'disabled'}"
 
       setup_signal_handlers
-      start_queue_processor if @process_queue
-      start_idle_checker    if @idle_shutdown
+      start_idle_checker if @idle_shutdown
 
       while @running
         begin
@@ -102,11 +89,10 @@ module Webhook
       return client.close unless request_line
 
       method, full_path, _version = request_line.split
-      path, query_string = full_path.to_s.split('?', 2)
-      query_params = parse_query_string(query_string)
-      headers      = read_headers(client)
+      path    = full_path.to_s.split('?', 2).first
+      headers = read_headers(client)
 
-      status, body_hash, log_msg = route(method, path, query_params, headers, client)
+      status, body_hash, log_msg = route(method, path, headers, client)
       body = body_hash.is_a?(String) ? body_hash : JSON.generate(body_hash)
 
       send_response(client, status, body)
@@ -118,23 +104,15 @@ module Webhook
       client.close rescue nil
     end
 
-    def route(method, path, query_params, headers, client)
+    def route(method, path, headers, client)
       case [method, path]
-      when ['POST', '/api/ifttt/twitter']
-        # IFTTT is retired (Twitter via Nitter polling): nothing gets queued.
-        # Drain the body so the client reads the response instead of a reset.
-        length = headers['content-length'].to_i
-        client.read(length) if length.positive? && length <= MAX_PAYLOAD_SIZE
-        [410, { error: 'Gone', reason: 'IFTTT retired, Twitter via Nitter polling' },
-         "IFTTT webhook rejected (410 Gone)#{' [env=test]' if query_params['env'] == 'test'}"]
-
       when ['POST', '/api/mastodon/broadcast']
         status, data, msg = @broadcast_route.call(headers, client, max_payload_size: MAX_PAYLOAD_SIZE)
         @broadcast_count += 1 if status == 200 && data.is_a?(Hash) && data[:status] == 'queued'
         [status, data, msg]
 
       when ['GET', '/health']
-        [200, { status: 'healthy', service: 'ifttt-webhook',
+        [200, { status: 'healthy', service: 'zbnw-webhook',
                 uptime: uptime, requests: @request_count }]
 
       when ['GET', '/stats']
@@ -143,16 +121,6 @@ module Webhook
       else
         [404, { error: 'Not found' }]
       end
-    end
-
-    def parse_query_string(qs)
-      return {} unless qs
-      qs.split('&').each_with_object({}) do |pair, h|
-        k, v = pair.split('=', 2)
-        h[URI.decode_www_form_component(k)] = URI.decode_www_form_component(v || '')
-      end
-    rescue StandardError
-      {}
     end
 
     def read_headers(client)
@@ -166,7 +134,7 @@ module Webhook
 
     def send_response(client, status, body)
       text = { 200 => 'OK', 400 => 'Bad Request', 401 => 'Unauthorized',
-               404 => 'Not Found', 410 => 'Gone', 413 => 'Payload Too Large',
+               404 => 'Not Found', 413 => 'Payload Too Large',
                500 => 'Internal Server Error' }[status] || 'Unknown'
       client.print([
         "HTTP/1.1 #{status} #{text}",
@@ -183,16 +151,8 @@ module Webhook
     # ----------------------------------------------------------------
 
     def build_stats
-      envs = @queue_dirs.transform_values do |dir|
-        { queue_dir:  dir,
-          pending:    count_files(dir, 'pending'),
-          processed:  count_files(dir, 'processed'),
-          failed:     count_files(dir, 'failed') }
-      end
       {
-        server: { requests: @request_count, uptime: uptime,
-                  requests_by_env: @env_counts.dup },
-        environments: envs,
+        server: { requests: @request_count, uptime: uptime },
         broadcast: {
           queue_dir:    @broadcast_queue_dir,
           queued_total: @broadcast_count,
@@ -214,9 +174,6 @@ module Webhook
     end
 
     def ensure_queue_dirs
-      @queue_dirs.each_value do |dir|
-        %w[pending processed failed].each { |s| FileUtils.mkdir_p(File.join(dir, s)) }
-      end
       %w[pending processed failed].each { |s| FileUtils.mkdir_p(File.join(@broadcast_queue_dir, s)) }
       @start_time = Time.now
     end
@@ -224,28 +181,6 @@ module Webhook
     # ----------------------------------------------------------------
     # Background threads
     # ----------------------------------------------------------------
-
-    def start_queue_processor
-      Thread.new do
-        log "Queue processor thread started (30s interval)"
-        while @running
-          sleep 30
-          process_pending_queue
-        end
-      end
-    end
-
-    def process_pending_queue
-      pending_dir = File.join(@queue_dirs['prod'], 'pending')
-      files = Dir.glob(File.join(pending_dir, '*.json')).sort
-      return if files.empty?
-
-      log "Processing #{files.count} pending webhooks (PROD)..."
-      require_relative 'ifttt_queue_processor'
-      Webhook::IftttQueueProcessor.new.process_queue
-    rescue StandardError => e
-      log "Queue processing error: #{e.message}", level: :error
-    end
 
     def start_idle_checker
       Thread.new do

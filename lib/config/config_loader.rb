@@ -380,21 +380,6 @@ module Config
       @data.dig(:source, :nitter_instance) || ENV['NITTER_INSTANCE']
     end
 
-    # Twitter přes Nitter polling místo IFTTT webhooků.
-    # Řídí se JEDINÝM klíčem v global.yml (merguje se do každého zdroje):
-    #   nitter_polling:
-    #     sources: all                      # všechny twitterové zdroje
-    #     sources: [seznamzpravy_twitter]   # pilot — jen vyjmenované
-    # Bez klíče (nebo prázdný seznam) = vše dál přes IFTTT.
-    def nitter_polling?
-      return false unless platform.to_s == 'twitter'
-
-      sources = @data.dig(:nitter_polling, :sources)
-      return true if sources.to_s.strip.downcase == 'all'
-
-      Array(sources).map { |s| s.to_s.strip }.include?(id.to_s)
-    end
-
     # Target
     def mastodon_account
       @data.dig(:target, :mastodon_account)
@@ -497,7 +482,7 @@ module Config
     # ============================================
     # Check if Nitter processing (Tier 2) is enabled
     # Default: true (Nitter enabled)
-    # Set to false for sources where Tier 1 (IFTTT only) is sufficient
+    # Set to false for sources where the Nitter RSS data is sufficient
     # @return [Boolean]
     def nitter_processing_enabled?
       @data.dig(:nitter_processing, :enabled) != false

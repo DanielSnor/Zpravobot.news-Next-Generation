@@ -21,7 +21,7 @@ require_relative 'publishers/mastodon_publisher'
 require_relative 'processors/post_processor'
 require_relative 'processors/twitter_tweet_processor'
 
-# Optional processors (shared with ifttt_queue_processor)
+# Optional processors
 require_relative 'support/optional_processors'
 include Support::OptionalProcessors
 
@@ -123,7 +123,6 @@ module Orchestrator
     sources = @config_loader.load_all_sources
     sources = sources.select { |s| s.dig(:scheduling, :priority) == priority } if priority
     sources = sources.reject { |s| s[:platform] == exclude_platform } if exclude_platform
-    sources = drop_ifttt_twitter_sources(sources)
     cleanup_twitter_seen if sources.any? { |s| s[:platform].to_s == 'twitter' }
 
     log_info("Found #{sources.length} enabled sources")
@@ -153,10 +152,6 @@ module Orchestrator
     @state_manager.connect
     source_data = @config_loader.load_source(source_id)
     source = Config::SourceConfig.new(source_data)
-    if source.platform.to_s == 'twitter' && !source.nitter_polling?
-      log_warn("[#{source_id}] Twitter source is handled by IFTTT (not in nitter_polling.sources), skipping")
-      return @stats
-    end
     process_source(source)
 
     log_info("Source complete: #{@stats}")
@@ -181,7 +176,6 @@ module Orchestrator
 
     @state_manager.connect
     sources = @config_loader.load_sources_by_platform(platform)
-    sources = drop_ifttt_twitter_sources(sources)
     cleanup_twitter_seen if platform == 'twitter'
 
     log_info("Found #{sources.length} sources for #{platform}")
@@ -435,16 +429,6 @@ module Orchestrator
     end
 
     @state_manager.mark_check_success(source.id, posts_published: published_count)
-  end
-
-  # Twitterové zdroje, které nejsou v global.yml nitter_polling.sources,
-  # dál obsluhuje IFTTT webhook — runner je přeskočí.
-  def drop_ifttt_twitter_sources(sources)
-    ifttt, rest = sources.partition do |s|
-      s[:platform].to_s == 'twitter' && !Config::SourceConfig.new(s).nitter_polling?
-    end
-    log_info("Skipping #{ifttt.length} Twitter sources handled by IFTTT") if ifttt.any?
-    rest
   end
 
   def cleanup_twitter_seen

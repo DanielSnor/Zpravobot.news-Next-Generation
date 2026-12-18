@@ -84,7 +84,7 @@ module Formatters
     # Platform-specific defaults
     #
     # truncation_indicator gating: PostProcessor#mark_source_truncation reads this
-    # to decide whether to detect source-side truncation (Syndication ~280, IFTTT 257)
+    # to decide whether to detect source-side truncation (Syndication ~280)
     # and append `…`. ON for Twitter (sources truncate); OFF for Bluesky/RSS/YouTube
     # (sources deliver full content). Threshold matches the upstream cut point.
     PLATFORM_DEFAULTS = {
@@ -469,7 +469,7 @@ module Formatters
       return nil unless config.dig(:thread_handling, :show_indicator) != false
 
       # Pouze prefix emoji, bez pozice/total
-      # U IFTTT webhooků nevíme kolik postů thread bude mít
+      # Počet postů vlákna předem neznáme
       config[:prefix_thread]
     end
 

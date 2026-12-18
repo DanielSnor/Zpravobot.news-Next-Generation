@@ -140,11 +140,8 @@ r = T.detect_and_mark('', threshold: 270)
 test 'empty input → text empty', '', r[:text]
 test 'empty input → not truncated', false, r[:truncated]
 
-# IFTTT threshold lower than syndication
+# Text shorter than the syndication threshold is left alone
 long_257 = 'c' * 256 + ' and'  # 260 chars
-r = T.detect_and_mark(long_257, threshold: T::IFTTT_THRESHOLD)
-test 'IFTTT threshold catches 260-char no-terminator text', true, r[:truncated]
-
 r = T.detect_and_mark(long_257, threshold: T::SYNDICATION_THRESHOLD)
 test 'Syndication threshold lets 260-char text through (below 270)', false, r[:truncated]
 

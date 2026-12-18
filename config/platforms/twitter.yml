@@ -38,11 +38,11 @@ thread_handling:
 # ------------------------------------------------------------
 # NITTER PROCESSING - Zpracování přes Nitter (Tier 2)
 # ------------------------------------------------------------
-# Tier 2 (Nitter fetch) lze zakázat pro zdroje, kde stačí Tier 1
+# Tier 2 (Nitter fetch) lze zakázat pro zdroje, kde stačí data z RSS
 # Použití: sportovní boty, méně důležité zdroje, snížení zátěže
 #
 # enabled: true   - Nitter fetch povolen (default)
-# enabled: false  - Pouze Tier 1 (IFTTT data), žádné Nitter requesty
+# enabled: false  - Pouze data z Nitter RSS, žádné další Nitter requesty
 #                   Výhody: rychlejší, nulová zátěž Nitter
 #                   Nevýhody: max 1 obrázek, možné zkrácené texty
 nitter_processing:

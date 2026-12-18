@@ -1,21 +1,19 @@
 # frozen_string_literal: true
 
-# Detects source-side truncation (Syndication API ~280 chars, IFTTT 257 chars)
+# Detects source-side truncation (Syndication API ~280 chars)
 # and marks text with a trailing ellipsis as a reader-facing indicator.
 #
 # Stateless. Idempotent — re-running on already-marked text is a no-op.
 #
-# Two thresholds for two upstream sources:
-#   IFTTT_THRESHOLD       = 257 (IFTTT applet truncation point)
+# Threshold:
 #   SYNDICATION_THRESHOLD = 270 (CDN syndication endpoint truncation point ~280)
 #
-# Both are calibrated below the actual cut so we err on adding the indicator
+# Calibrated below the actual cut so we err on adding the indicator
 # only when a natural terminator is also missing.
 module Utils
   module TruncationDetector
     module_function
 
-    IFTTT_THRESHOLD       = 257
     SYNDICATION_THRESHOLD = 270
 
     # Patterns that signal "text ended naturally" — no ellipsis needed.

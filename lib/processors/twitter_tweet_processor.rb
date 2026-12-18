@@ -3,13 +3,10 @@
 # Twitter Tweet Processor — Unified Processing Layer
 # ==================================================
 #
-# Unifikovaná vrstva pro zpracování Twitter tweetů z obou vstupních kanálů:
-#   - IFTTT webhook (real-time push)       → volá IftttQueueProcessor
-#   - Nitter RSS polling (periodický pull) → volá Orchestrator::Runner
-#
-# Oba kanály předají:
-#   post_id + username + source_config [+ fallback_post]
-# a tato třída zajistí identickou Tier logiku, threading a PostProcessor.
+# Vrstva pro zpracování Twitter tweetů z Nitter RSS pollingu
+# (volá Orchestrator::Runner). Runner předá:
+#   post_id + username + source_config [+ fallback_post = post z RSS]
+# a tato třída zajistí Tier logiku, threading a PostProcessor.
 #
 # Tier logika:
 #   nitter_processing.enabled: true  → Tier 2 (Nitter fetch + retry)
@@ -35,7 +32,7 @@
 #     post_id: '123456789',
 #     username: 'example',
 #     source_config: config,
-#     fallback_post: rss_post   # nil pro IFTTT pokud Tier 1 nebyl potřeba
+#     fallback_post: rss_post
 #   )
 #   # => :published | :skipped | :failed
 
@@ -89,7 +86,7 @@ module Processors
     # @param post_id [String]  Twitter status ID (numerický řetězec)
     # @param username [String]  Twitter handle (bez @)
     # @param source_config [Hash]  Source configuration hash
-    # @param fallback_post [Post, nil]  Post z IFTTT/RSS dat (použit jako Tier 3 fallback)
+    # @param fallback_post [Post, nil]  Post z RSS dat (použit jako Tier 3 fallback)
     # @return [Symbol]  :published, :skipped, nebo :failed
     def process(post_id:, username:, source_config:, fallback_post: nil)
       source_id = source_config[:id]
@@ -101,7 +98,7 @@ module Processors
       post, in_reply_to_id = if nitter_enabled
         fetch_and_resolve(post_id, username, source_config, fallback_post)
       else
-        # Nitter disabled → Tier 1.5: Syndication API, fallback na IFTTT data
+        # Nitter disabled → Tier 1.5: Syndication API, fallback na RSS data
         log_info("[#{source_id}] Nitter disabled → trying Syndication (Tier 1.5)")
         syndication_post = fetch_from_syndication(post_id, username, source_config, fallback_post)
         if syndication_post
@@ -313,7 +310,7 @@ module Processors
     # Sestav Post z dat Twitter Syndication API
     #
     # Typové příznaky (is_repost, is_reply, is_quote) dědíme z fallback_post pokud je k dispozici —
-    # IFTTT/RSS signály jsou autoritativnější pro detekci typu postu.
+    # RSS signály jsou autoritativnější pro detekci typu postu.
     #
     # @return [Post]
     def build_syndication_post(post_id, username, source_config, syndication, fallback_post)
@@ -355,7 +352,7 @@ module Processors
         video_thumbnail_only = true
       end
 
-      # Typové příznaky z fallback_post (IFTTT/RSS jsou autoritativnější)
+      # Typové příznaky z fallback_post (RSS je autoritativnější)
       is_repost   = fallback_post&.is_repost   || false
       is_reply    = fallback_post&.is_reply     || false
       is_quote    = fallback_post&.is_quote     || false
@@ -380,7 +377,6 @@ module Processors
         Time.now
       end
 
-      ifttt_trigger = fallback_post&.raw.is_a?(Hash) && fallback_post.raw[:ifttt_trigger]
 
       Post.new(
         id: post_id,
@@ -401,7 +397,6 @@ module Processors
           source: 'syndication_fallback',
           tier: 3.5,
           nitter_failed: true,
-          ifttt_trigger: ifttt_trigger,
           video_thumbnail_url: syndication[:video_thumbnail],
           video_thumbnail_only: video_thumbnail_only,
           link_card_url: link_card_url,  # Article URL pro OGP fetch (nil pokud nebyla nalezena)
@@ -520,9 +515,8 @@ module Processors
     #
     # Nitter při renderování retweet URL zobrazí originální tweet — jeho <title>
     # neobsahuje "RT by @..." formát, takže detect_repost vrátí false. Správný
-    # is_repost signál je v fallback_post (z IFTTT textu nebo RSS titulku).
+    # is_repost signál je v fallback_post (z RSS titulku).
     #
-    # Odpovídá korekci v TwitterNitterAdapter Tier 2 (řádky 502-523).
     def correct_repost_from_fallback(post, fallback_post, source_id)
       return unless fallback_post&.is_repost && !post.is_repost
 
@@ -536,9 +530,9 @@ module Processors
     #
     # Nitter HTML detekuje quote přes CSS class "quote-link" — pokud HTML
     # má jiný formát nebo je neúplný, detect_quote_from_html vrátí false.
-    # Správný is_quote signál je v fallback_post (z IFTTT first_link_url nebo RSS).
+    # Správný is_quote signál je v fallback_post (z RSS).
     #
-    # Analogie k correct_repost_from_fallback / TwitterNitterAdapter Tier 2 (řádky 494-500).
+    # Analogie k correct_repost_from_fallback.
     def correct_quote_from_fallback(post, fallback_post, source_id)
       return unless fallback_post&.is_quote && !post.is_quote
 

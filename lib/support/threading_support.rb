@@ -3,7 +3,7 @@
 # Threading Support Module
 # ========================
 # Sdílená logika pro threading support napříč procesory.
-# Používá se v Orchestrator::Runner i Webhook::IftttQueueProcessor.
+# Používá se v Orchestrator::Runner.
 #
 # Požadavky na třídu která includuje tento modul:
 # - @state_manager [State::StateManager] - pro DB lookup

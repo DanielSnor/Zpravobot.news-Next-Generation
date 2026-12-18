@@ -37,9 +37,9 @@ module Adapters
   # - Use TwitterThreadFetcher to get full thread context
   # - Only when needed, fetches HTML page for before/after tweets
   #
-  # Single Post Fetch (for IFTTT Hybrid):
+  # Single Post Fetch:
   # - fetch_single_post(post_id) fetches a specific tweet by ID from Nitter HTML
-  # - Used when IFTTT triggers but we need full Nitter data (Tier 2)
+  # - Used for full Nitter data (Tier 2) and thread reconstruction
   #
   class TwitterAdapter < BaseAdapter
     include TwitterRssParser
@@ -164,11 +164,11 @@ module Adapters
     end
 
     # ============================================
-    # Single Post Fetch (for IFTTT Hybrid Tier 2)
+    # Single Post Fetch (Tier 2)
     # ============================================
 
     # Fetch a single post by ID from Nitter HTML page
-    # Used by hybrid IFTTT adapter for Tier 2 processing when we need
+    # Used for Tier 2 processing when we need
     # full tweet data (multiple images, full text, etc.)
     #
     # @param post_id [String] Twitter status ID (numeric string)
