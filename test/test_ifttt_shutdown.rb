@@ -173,7 +173,7 @@ if File.exist?(launcher)
 end
 
 # =============================================================================
-section('WEBHOOK_PORT/WEBHOOK_BIND (IFTTT_PORT/IFTTT_BIND only as fallback)')
+section('WEBHOOK_PORT/WEBHOOK_BIND (old IFTTT_PORT/IFTTT_BIND are ignored)')
 # =============================================================================
 
 clean = { 'TLAMBOT_WEBHOOK_SECRET' => 'sec', 'WEBHOOK_PORT' => nil, 'WEBHOOK_BIND' => nil,
@@ -186,7 +186,7 @@ end
 
 test('WEBHOOK_PORT/WEBHOOK_BIND are read', '18123 127.0.0.2',
      port_bind.call('WEBHOOK_PORT' => '18123', 'WEBHOOK_BIND' => '127.0.0.2'))
-test('old IFTTT_PORT/IFTTT_BIND still work as fallback', '18124 127.0.0.3',
+test('old IFTTT_PORT/IFTTT_BIND are ignored', '8089 0.0.0.0',
      port_bind.call('IFTTT_PORT' => '18124', 'IFTTT_BIND' => '127.0.0.3'))
 test('new names win over old ones', '18123 127.0.0.2',
      port_bind.call('WEBHOOK_PORT' => '18123', 'WEBHOOK_BIND' => '127.0.0.2',
@@ -201,7 +201,7 @@ watchdog_port = lambda do |env|
 end
 test('watchdog health check uses WEBHOOK_PORT', true, watchdog.include?('localhost:${WEBHOOK_PORT}/health'))
 test('watchdog: WEBHOOK_PORT', '18123', watchdog_port.call('WEBHOOK_PORT' => '18123'))
-test('watchdog: falls back to IFTTT_PORT', '18124', watchdog_port.call('IFTTT_PORT' => '18124'))
+test('watchdog: ignores old IFTTT_PORT', '8089', watchdog_port.call('IFTTT_PORT' => '18124'))
 test('watchdog: default 8089', '8089', watchdog_port.call({}))
 
 # =============================================================================

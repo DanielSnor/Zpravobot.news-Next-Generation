@@ -6,8 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/env.sh"
 
 LOG_FILE="${ZBNW_LOG_DIR}/webhook_server.log"
-# IFTTT_PORT = starý název, jen záloha do přejmenování v env.sh
-WEBHOOK_PORT="${WEBHOOK_PORT:-${IFTTT_PORT:-8089}}"
+WEBHOOK_PORT="${WEBHOOK_PORT:-8089}"
 
 log() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" >> "$LOG_FILE"
