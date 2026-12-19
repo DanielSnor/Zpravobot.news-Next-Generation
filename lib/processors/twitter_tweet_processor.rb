@@ -454,7 +454,8 @@ module Processors
         url_domain:      url_domain,
         dry_run:         @dry_run,
         max_length:      PostProcessor.content_max_length(source_config),
-        chain_filter:    chain_filter
+        chain_filter:    chain_filter,
+        max_video_size:  source_config.dig(:processing, :max_video_size_mb)&.then { |mb| (mb * 1024 * 1024).to_i }
       )
     end
 
@@ -496,7 +497,12 @@ module Processors
       source_id = source_config[:id]
       # Nitter už má přímý CDN mp4 ze <source> tagu (video.twimg.com) → nepřepisovat.
       # Nitter proxy URL (/proxy/video.mp4?...) jsou broken → ty přepíšeme Syndication mp4.
-      return if post.media.any? { |m| m.type == 'video' && m.url&.match?(%r{^https?://video\.twimg\.com}) }
+      direct = ->(m) { m.type == 'video' && m.url&.match?(%r{^https?://video\.twimg\.com}) }
+      if post.media.any?(&direct)
+        # Nitter carries no alt text for videos; the tweet text stands in, as with Syndication
+        post.media.map! { |m| direct.call(m) ? Media.new(type: 'video', url: m.url, alt_text: post.text.to_s.strip) : m }
+        return
+      end
 
       result = Services::SyndicationMediaFetcher.fetch(post_id)
       return unless result[:success] && result[:video_url]

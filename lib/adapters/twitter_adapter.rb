@@ -239,7 +239,7 @@ module Adapters
     # @param url [String] Full Nitter URL
     # @return [String, nil] HTML content or nil on error
     def fetch_html_page(url)
-      response = HttpClient.get(url, headers: { 'Accept' => 'text/html' })
+      response = HttpClient.get(url, headers: { 'Accept' => 'text/html', 'Cookie' => HttpClient::NITTER_VIDEO_COOKIE })
 
       if response.code.to_i == 200
         response.body.force_encoding('UTF-8').scrub('?')

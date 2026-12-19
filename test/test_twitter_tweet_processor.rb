@@ -653,6 +653,54 @@ test "500-char bot: post still fits", true, fitted.length <= 500
 test "500-char bot: link survives the trim", true, fitted.end_with?("\n🎬 https://x.com/u/status/still_1")
 
 # ============================================================
+# 11. Video from Nitter: too large → preview frame and link
+# ============================================================
+
+section "11. Video z Nitteru, které neprojde nahráním"
+
+class RejectingVideoPublisher < CapturingPublisher
+  attr_reader :thumbnails, :offered
+  def upload_media_parallel(items, **_opts)
+    @offered = items.map { |i| i[:url] }
+    items.any? { |i| i[:url].include?('.mp4') } ? [] : super
+  end
+
+  def upload_media_from_url(url, description: nil)
+    (@thumbnails ||= []) << url
+    'mid_thumb'
+  end
+end
+
+def publish_video(text:, media:)
+  pub = RejectingVideoPublisher.new
+  pp_ = Processors::PostProcessor.new(state_manager: State::StateManager.new,
+                                      config_loader: Config::ConfigLoader.new)
+  pp_.define_singleton_method(:get_publisher) { |_cfg| pub }
+  pp_.define_singleton_method(:upload_dummy_transparent_image) { |_pub| nil }
+  post = Post.new(
+    id: 'big_1', platform: 'twitter', url: 'https://x.com/u/status/big_1', text: text,
+    author: Author.new(username: 'u', display_name: 'U', url: 'https://x.com/u'),
+    published_at: Time.now, media: media, has_video: true, raw: { source: 'nitter_html' }
+  )
+  result = quiet { pp_.send(:publish_post, text, post, source_config(url: { replace_to: 'x.com' })) }
+  [pub, result]
+end
+
+big    = Media.new(type: 'video', url: 'https://video.twimg.com/big.mp4', alt_text: '')
+second = Media.new(type: 'video', url: 'https://video.twimg.com/second.mp4', alt_text: '')
+poster = Media.new(type: 'video_thumbnail', url: 'https://nitter.test/pic/amplify_video_thumb%2F1.jpg', alt_text: '')
+
+pub, = publish_video(text: 'Big one', media: [poster, big, second])
+test "too large: preview frame uploaded", [poster.url], pub.thumbnails
+test "too large: post has the frame", ['mid_thumb'], pub.last_media_ids
+test "too large: link added", "Big one\n🎬 https://x.com/u/status/big_1", pub.last_text
+test "two videos: only the first is offered", [big.url], pub.offered
+
+pub, result = publish_video(text: '', media: [big, poster])
+test "video-only tweet: published, not skipped", true, result[:success]
+test "video-only tweet: link in the text", true, pub.last_text.to_s.include?('https://x.com/u/status/big_1')
+
+# ============================================================
 # Summary
 # ============================================================
 

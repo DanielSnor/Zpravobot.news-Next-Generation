@@ -584,19 +584,15 @@ module Processors
       # Upload media (pass pre-downloaded video data if available to avoid double download)
       media_ids = upload_media(publisher, post, video_data_cache: video_data_cache, max_size: max_size)
 
-      # Skip posts with no text and no media — nothing to publish, mark as skipped so runner doesn't retry.
-      if (text.nil? || text.strip.empty?) && media_ids.empty?
-        return { success: false, skipped: true, error: 'empty_content' }
-      end
-
       # Video fallback: pokud měl post video (type: 'video' v media NEBO post.has_video) ale upload selhal,
       # zkus nejdřív nahrát thumbnail ze Syndication API jako náhradní obrázek;
       # pokud to nejde (nebo thumbnail není k dispozici), přidej odkaz na originál.
-      # Poznámka: Nitter proxy thumbnail URL (video_thumbnail_url chybí v raw) záměrně ignorujeme.
+      # Z Nitteru video_thumbnail_url v raw není — náhled je v post.media.
       has_real_video = post.media.any? { |m| m.type == 'video' } || post.has_video
       if media_ids.empty? && has_real_video
         # Zkus thumbnail jako náhradní obrázek (pouze pbs.twimg.com URL ze Syndication API)
-        thumbnail_url = post.raw.is_a?(Hash) && post.raw[:video_thumbnail_url]
+        thumbnail_url = (post.raw.is_a?(Hash) && post.raw[:video_thumbnail_url]) ||
+                        post.media.find { |m| m.type == 'video_thumbnail' }&.url
         if thumbnail_url
           begin
             thumbnail_id = publisher.upload_media_from_url(thumbnail_url, description: post.text.to_s.strip)
@@ -616,8 +612,14 @@ module Processors
         unless video_url_already_added || url.empty? ||
                text.include?(url) || (!raw_url.empty? && raw_url != url && text.include?(raw_url))
           video_prefix = source_config.dig(:formatting, :prefix_video) || '🎬'
-          text = "#{text}\n#{video_prefix} #{url}"
+          text = enforce_hard_limit("#{text}\n#{video_prefix} #{url}", source_config)
         end
+      end
+
+      # Skip posts with no text and no media — nothing to publish, mark as skipped so runner doesn't retry.
+      # After the video fallback: a tweet that is only a video still gets its frame or link.
+      if (text.nil? || text.strip.empty?) && media_ids.empty?
+        return { success: false, skipped: true, error: 'empty_content' }
       end
     
       # Video shown as a still: a thumbnail or preview frame went up instead of the video
@@ -688,6 +690,10 @@ module Processors
       end
 
       return [] if uploadable.empty?
+
+      # Mastodon takes one video per post
+      first_video = uploadable.find { |m| m.type == 'video' }
+      uploadable = uploadable.reject { |m| m.type == 'video' && !m.equal?(first_video) }
 
       # Mastodon forbids mixing video and images in a single post.
       # When both are present, keep only the video (richer content).

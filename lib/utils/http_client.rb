@@ -55,6 +55,9 @@ module HttpClient
   # Standard User-Agent strings
   DEFAULT_UA  = 'Zpravobot/1.0 (+https://zpravobot.news)'
   GOOGLEBOT_UA = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'
+  # Nitter shows a video only as an "enable playback" button unless asked. With these
+  # preferences (proxy off) the page carries the direct video.twimg.com mp4.
+  NITTER_VIDEO_COOKIE = 'hlsPlayback=on; mp4Playback=on; proxyVideos='
 
   # Default timeouts (seconds)
   DEFAULT_OPEN_TIMEOUT = 10

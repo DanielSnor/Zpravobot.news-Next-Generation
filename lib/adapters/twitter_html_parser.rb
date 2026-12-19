@@ -136,6 +136,22 @@ module Adapters
       html[start_pos...end_pos]
     end
 
+    # The tweet HTML with the quoted tweet's block cut out
+    def without_quote(html)
+      start = html =~ /<div class="quote[ "]/
+      return html unless start
+
+      depth = 0
+      html.to_enum(:scan, %r{<div\b|</div>}).each do
+        match = Regexp.last_match
+        next if match.begin(0) < start
+
+        depth += match[0] == '</div>' ? -1 : 1
+        return html[0...start] + html[match.end(0)..] if depth.zero?
+      end
+      html[0...start]
+    end
+
     # Extract text from tweet HTML
     def extract_text_from_html(html)
       content_match = html.match(/<div[^>]*class="[^"]*tweet-content[^"]*"[^>]*>(.*?)<\/div>/mi)
@@ -266,8 +282,8 @@ module Adapters
         end
       end
 
-      # Video sources
-      html.scan(/<source[^>]+src="([^"]+)"[^>]*>/i) do |match|
+      # Video sources — the tweet's own only: a quoted video must not be attached to our post
+      without_quote(html).scan(/<source[^>]+src="([^"]+)"[^>]*>/i) do |match|
         media << Media.new(
           type: 'video',
           url: fix_media_url(match[0]),

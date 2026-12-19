@@ -40,8 +40,9 @@ module Processors
     #   filtr zdroje: @drozd (jen zprávy DROZD z @mzvcr) by s pokračováním libovolného
     #   vlákna MZV dostal i jeho úvod. nil = bez filtru.
     def initialize(state_manager:, twitter_adapter:, publisher:, nitter_instance:, url_domain: nil, dry_run: false,
-                   max_length: nil, chain_filter: nil)
+                   max_length: nil, chain_filter: nil, max_video_size: nil)
       @state_manager = state_manager
+      @max_video_size = max_video_size
       @chain_filter = chain_filter
       @twitter_adapter = twitter_adapter
       @publisher = publisher
@@ -321,11 +322,22 @@ module Processors
 
       return [] if uploadable.empty?
 
+      # Mastodon takes one video per post and no images next to it
+      video = uploadable.find { |m| m.type == 'video' }
+      uploadable = [video] if video
+
       media_items = uploadable.map do |m|
         { url: m.url, description: m.alt_text }
       end
 
-      publisher.upload_media_parallel(media_items)
+      options = @max_video_size ? { max_size: @max_video_size } : {}
+      media_ids = publisher.upload_media_parallel(media_items, **options)
+
+      # Video too large or unavailable: show its preview frame (the link is in the text)
+      thumbnail = video && media_ids.empty? && media.find { |m| m.type == 'video_thumbnail' }
+      return media_ids unless thumbnail
+
+      [publisher.upload_media_from_url(thumbnail.url, description: thumbnail.alt_text)].compact
     end
     
     # Fetch Nitter HTML with retry logic
@@ -343,6 +355,7 @@ module Processors
           log_debug("Fetching #{url} (attempt #{attempt + 1}/#{RETRY_ATTEMPTS})")
 
           response = HttpClient.get(url,
+            headers: { 'Cookie' => HttpClient::NITTER_VIDEO_COOKIE },
             open_timeout: HTTP_TIMEOUT,
             read_timeout: HTTP_TIMEOUT)
 
