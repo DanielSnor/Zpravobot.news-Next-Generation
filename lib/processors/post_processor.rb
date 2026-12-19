@@ -620,17 +620,23 @@ module Processors
         end
       end
     
-      # Thumbnail-only video post: Syndication returned only a thumbnail (no mp4 URL), which
-      # was uploaded as type:'image' — so media_ids is NOT empty and the block above was skipped.
-      # But the formatter (Tier 1.5/2 path) also did not add a URL to text, so we add it here.
-      if post.raw.is_a?(Hash) && post.raw[:video_thumbnail_only]
-        video_url_already_added_th = post.raw[:video_url_added]
+      # Video shown as a still: a thumbnail or preview frame went up instead of the video
+      # (Syndication gave no mp4, or did not answer at all). media_ids is not empty, so the
+      # block above was skipped and the formatter added no URL — the reader would not know
+      # there is a video, nor where to watch it.
+      video_thumbnail_only = post.raw.is_a?(Hash) && post.raw[:video_thumbnail_only]
+      still_instead_of_video = !media_ids.empty? &&
+                               (has_real_video || post.media.any? { |m| m.type == 'video_thumbnail' }) &&
+                               post.media.none? { |m| m.type == 'video' }
+      if video_thumbnail_only || still_instead_of_video
+        video_url_already_added_th = post.raw.is_a?(Hash) && post.raw[:video_url_added]
         raw_url_th = post.url.to_s
         url_th = build_trim_fallback_url(post, source_config) || raw_url_th
         unless video_url_already_added_th || url_th.empty? ||
-               text.include?(url_th) || (!raw_url_th.empty? && raw_url_th != url_th && text.include?(raw_url_th))
+               text.to_s.include?(url_th) || (!raw_url_th.empty? && raw_url_th != url_th && text.to_s.include?(raw_url_th))
           video_prefix = source_config.dig(:formatting, :prefix_video) || '🎬'
-          text = "#{text}\n#{video_prefix} #{url_th}"
+          # A bot on a 500-char instance must still fit after the link is added
+          text = enforce_hard_limit("#{text}\n#{video_prefix} #{url_th}", source_config)
         end
       end
 

@@ -612,6 +612,47 @@ test "thumbnail-only: URL se nepřidá znovu pokud video_url_added true",
      1, url_count
 
 # ============================================================
+# 10. Video shown only as a still image: link to the original
+# ============================================================
+#
+# Syndication does not answer (HTTP 403) → fallback_post or the Nitter post keeps
+# just the preview frame, which uploads fine as a picture.
+
+section "10. Still image instead of video: URL na originál"
+
+def publish_still(media, has_video:, text: 'Watch this', cfg: nil, raw: {})
+  cap = CapturingPublisher.new
+  pp_ = Processors::PostProcessor.new(state_manager: State::StateManager.new,
+                                      config_loader: Config::ConfigLoader.new)
+  pp_.define_singleton_method(:get_publisher) { |_cfg| cap }
+  pp_.define_singleton_method(:upload_dummy_transparent_image) { |_pub| nil }
+  post = Post.new(
+    id: 'still_1', platform: 'twitter', url: 'https://x.com/u/status/still_1', text: text,
+    author: Author.new(username: 'u', display_name: 'U', url: 'https://x.com/u'),
+    published_at: Time.now, media: media, has_video: has_video, raw: raw
+  )
+  quiet { pp_.send(:publish_post, text, post, cfg || source_config(url: { replace_to: 'x.com' })) }
+  cap.last_text
+end
+
+frame = Media.new(type: 'image', url: 'https://pbs.twimg.com/amplify_video_thumb/1/img/a.jpg', alt_text: '')
+thumb = Media.new(type: 'video_thumbnail', url: 'https://pbs.twimg.com/ext_tw_video_thumb/1/img/a.jpg', alt_text: '')
+mp4   = Media.new(type: 'video', url: 'https://video.twimg.com/a.mp4', alt_text: '')
+link  = "Watch this\n🎬 https://x.com/u/status/still_1"
+
+test "has_video + still image: link added", link, publish_still([frame], has_video: true)
+test "video_thumbnail media only: link added", link, publish_still([thumb], has_video: false)
+test "real video uploaded: no link", 'Watch this', publish_still([mp4], has_video: true)
+test "plain picture: no link", 'Watch this', publish_still([frame], has_video: false)
+test "link already in text: not repeated", link, publish_still([frame], has_video: true, text: link)
+
+long_text = 'slovo ' * 82
+short_cfg = source_config(url: { replace_to: 'x.com' }, truncation: { max_length: 500 })
+fitted = publish_still([frame], has_video: true, text: long_text.strip, cfg: short_cfg)
+test "500-char bot: post still fits", true, fitted.length <= 500
+test "500-char bot: link survives the trim", true, fitted.end_with?("\n🎬 https://x.com/u/status/still_1")
+
+# ============================================================
 # Summary
 # ============================================================
 
