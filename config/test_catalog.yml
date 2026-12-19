@@ -215,6 +215,13 @@ tests:
     exit_code_reliable: true
     description: "Dlouhý tweet z Nitteru si nechá odstavce i odkaz (parser, indikátor uťatí, úklid URL)"
 
+  test_quoted_tweet:
+    file: test/test_quoted_tweet.rb
+    category: unit
+    tags: [offline, adapter, formatter]
+    exit_code_reliable: true
+    description: "Citovaný tweet vypsaný celý, s úplnými odkazy, zkracuje se jako první"
+
   test_nitter_video:
     file: test/test_nitter_video.rb
     category: unit

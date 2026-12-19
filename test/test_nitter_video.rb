@@ -45,7 +45,10 @@ quote = ->(inner) { %(<div class="quote quote-big"><div class="quote-text">cizí
 videos = ->(html) { adapter.send(:extract_media_from_html, html).select { |m| m.type == 'video' }.map(&:url) }
 
 test 'own video is taken', ['https://video.twimg.com/own.mp4'], videos.call(video.call('own'))
-test 'quoted video is not attached', [], videos.call(quote.call(video.call('cizi')))
+test 'quoted video stands in when we have no media', ['https://video.twimg.com/cizi.mp4'],
+     videos.call(quote.call(video.call('cizi')))
+test 'own picture wins over a quoted video', [],
+     videos.call('<a class="still-image" href="/pic/media%2Fa.jpg"></a>' + quote.call(video.call('cizi')))
 test 'own video next to a quoted one', ['https://video.twimg.com/own.mp4'],
      videos.call(video.call('own') + quote.call(video.call('cizi')))
 test 'own video after the quote block', ['https://video.twimg.com/own.mp4'],

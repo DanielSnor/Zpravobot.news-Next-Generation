@@ -65,8 +65,7 @@ module Formatters
       
       # === Content ===
       max_length: 500,
-      include_quoted_text: false,
-      quoted_text_max_chars: 80,
+      include_quoted_text: false,       # Citovaný tweet vypsat pod komentář jako "> " řádky
       
       # === RSS/YouTube specific ===
       show_title_as_content: false,
@@ -91,6 +90,7 @@ module Formatters
       twitter: {
         prefix_repost: '𝕏🔁',
         prefix_quote: '𝕏💬',
+        include_quoted_text: true,
         prefix_post_text: "\n",
         prefix_post_url: "\n",
         url_domain: TWITTER_URL_DOMAIN,
@@ -255,6 +255,8 @@ module Formatters
         parts << "#{config[:prefix_post_text]}#{text}"
       end
       
+      parts << quoted_block(post, config)
+
       # Video handling
       if post.has_video
         return format_video_with_header(parts, post, config)
@@ -262,6 +264,19 @@ module Formatters
       
       link_url = extract_link_card_url(post)
       compose_output(parts, link_url, config, post: post, source_url: post.url)
+    end
+
+    # The quoted tweet in full, each line marked with ">" so it reads as a quotation
+    # @return [String, nil] Block starting with a newline, or nil if there is nothing to quote
+    def quoted_block(post, config)
+      return nil unless config[:include_quoted_text] && post.quoted_post.respond_to?(:[])
+
+      text = (post.quoted_post[:text] || post.quoted_post['text']).to_s.strip
+      return nil if text.empty?
+
+      text = format_mentions(text, config, skip: extract_quoted_author(post.quoted_post))
+      text = rewrite_urls(text, config)
+      "\n#{text.split("\n").map { |line| line.strip.empty? ? '>' : "> #{line}" }.join("\n")}"
     end
 
     # Quote (s headerem)
@@ -290,6 +305,8 @@ module Formatters
         parts << "#{config[:prefix_post_text]}#{text}"
       end
       
+      parts << quoted_block(post, config)
+
       # Video handling — pouze pro Tier 3 (force_read_more).
       # Pro Tier 1.5/2 video je příloha, ale post URL přidáváme vždy přes compose_output níže
       # (quote tweet = odkaz na kontext je důležitý i bez videa v textu).

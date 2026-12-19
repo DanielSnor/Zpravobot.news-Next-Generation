@@ -73,8 +73,7 @@ formatting:
   prefix_post_url: "\n"             # Prefix před URL
   
   # Zpracování citovaných tweetů
-  include_quoted_text: false        # Zahrnout text citovaného tweetu
-  quoted_text_max_chars: 80         # Max délka citovaného textu
+  include_quoted_text: true         # Celý citovaný tweet pod komentářem ("> " řádky)
   
   # Lokalizované texty pro self-reference
   self_reference_texts:

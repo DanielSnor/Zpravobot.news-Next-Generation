@@ -291,6 +291,11 @@ module Processors
     # @return [String] Formatted text
     def format_chain_tweet(post)
       text = sanitize_encoding(post.text || '').strip
+      quoted = sanitize_encoding(post.quoted_post && post.quoted_post[:text]).strip
+      unless quoted.empty?
+        block = quoted.split("\n").map { |line| line.strip.empty? ? '>' : "> #{line}" }.join("\n")
+        text = [text, block].reject(&:empty?).join("\n\n")
+      end
 
       # The tweet link belongs at the end. If the text already ends with it, take it
       # off and re-attach it after trimming so the trim cannot cut it.

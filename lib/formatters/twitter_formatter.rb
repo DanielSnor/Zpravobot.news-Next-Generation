@@ -72,6 +72,7 @@ module Formatters
       # Předáme :mentions pouze pokud bylo explicitně zadáno; jinak necháme
       # UniversalFormatter použít PLATFORM_DEFAULTS[:twitter][:mentions].
       config[:mentions] = @options[:mentions] if @options.key?(:mentions)
+      config[:include_quoted_text] = @options[:include_quoted_text] if @options.key?(:include_quoted_text)
       config
     end
 

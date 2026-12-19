@@ -523,6 +523,9 @@ module Processors
                         max_length               # Body-only limit: suffix is appended on top
                       end
 
+      # A quoted tweet gives way first, the bot's own words stay whole
+      text_for_processing = trim_quote(text_for_processing, effective_max) if formatting[:include_quoted_text] != false
+
       # Process
       processor = Processors::ContentProcessor.new(
         max_length: effective_max,
@@ -537,6 +540,29 @@ module Processors
       end
 
       processed
+    end
+
+    # Shorten the "> " block (a quoted tweet) so the whole text fits; drop it if
+    # there is no room for a meaningful piece of it.
+    QUOTE_MIN_CHARS = 60
+
+    def trim_quote(text, max_length)
+      return text unless text.length > max_length
+
+      lines = text.split("\n", -1)
+      first = lines.index { |line| line.start_with?('>') }
+      return text unless first
+
+      size = lines.drop(first).take_while { |line| line.start_with?('>') }.size
+      head = lines.take(first)
+      tail = lines.drop(first + size)
+      room = max_length - (head + tail).join("\n").length - 1 - size * 2
+      return (head + tail).join("\n").gsub(/\n{3,}/, "\n\n").rstrip if room < QUOTE_MIN_CHARS
+
+      quote = lines[first, size].map { |line| line.sub(/\A> ?/, '') }.join("\n")
+      short = Processors::ContentProcessor.new(max_length: room).process(quote)
+      marked = short.split("\n").map { |line| line.empty? ? '>' : "> #{line}" }
+      (head + marked + tail).join("\n")
     end
 
     # Build a URL to use as fallback when trimming occurs and formatter did not add a trailing URL.

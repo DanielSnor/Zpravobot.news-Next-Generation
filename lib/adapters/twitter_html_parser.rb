@@ -157,7 +157,12 @@ module Adapters
       content_match = html.match(/<div[^>]*class="[^"]*tweet-content[^"]*"[^>]*>(.*?)<\/div>/mi)
       return '' unless content_match
 
-      text = content_match[1]
+      clean_tweet_fragment(content_match[1])
+    end
+
+    # Inner HTML of a tweet text (own or quoted) → plain text with full links and paragraphs
+    def clean_tweet_fragment(fragment)
+      text = fragment
 
       # Replace video placeholder
       text = text.gsub(/<a[^>]+href="[^"]*\/[\w]+\/status\/\d+[^"]*"[^>]*>\s*<br\s*\/?>\s*Video\s*<br\s*\/?>\s*<img[^>]+>\s*<\/a>/im, '')
@@ -252,7 +257,16 @@ module Adapters
     end
 
     # Extract media from tweet HTML (full page)
+    # The tweet's own media; those of a quoted tweet only when it has none of its own
     def extract_media_from_html(html)
+      own_html = without_quote(html)
+      own = media_in(own_html)
+      return own unless own.empty? && own_html != html
+
+      media_in(html)
+    end
+
+    def media_in(html)
       media = []
 
       # Images from still-image/gallery-image links
@@ -282,8 +296,8 @@ module Adapters
         end
       end
 
-      # Video sources — the tweet's own only: a quoted video must not be attached to our post
-      without_quote(html).scan(/<source[^>]+src="([^"]+)"[^>]*>/i) do |match|
+      # Video sources
+      html.scan(/<source[^>]+src="([^"]+)"[^>]*>/i) do |match|
         media << Media.new(
           type: 'video',
           url: fix_media_url(match[0]),
@@ -337,13 +351,8 @@ module Adapters
 
       quoted_url = "#{@url_domain}/#{username}/status/#{status_id}"
 
-      quote_text = nil
-      quote_div_match = html.match(/<div[^>]*class="[^"]*quote(?:-body)?[^"]*"[^>]*>(.*?)<\/div>/mi)
-      if quote_div_match
-        quote_text = quote_div_match[1]
-        quote_text = quote_text.gsub(/<[^>]+>/, ' ').gsub(/\s+/, ' ').strip
-        quote_text = decode_html_entities(quote_text) if quote_text
-      end
+      quote_div = html.match(/<div class="quote-text"[^>]*>(.*?)<\/div>/mi)
+      quote_text = quote_div && clean_tweet_fragment(quote_div[1])
 
       {
         username: username,
@@ -358,6 +367,9 @@ module Adapters
     # Only search the main tweet section, not replies (which start at <div id="r")
     def detect_video_from_html(html)
       main = html.split('<div id="r"').first || html
+      # A quoted video counts only when the tweet brings no media of its own
+      section = extract_main_tweet_section(main)
+      main = without_quote(main) if section && !media_in(without_quote(section)).empty?
       main.include?('>Video<') || main.include?('video_thumb') || main.include?('<video') || main.include?('video-container')
     end
 
