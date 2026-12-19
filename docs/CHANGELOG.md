@@ -29,6 +29,10 @@ Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje)
 - Webhook server obsluhuje jen tlambot broadcast; spouštěč `bin/ifttt_webhook.rb` → `bin/webhook_server.rb`, startuje bez `IFTTT_AUTH_TOKEN`. Stará IFTTT cesta vrací 404. Test `test_ifttt_shutdown`
 - Proměnné `IFTTT_PORT`/`IFTTT_BIND` → `WEBHOOK_PORT`/`WEBHOOK_BIND`
 
+### Opraveno
+- **Obrázky z Deníku.** Cloudflare na denik.cz (i regionálních Denících) odmítal stahování z Ruby `Net::HTTP` s 403, curl se stejným User-Agentem prošel. Žádný post z Deníku neměl obrázek. `HttpClient.download` teď pro hosty z `CURL_DOWNLOAD_HOSTS` stahuje přes binárku `curl` (limit velikosti, redirecty, timeouty zachované). Test `test_http_client_unit`
+- **Runner log bez zdvojených řádků.** `Logging` psal do `runner_YYYYMMDD.log` a zároveň na stdout, který `cron_zbnw.sh` přesměrovává do stejného souboru. Každý řádek byl v logu dvakrát (~68 MB denně). Když stdout vede do téhož souboru, `Logging.setup` ho vynechá. Test `test_logging`
+
 ---
 ## 2026-09 — Stabilní URL avatarů
 
