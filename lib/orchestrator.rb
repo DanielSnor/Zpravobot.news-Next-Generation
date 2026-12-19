@@ -253,11 +253,7 @@ module Orchestrator
     published_count = 0
     posts.each do |post|
     break if $shutdown_requested
-    result = if source.platform == 'twitter'
-      process_twitter_post(source, post)
-    else
-      process_post(source, post)
-    end
+    result = process_post(source, post)
     published_count += 1 if result == :published
     if result == :rate_limited
       log_warn("[#{source.id}] Rate limited — deferring remaining #{posts.length - posts.index(post) - 1} posts")

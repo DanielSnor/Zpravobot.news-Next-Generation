@@ -157,6 +157,35 @@ module Syncers
         deleted
       end
 
+      # Delete cached images older than the TTL. read_image_cache would refuse
+      # them anyway, but only deletes those it is asked for again. Upload records
+      # (.uploaded) stay: without them every avatar would be uploaded again.
+      #
+      # @return [Array(Integer, Integer)] deleted files, freed bytes
+      def prune_expired(cache_dir: DEFAULT_CACHE_DIR, max_age: IMAGE_CACHE_TTL)
+        return [0, 0] unless Dir.exist?(cache_dir)
+
+        cutoff = Time.now - max_age
+        deleted = 0
+        bytes = 0
+        Dir.each_child(cache_dir) do |name|
+          next if name.end_with?('.uploaded')
+
+          path = File.join(cache_dir, name)
+          begin
+            stat = File.stat(path)
+            next unless stat.file? && stat.mtime < cutoff
+
+            File.delete(path)
+            deleted += 1
+            bytes += stat.size
+          rescue SystemCallError
+            next
+          end
+        end
+        [deleted, bytes]
+      end
+
       # Get cache statistics
       # @param cache_dir [String] Cache directory (defaults to DEFAULT_CACHE_DIR)
       # @return [Hash] Cache statistics

@@ -94,6 +94,8 @@ class ProfileSyncRunner
     Logging.info("Group: #{@options[:group]} of 0..#{NUM_GROUPS - 1}") if @options[:group]
     Logging.info('=' * 60)
 
+    prune_image_cache
+
     sources = load_sources
     build_account_platforms
 
@@ -115,6 +117,17 @@ class ProfileSyncRunner
   end
 
   private
+
+  # Expired images are only removed on a repeated request for the same URL,
+  # so the cache would otherwise grow without bound.
+  def prune_image_cache
+    return if @options[:dry_run]
+
+    deleted, bytes = Syncers::ImageCacheManager.prune_expired
+    Logging.info("Image cache: #{deleted} expired files removed (#{bytes / 1024 / 1024} MB)") if deleted.positive?
+  rescue StandardError => e
+    Logging.warn("Image cache cleanup failed: #{e.message}")
+  end
 
   def load_sources
     raw_sources = if @options[:source]
