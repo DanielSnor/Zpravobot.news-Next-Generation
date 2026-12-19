@@ -47,6 +47,12 @@ module Orchestrator
   # Jak dlouho držet viděný tweet v evidenci od posledního výskytu ve feedu.
   TWITTER_SEEN_RETENTION_DAYS = 30
 
+  # activity_log: `fetch` rows (~90 % of the table, one per source check) are
+  # kept 90 days; nothing reads further back than 28 days. Publish, skip and
+  # error rows stay as history.
+  ACTIVITY_LOG_RETENTION_ACTIONS = %w[fetch].freeze
+  ACTIVITY_LOG_RETENTION_DAYS = 90
+
   # Cron pouští runner v pevném taktu, ale last_check se zapisuje až po zpracování
   # zdroje — o pár sekund později než minule. Bez tolerance pak „uplynulo 599 s
   # z 600" zdroj odloží o celý další takt (změřeno 8. 12. 2026: Bluesky s 10 min
@@ -124,6 +130,7 @@ module Orchestrator
     sources = sources.select { |s| s.dig(:scheduling, :priority) == priority } if priority
     sources = sources.reject { |s| s[:platform] == exclude_platform } if exclude_platform
     cleanup_twitter_seen if sources.any? { |s| s[:platform].to_s == 'twitter' }
+    cleanup_activity_log unless dry_run
 
     log_info("Found #{sources.length} enabled sources")
 
@@ -177,6 +184,7 @@ module Orchestrator
     @state_manager.connect
     sources = @config_loader.load_sources_by_platform(platform)
     cleanup_twitter_seen if platform == 'twitter'
+    cleanup_activity_log unless dry_run
 
     log_info("Found #{sources.length} sources for #{platform}")
 
@@ -436,6 +444,14 @@ module Orchestrator
     log_info("Twitter seen cleanup: #{removed} old entries removed") if removed.to_i.positive?
   rescue StandardError => e
     log_warn("Twitter seen cleanup failed: #{e.message}")
+  end
+
+  def cleanup_activity_log
+    removed = @state_manager.cleanup_activity_log(actions: ACTIVITY_LOG_RETENTION_ACTIONS,
+                                                  retention_days: ACTIVITY_LOG_RETENTION_DAYS)
+    log_info("Activity log cleanup: #{removed} old entries removed") if removed.to_i.positive?
+  rescue StandardError => e
+    log_warn("Activity log cleanup failed: #{e.message}")
   end
 
   # Extract tweet ID from URL — handles all known formats:

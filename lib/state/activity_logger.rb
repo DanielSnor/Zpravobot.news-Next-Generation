@@ -48,6 +48,30 @@ module State
       log_activity(source_id, 'transient_error', { message: message })
     end
 
+    # Delete rows of the given actions older than retention_days, oldest first.
+    # At most batch_size rows per call: a backlog is worked off over several
+    # runs instead of one long DELETE.
+    # @param actions [Array<String>] e.g. ['fetch']
+    # @param retention_days [Integer]
+    # @param batch_size [Integer]
+    # @return [Integer] rows deleted
+    def cleanup(actions:, retention_days:, batch_size: 20_000)
+      result = @db.conn.exec_params(
+        <<~SQL,
+          DELETE FROM activity_log
+          WHERE id IN (
+            SELECT id FROM activity_log
+            WHERE action = ANY($1::text[])
+              AND created_at < NOW() - ($2 || ' days')::INTERVAL
+            ORDER BY created_at
+            LIMIT $3
+          )
+        SQL
+        ["{#{actions.join(',')}}", retention_days.to_s, batch_size]
+      )
+      result.cmd_tuples
+    end
+
     # Get recent activity for a source
     # @param source_id [String] Source identifier
     # @param limit [Integer] Max entries to return

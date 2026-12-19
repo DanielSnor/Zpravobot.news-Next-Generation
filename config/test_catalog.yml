@@ -467,6 +467,13 @@ tests:
     description: "PipelineSteps: DeduplicationStep, EditDetectionStep, ContentFilterStep, UrlProcessingStep"
 
 
+  test_activity_log_retention:
+    file: test/test_activity_log_retention.rb
+    category: unit
+    tags: [database]
+    exit_code_reliable: true
+    description: "activity_log retention: runner deletes old fetch rows in batches, not in dry run"
+
   test_state_repositories:
     file: test/test_state_repositories.rb
     category: unit
