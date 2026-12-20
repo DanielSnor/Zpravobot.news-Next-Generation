@@ -296,12 +296,16 @@ module Adapters
         end
       end
 
-      # Video sources
-      html.scan(/<source[^>]+src="([^"]+)"[^>]*>/i) do |match|
+      # Video sources: one <video> lists the mp4 qualities of one video, best first
+      html.scan(%r{<video\b.*?</video>|<source\b[^>]*>}mi) do |element|
+        urls = element.scan(/<source[^>]+src="([^"]+)"[^>]*>/i).map { |match| fix_media_url(match[0]) }
+        next if urls.empty?
+
         media << Media.new(
           type: 'video',
-          url: fix_media_url(match[0]),
-          alt_text: ''
+          url: urls.first,
+          alt_text: '',
+          url_variants: urls
         )
       end
 

@@ -332,7 +332,7 @@ module Processors
       uploadable = [video] if video
 
       media_items = uploadable.map do |m|
-        { url: m.url, description: m.alt_text }
+        { url: m.url, description: m.alt_text, url_variants: m.url_variants }
       end
 
       options = @max_video_size ? { max_size: @max_video_size } : {}

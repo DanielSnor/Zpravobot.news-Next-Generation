@@ -500,7 +500,7 @@ module Processors
       direct = ->(m) { m.type == 'video' && m.url&.match?(%r{^https?://video\.twimg\.com}) }
       if post.media.any?(&direct)
         # Nitter carries no alt text for videos; the tweet text stands in, as with Syndication
-        post.media.map! { |m| direct.call(m) ? Media.new(type: 'video', url: m.url, alt_text: post.text.to_s.strip) : m }
+        post.media.map! { |m| direct.call(m) ? Media.new(type: 'video', url: m.url, alt_text: post.text.to_s.strip, url_variants: m.url_variants) : m }
         return
       end
 
