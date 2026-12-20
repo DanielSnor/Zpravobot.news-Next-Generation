@@ -31,10 +31,6 @@ module Services
     include Support::Loggable
     ENDPOINT = 'https://cdn.syndication.twimg.com/tweet-result'
     
-    # Retry configuration (kanonické hodnoty z HttpClient)
-    MAX_RETRIES  = HttpClient::DEFAULT_MAX_RETRIES
-    RETRY_DELAYS = HttpClient::DEFAULT_RETRY_DELAYS  # exponential backoff
-
     # Timeouts (záměrně kratší než HttpClient default — Syndication API)
     OPEN_TIMEOUT = 5
     READ_TIMEOUT = 5
@@ -57,37 +53,26 @@ module Services
       @logger_prefix = "[SyndicationFetcher]"
     end
     
-    # Main fetch method with retry logic
+    # One attempt only: the source is optional (callers fall back to Nitter/RSS data),
+    # and retrying a refused request only delays the post and floods the error alerts.
     #
     # @return [Hash] Result hash
     def fetch
-      MAX_RETRIES.times do |attempt|
-        log "Fetching tweet #{@tweet_id} (attempt #{attempt + 1}/#{MAX_RETRIES})"
-        
-        result = try_fetch
-        
-        if result[:success]
-          log "Success! Photos: #{result[:photos].count}, Video: #{result[:video_thumbnail] ? 'yes' : 'no'}, mp4: #{result[:video_url] ? 'yes' : 'no'}", level: :success
-          return result
-        end
-        
-        # Don't sleep after last attempt
-        if attempt < MAX_RETRIES - 1
-          delay = RETRY_DELAYS[attempt]
-          log "Attempt #{attempt + 1} failed: #{result[:error]}. Retrying in #{delay}s...", level: :warn
-          sleep delay
-        else
-          log "All #{MAX_RETRIES} attempts failed: #{result[:error]}", level: :error
-        end
+      log "Fetching tweet #{@tweet_id}"
+      result = try_fetch
+
+      if result[:success]
+        log "Success! Photos: #{result[:photos].count}, Video: #{result[:video_thumbnail] ? 'yes' : 'no'}, mp4: #{result[:video_url] ? 'yes' : 'no'}", level: :success
+      else
+        log "Fetch failed: #{result[:error]}", level: :warn
       end
-      
-      # Return failure result after all retries exhausted
-      failure_result("All #{MAX_RETRIES} attempts failed")
+
+      result
     end
     
     private
     
-    # Single fetch attempt
+    # The request itself
     #
     # @return [Hash] Result hash
     def try_fetch

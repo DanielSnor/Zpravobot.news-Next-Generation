@@ -128,6 +128,8 @@ ZBNW‑NG ho využívá jako:
 - **Tier 3.5** — záchranný fallback po výpadku Nitteru
 - **Video enrichment** — v Tier 2 doplní přehratelné mp4 pokud Nitter poskytl jen thumbnail
 
+Volá se jen jednou, bez opakování; neúspěch je varování, ne chyba.
+
 Limitace Syndication API: neoficiální; pro Twitter Blue tweety text zkracuje na ~280 znaků; bez thread kontextu.
 
 ### Indikace zkráceného textu

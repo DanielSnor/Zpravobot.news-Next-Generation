@@ -222,6 +222,13 @@ tests:
     exit_code_reliable: true
     description: "Citovaný tweet vypsaný celý, s úplnými odkazy, zkracuje se jako první"
 
+  test_syndication_fetcher:
+    file: test/test_syndication_fetcher.rb
+    category: unit
+    tags: [offline, service]
+    exit_code_reliable: true
+    description: "Syndication API: jeden pokus, neúspěch jen jako varování"
+
   test_nitter_video:
     file: test/test_nitter_video.rb
     category: unit
