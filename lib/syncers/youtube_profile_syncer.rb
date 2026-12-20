@@ -175,32 +175,35 @@ module Syncers
       start_match = html.match(/var ytInitialData\s*=\s*(\{)/)
       return nil unless start_match
 
-      start_pos = start_match.begin(1)
+      # Scan bytes, not characters: html[i] on a UTF-8 string counts characters
+      # from the start every time, which on a 1.5 MB page runs for many minutes.
+      # All the delimiters are ASCII, so no multibyte character can match them.
+      start_pos = start_match.byteoffset(1).first
       depth     = 0
       in_string = false
       escape    = false
 
       i = start_pos
-      len = html.length
+      len = html.bytesize
 
       while i < len
-        c = html[i]
+        c = html.getbyte(i)
 
         if escape
           escape = false
         elsif in_string
-          if c == '\\'
+          if c == 92 # backslash
             escape = true
-          elsif c == '"'
+          elsif c == 34 # "
             in_string = false
           end
         else
           case c
-          when '"' then in_string = true
-          when '{' then depth += 1
-          when '}'
+          when 34 then in_string = true
+          when 123 then depth += 1 # {
+          when 125 # }
             depth -= 1
-            return JSON.parse(html[start_pos..i]) if depth.zero?
+            return JSON.parse(html.byteslice(start_pos, i - start_pos + 1)) if depth.zero?
           end
         end
 

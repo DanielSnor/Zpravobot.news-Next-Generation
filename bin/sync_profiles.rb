@@ -35,6 +35,7 @@ require 'optparse'
 $LOAD_PATH.unshift File.expand_path('../lib', __dir__)
 
 require 'logging'
+require_relative '../lib/utils/graceful_shutdown'
 require_relative '../lib/config/config_loader'
 require_relative '../lib/syncers/bluesky_profile_syncer'
 require_relative '../lib/syncers/twitter_profile_syncer'
@@ -59,14 +60,7 @@ end
 # ============================================================
 # Signal handling - graceful shutdown
 # ============================================================
-$shutdown_requested = false
-
-%w[INT TERM].each do |signal|
-  trap(signal) do
-    $shutdown_requested = true
-    Logging.warn("Received #{signal}, stopping after current source...")
-  end
-end
+Utils::GracefulShutdown.install
 
 # ============================================================
 # Main runner class

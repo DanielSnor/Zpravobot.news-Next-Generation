@@ -165,7 +165,7 @@ module Syncers
         desc = HtmlCleaner.decode_html_entities($1)
         # Strip FB metrics prefix: "Page Name. 232,088 likes · 19,789 talking about this. "
         # Previous regex failed for page names containing dots (e.g. "noviny.sk").
-        desc = desc.sub(/\A.*?\d[\d,]*\s+likes[^.]*\.\s*/m, '')
+        desc = strip_fb_metrics(desc)
         log "  Description source: og:description (#{desc.length} chars)"
         profile[:description] = desc unless desc.empty?
       end
@@ -183,6 +183,18 @@ module Syncers
       end
 
       profile
+    end
+
+    # "Page Name, City. 6,791 followers · 79 talking about this · 4 were here. Text"
+    # FB_METRICS matches everything up to the text itself; a page shows likes or
+    # followers, each followed by any number of further counters. The number has
+    # to follow the page name and a period, so ordinary text is left alone.
+    FB_METRICS = /\A.*?\.\s+\d[\d.,]*[KMB]?\s+(?:likes|followers)
+                  (?:\s*·\s*\d[\d.,]*[KMB]?\s+(?:talking\ about\ this|(?:were|was)\ here))*
+                  \s*(?:\.|\z)\s*/mx
+
+    def strip_fb_metrics(desc)
+      desc.sub(FB_METRICS, '')
     end
 
     # Try to extract the full (untruncated) page description from FB's embedded JSON.

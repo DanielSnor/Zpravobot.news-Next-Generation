@@ -955,3 +955,10 @@ tests:
     tags: [offline, config]
     exit_code_reliable: true
     description: "Zdroj bez klíče enabled je zapnutý: loader, status i pause"
+
+  test_profile_sync_robustness:
+    file: test/test_profile_sync_robustness.rb
+    category: unit
+    tags: [offline, syncer]
+    exit_code_reliable: true
+    description: "Profile sync: rychlost YouTube parseru, popis z Facebooku bez počtu sledujících, ukončení po SIGTERM"
