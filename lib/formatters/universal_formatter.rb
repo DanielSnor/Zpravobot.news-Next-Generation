@@ -20,6 +20,7 @@
 
 require_relative '../utils/hash_helpers'
 require_relative '../utils/format_helpers'
+require_relative 'quote_block'
 
 module Formatters
   # Default Twitter URL domain and rewrite domains
@@ -65,7 +66,7 @@ module Formatters
       
       # === Content ===
       max_length: 500,
-      include_quoted_text: false,       # Citovaný tweet vypsat pod komentář jako "> " řádky
+      include_quoted_text: false,       # Citovaný tweet vypsat pod komentář (viz QuoteBlock)
       
       # === RSS/YouTube specific ===
       show_title_as_content: false,
@@ -266,7 +267,7 @@ module Formatters
       compose_output(parts, link_url, config, post: post, source_url: post.url)
     end
 
-    # The quoted tweet in full, each line marked with ">" so it reads as a quotation
+    # The quoted tweet in full, under its author's name (see QuoteBlock)
     # @return [String, nil] Block starting with a newline, or nil if there is nothing to quote
     def quoted_block(post, config)
       return nil unless config[:include_quoted_text] && post.quoted_post.respond_to?(:[])
@@ -274,9 +275,12 @@ module Formatters
       text = (post.quoted_post[:text] || post.quoted_post['text']).to_s.strip
       return nil if text.empty?
 
-      text = format_mentions(text, config, skip: extract_quoted_author(post.quoted_post))
+      author = extract_quoted_author(post.quoted_post)
+      text = format_mentions(text, config, skip: author)
       text = rewrite_urls(text, config)
-      "\n#{text.split("\n").map { |line| line.strip.empty? ? '>' : "> #{line}" }.join("\n")}"
+      mention = format_single_mention(author, config[:mentions] || {}) unless author == 'unknown'
+      name = post.quoted_post[:author_name] || post.quoted_post['author_name']
+      "\n#{QuoteBlock.build(text, name: name, mention: mention)}"
     end
 
     # Quote (s headerem)
@@ -286,14 +290,18 @@ module Formatters
       
       quoted_author = extract_quoted_author(post.quoted_post)
       
-      # Header: "Source 𝕏💬 https://xcancel.com/quoted_author:"
+      # Header: "Source 𝕏💬 @quoted_author:", or "Source 𝕏💬:" when the quotation
+      # below names its author itself
+      is_self = self_quote?(post, quoted_author)
+      quote = quoted_block(post, config)
       header = build_header(
         source: config[:source_name] || post.author&.username || 'unknown',
         prefix: config[:prefix_quote],
         target: quoted_author,
-        is_self: self_quote?(post, quoted_author),
+        is_self: is_self,
         config: config
       )
+      header = "#{config[:source_name] || post.author&.username || 'unknown'} #{config[:prefix_quote]}:" if quote && !is_self
       parts << header
       
       # Comment text s prefix_post_text
@@ -305,7 +313,7 @@ module Formatters
         parts << "#{config[:prefix_post_text]}#{text}"
       end
       
-      parts << quoted_block(post, config)
+      parts << quote
 
       # Video handling — pouze pro Tier 3 (force_read_more).
       # Pro Tier 1.5/2 video je příloha, ale post URL přidáváme vždy přes compose_output níže

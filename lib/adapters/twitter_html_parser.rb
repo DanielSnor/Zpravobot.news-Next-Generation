@@ -358,9 +358,13 @@ module Adapters
       quote_div = html.match(/<div class="quote-text"[^>]*>(.*?)<\/div>/mi)
       quote_text = quote_div && clean_tweet_fragment(quote_div[1])
 
+      # The first fullname after the quote link belongs to the quoted author
+      name = html[quote_link_match.end(0)..][/<a class="fullname"[^>]*title="([^"]*)"/i, 1]
+
       {
         username: username,
         author: username,
+        author_name: name && decode_html_entities(name),
         url: quoted_url,
         text: quote_text,
         status_id: status_id

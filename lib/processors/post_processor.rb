@@ -18,6 +18,7 @@
 # 8. Publish to Mastodon (or update existing)
 # 9. Mark as published + add to edit buffer
 
+require_relative '../formatters/quote_block'
 require 'digest'
 require_relative '../support/loggable'
 require_relative '../errors'
@@ -542,27 +543,34 @@ module Processors
       processed
     end
 
-    # Shorten the "> " block (a quoted tweet) so the whole text fits; drop it if
-    # there is no room for a meaningful piece of it.
+    # Shorten a quoted tweet (see Formatters::QuoteBlock) so the whole text fits;
+    # if there is no room for a meaningful piece of it, only its author stays.
     QUOTE_MIN_CHARS = 60
 
     def trim_quote(text, max_length)
       return text unless text.length > max_length
 
       lines = text.split("\n", -1)
-      first = lines.index { |line| line.start_with?('>') }
+      first, last = Formatters::QuoteBlock.locate(lines)
       return text unless first
 
-      size = lines.drop(first).take_while { |line| line.start_with?('>') }.size
-      head = lines.take(first)
-      tail = lines.drop(first + size)
-      room = max_length - (head + tail).join("\n").length - 1 - size * 2
-      return (head + tail).join("\n").gsub(/\n{3,}/, "\n\n").rstrip if room < QUOTE_MIN_CHARS
+      head = lines.take(first + 1) # up to and including the author's line
+      tail = lines.drop(last + 1)
+      # 3 = the newline before the quotation and its two marks
+      room = max_length - (head + tail).join("\n").length - 3
+      if room < QUOTE_MIN_CHARS
+        head[-1] = head.last.chomp(':')
+        bare = (head + tail).join("\n").gsub(/\n{3,}/, "\n\n").rstrip
+        return bare if bare.length <= max_length
 
-      quote = lines[first, size].map { |line| line.sub(/\A> ?/, '') }.join("\n")
+        # Not even the author fits: leave no half of that line behind
+        return (head[0...-1] + tail).join("\n").gsub(/\n{3,}/, "\n\n").rstrip
+      end
+
+      quote = lines[(first + 1)..last].join("\n")
+                   .delete_prefix(Formatters::QuoteBlock::OPEN).delete_suffix(Formatters::QuoteBlock::CLOSE)
       short = Processors::ContentProcessor.new(max_length: room).process(quote)
-      marked = short.split("\n").map { |line| line.empty? ? '>' : "> #{line}" }
-      (head + marked + tail).join("\n")
+      (head + [Formatters::QuoteBlock.mark(short)] + tail).join("\n")
     end
 
     # Build a URL to use as fallback when trimming occurs and formatter did not add a trailing URL.

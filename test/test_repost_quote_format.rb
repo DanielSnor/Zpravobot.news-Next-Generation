@@ -190,7 +190,7 @@ results << test("Quote does NOT include quoted text by default") do
   result = formatter.format(post)
   
   assert_not_contains(result, 'This text should NOT appear', 'Quoted text should not be included by default')
-  assert_not_contains(result, '> ', 'No quote prefix should appear')
+  assert_not_contains(result, '↪️', 'No quote block should appear')
 end
 
 # NOTE: include_quoted_text feature is defined in config defaults but not yet

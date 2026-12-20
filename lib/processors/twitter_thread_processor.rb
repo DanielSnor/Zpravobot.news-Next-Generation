@@ -13,6 +13,7 @@ require 'net/http'
 require 'uri'
 require_relative '../utils/http_client'
 require_relative '../formatters/universal_formatter'
+require_relative '../formatters/quote_block'
 require_relative 'content_processor'
 require_relative '../support/loggable'
 
@@ -293,7 +294,9 @@ module Processors
       text = sanitize_encoding(post.text || '').strip
       quoted = sanitize_encoding(post.quoted_post && post.quoted_post[:text]).strip
       unless quoted.empty?
-        block = quoted.split("\n").map { |line| line.strip.empty? ? '>' : "> #{line}" }.join("\n")
+        author = post.quoted_post[:username]
+        block = Formatters::QuoteBlock.build(quoted, name: post.quoted_post[:author_name],
+                                                     mention: author && "@#{author}@twitter.com")
         text = [text, block].reject(&:empty?).join("\n\n")
       end
 
