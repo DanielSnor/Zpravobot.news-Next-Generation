@@ -97,6 +97,17 @@ module Processors
       @publishers = {}
     end
 
+    # processing.text_from_link_card: some feeds post a generic line ("Aktuálny
+    # Danglár") and keep the real title in the link card. Without a card the
+    # post text stays.
+    def use_link_card_title(post, source_config)
+      return unless source_config.dig(:processing, :text_from_link_card)
+
+      card = Array(post.media).find { |m| m.type.to_s == 'link_card' }
+      title = card&.title.to_s.strip
+      post.text = title unless title.empty?
+    end
+
     # Process a single post
     #
     # @param post [Post] Post object to process
@@ -121,6 +132,9 @@ module Processors
         log_debug("[#{source_id}] Already published: #{post_id}")
         return dedup_result
       end
+
+      # Before filtering, so that everything below works with the text that gets published
+      use_link_card_title(post, source_config)
 
       # Step 2: Content filtering
       # Před detekcí úprav: tweet, který filtrem neprojde, nesmí vyjít ani jako úprava.

@@ -962,3 +962,10 @@ tests:
     tags: [offline, syncer]
     exit_code_reliable: true
     description: "Profile sync: rychlost YouTube parseru, popis z Facebooku bez počtu sledujících, ukončení po SIGTERM"
+
+  test_text_from_link_card:
+    file: test/test_text_from_link_card.rb
+    category: unit
+    tags: [offline, processor]
+    exit_code_reliable: true
+    description: "processing.text_from_link_card: titulek karty odkazu místo obecného textu postu"
