@@ -142,6 +142,13 @@ module Syncers
           best_banner = banner_thumbs.max_by { |t| t['width'].to_i }
           profile[:banner_url] = best_banner['url'] if best_banner
         end
+
+        # Current pages keep the banner in pageHeaderViewModel; the avatar there
+        # is only 160 px, so that one is still taken from og:image below
+        sources = data.dig('header', 'pageHeaderRenderer', 'content', 'pageHeaderViewModel',
+                           'banner', 'imageBannerViewModel', 'image', 'sources')
+        largest = sources&.max_by { |s| s['width'].to_i }
+        profile[:banner_url] = largest['url'] if largest
       end
 
       # Fallback: description from meta tags

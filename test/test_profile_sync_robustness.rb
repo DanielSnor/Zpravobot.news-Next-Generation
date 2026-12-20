@@ -40,6 +40,13 @@ result = parse(big)
 check('300k non-ASCII characters are parsed within 5 seconds',
       result && result['a'].length == 300_000 && Time.now - started < 5)
 
+header = { 'pageHeaderRenderer' => { 'content' => { 'pageHeaderViewModel' => { 'banner' => { 'imageBannerViewModel' => {
+  'image' => { 'sources' => [{ 'url' => 'https://yt/s', 'width' => 1060 }, { 'url' => 'https://yt/l', 'width' => 2560 }] } } } } } } }
+syncer = Syncers::YoutubeProfileSyncer.allocate
+syncer.define_singleton_method(:youtube_handle) { 'x' }
+page = '<script>var ytInitialData = ' + JSON.generate('header' => header) + ';</script>'
+check('banner is read from the current page header', syncer.send(:parse_youtube_profile, page)[:banner_url] == 'https://yt/l')
+
 puts '--- Facebook description'
 fb = Syncers::FacebookProfileSyncer.allocate
 strip = ->(text) { fb.respond_to?(:strip_fb_metrics, true) ? fb.send(:strip_fb_metrics, text) : text.sub(/\A.*?\d[\d,]*\s+likes[^.]*\.\s*/m, '') }
