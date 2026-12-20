@@ -31,6 +31,8 @@
 #      write:statuses“.
 #   5. Zazálohuje mastodon_accounts.yml a připíše na konec nový záznam
 #      i s tokenem. TOKEN SE NIKDY NEVYPISUJE — jen se zapíše do souboru.
+#   5b. Nechá bota sledovat @zpravobot a @danielsnor@mamutovo.cz (na mamutovu
+#       zůstane žádost čekat na schválení). Na Bluesky (bsky.brid.gy) ne.
 #   6. S --profile PLATFORMA:HANDLE (např. twitter:hrzinap) hned spustí
 #      počáteční synchronizaci profilu: avatar, hlavička, bio a 4 pole
 #      (x:/web:/spravuje:/retence:). Dělá to scripts/initial_profile_sync.rb
@@ -179,6 +181,26 @@ RESERVED_USERNAMES =%w[admin administrator root support help abuse security post
 
 # Nastavení uživatele, která mají boti (nejčastější kombinace v DB).
 # Klíče, které tato verze Mastodonu nezná, se přeskočí s varováním.
+# Accounts every new bot follows. Following bsky.brid.gy (bridging to Bluesky)
+# is deliberately not here, that is decided per bot.
+FOLLOW_ACCOUNTS = [['zpravobot', nil], ['danielsnor', 'mamutovo.cz']].freeze
+
+# A failed follow must not undo the account: report it and go on.
+def follow_default_accounts(account)
+  FOLLOW_ACCOUNTS.each do |name, domain|
+    handle = [name, domain].compact.join('@')
+    begin
+      target = domain ? Account.find_remote(name, domain) : Account.find_local(name)
+      next warn("  ⚠️  Sledování: @#{handle} server nezná, přeskočeno") unless target
+
+      FollowService.new.call(account, target)
+      puts "  ✅ Sleduje @#{handle}#{' (čeká na schválení)' if account.requested?(target)}"
+    rescue StandardError => e
+      warn "  ⚠️  Sledování @#{handle} selhalo: #{e.class}: #{e.message}"
+    end
+  end
+end
+
 def bot_user_settings(lang)
   {
     'default_language' => lang,
@@ -523,6 +545,7 @@ puts <<~PREVIEW
   yml záznam:      aggregator: #{opts[:aggregator]}, type: #{opts[:type]}, family: #{opts[:family]}, categories: [#{opts[:categories].join(', ')}]
   zapíšu do:       #{opts[:accounts_files].join(', ')}
   mazání:          #{describe_cleanup(opts[:retention])}
+  sleduje:         #{FOLLOW_ACCOUNTS.map { |a| '@' + a.compact.join('@') }.join(', ')}
   sync profilu:    #{opts[:profile] ? "#{opts[:profile][:platform]}:@#{opts[:profile][:handle]}, retence #{opts[:retention]} dní" : 'NE (bez --profile)'}
 PREVIEW
 
@@ -565,6 +588,7 @@ end
 # „nový účet čeká na schválení“ (stalo se u @hrzinap 8.12.2026).
 user.approve!
 puts "  ✅ Účet @#{username} založen (id #{account.id}), potvrzen a schválen; heslo zahozeno."
+follow_default_accounts(account)
 
 # ------------------------------------------------------------
 # Krok 5: zápis tokenu do mastodon_accounts.yml

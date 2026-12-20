@@ -33,6 +33,7 @@ Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje)
 - **Citovaný tweet** má nad sebou jméno autora (`↪️ Jméno (@účet):`) a celý je v uvozovkách „…“ místo řádků s `>`; hlavička pak autora neopakuje.
 - **Zdroj bez klíče `enabled` se potichu nezpracovával.** Loader ho přeskočil, `manage_source.rb status` ho hlásil jako pozastavený a `pause` do něj nic nezapsal. Teď platí všude totéž co v `enabled?`: bez klíče je zapnutý.
 - **Synchronizace profilu z YouTube se zasekávala.** Parser procházel 1,5MB stránku po znacích (`html[i]`), což u textu s diakritikou trvá desítky minut; teď prochází po bajtech. Proces, který po SIGTERM neskončí, se do 30 s ukončí sám.
+- **Nový bot rovnou sleduje** `@zpravobot` a `@danielsnor@mamutovo.cz` (`scripts/create_mastodon_account.rb`).
 - **Text postu z titulku karty odkazu** (`processing.text_from_link_card`): Denník N dává u kreseb Shootyho a Danglára do textu jen „Aktuálny Danglár“, název je jen v kartě.
 - **Banner z YouTube** se nenačítal: stránka kanálu ho má nově v `pageHeaderViewModel`.
 - **Popis bota z Facebooku obsahoval počty sledujících.** Odstraňoval se jen prefix s „likes“, Facebook dnes uvádí „followers“.
