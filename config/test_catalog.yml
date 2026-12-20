@@ -948,3 +948,10 @@ tests:
     interactive: true
     exit_code_reliable: false
     description: "Profile sync: source -> Mastodon"
+
+  test_source_enabled_default:
+    file: test/test_source_enabled_default.rb
+    category: unit
+    tags: [offline, config]
+    exit_code_reliable: true
+    description: "Zdroj bez klíče enabled je zapnutý: loader, status i pause"

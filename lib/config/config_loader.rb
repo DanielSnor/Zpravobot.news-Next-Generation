@@ -91,7 +91,8 @@ module Config
         next nil if example_file?(source_id)
 
         config = load_source(source_id)
-        config[:enabled] ? config : nil
+        # A source without the key is enabled, same as SourceConfig#enabled?
+        config[:enabled] == false ? nil : config
       rescue StandardError => e
         warn "[ConfigLoader] Error loading #{source_id}: #{e.message}"
         nil

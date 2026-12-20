@@ -274,7 +274,7 @@ class SourceManager
     return nil unless File.exist?(yaml_path)
 
     content = File.read(yaml_path, encoding: 'UTF-8')
-    enabled       = content.match?(/^enabled:\s*true/)
+    enabled       = !content.match?(/^enabled:\s*false/)
     paused_at     = content[/^#\s*paused_at:\s*(.+)$/, 1]&.strip
     paused_reason = content[/^#\s*paused_reason:\s*(.+)$/, 1]&.strip
 
@@ -328,10 +328,16 @@ class SourceManager
     timestamp   = Time.now.strftime('%Y-%m-%d %H:%M')
     reason_line = reason ? "\n# paused_reason: #{reason}" : ''
 
-    content = content.gsub(
-      /^(enabled:\s*)true/,
-      "\\1false\n# paused_at: #{timestamp}#{reason_line}"
-    )
+    if content.match?(/^enabled:/)
+      content = content.gsub(
+        /^(enabled:\s*)true/,
+        "\\1false\n# paused_at: #{timestamp}#{reason_line}"
+      )
+    else
+      # Without the key the source runs, so pausing has to add it
+      block = "enabled: false\n# paused_at: #{timestamp}#{reason_line}\n"
+      content = content.match?(/^id:.*\n/) ? content.sub(/^id:.*\n/) { |id| id + block } : block + content
+    end
 
     File.write(yaml_path, content, encoding: 'UTF-8')
   end
