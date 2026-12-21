@@ -32,6 +32,9 @@ Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje)
 ### Přidáno
 - **Nový bot se rovnou zařadí do seznamů `@zpravobot`** (`scripts/create_mastodon_account.rb`): jazykový (z `--lang`), platformní (z `--profile` nebo `--list-platform`) a tématické (`--lists`). Překlep v názvu seznamu zastaví skript dřív, než účet vznikne; `--only-lists` doplní existující účet. Pravidla v `lib/utils/account_lists.rb`, test `test_account_lists`. Seznam smí obsahovat jen účet, který majitel sleduje, proto skript před zařazením nechá `@zpravobot` bota sledovat (bez toho zařazení u prvních tří nových botů selhalo).
 
+### Změněno
+- **Report nových a smazaných botů** (`source_report`) dělí vlákno podle limitu zpravobot.news 2500 znaků (2450 s rezervou) místo 490. Dnešní hlášení o 48 nových botech má 3 posty místo 16. Test `test_source_report`.
+
 ### Opraveno
 - **Dvojité stahování z Nitteru.** Dva zdroje čtou týž účet na X (`chmuchmi` + `vystrahy_chmuchmi`, `mzvcr` + `drozd_mzvcr`) a každý si stahoval stejnou stránku sám. Úspěšná odpověď se teď 2 minuty drží v procesu (`TwitterAdapter.cached_response`), druhý zdroj ji použije. O novosti tweetu dál rozhoduje evidence viděných tweetů každého zdroje zvlášť, chyby se nedrží. Cache sama ale nestačí: zdroje téhož účtu mají stejný interval, jenže jinou fázi, a dnes se do 2 minut potkal 1 stahování z 54. Proto jsou teď zdroje čtoucí týž účet přes týž Nitter skupina (`Orchestrator#group_twitter_sources`): když je na řadě kterýkoli, běží všichni, hned za sebou. Důsledek: pomalý zdroj (`mzvcr_twitter`, dřív 1× za 50 min) se kontroluje s rychlým (`drozd_mzvcr_twitter`, 10 min) a ke stažení se použije jedno. Testy `test_twitter_response_cache`, `test_twitter_source_grouping`.
 - **Citovaný tweet** má nad sebou jméno autora (`↪️ Jméno (@účet):`) a celý je v uvozovkách „…“ místo řádků s `>`; hlavička pak autora neopakuje.

@@ -459,8 +459,8 @@ end
 test('build_thread: dlouhý seznam → více postů') do
   reporter, dir, = make_reporter
   begin
-    # 60 řádků po 10 znacích = ~600 znaků → musí se rozdělit
-    lines = (1..60).map { |i| "• @bot#{i.to_s.rjust(3, '0')}@zpravobot.news" }
+    # 150 řádků po ~30 znacích = ~4500 znaků → musí se rozdělit
+    lines = (1..150).map { |i| "• @bot#{i.to_s.rjust(3, '0')}@zpravobot.news" }
     posts = reporter.send(:build_thread, 'Intro', lines, "\n\n#zpravobot #newbots")
     posts.size > 1
   ensure
@@ -471,7 +471,7 @@ end
 test('build_thread: každý post ≤ MASTODON_CHAR_LIMIT') do
   reporter, dir, = make_reporter
   begin
-    lines = (1..60).map { |i| "• @bot#{i.to_s.rjust(3, '0')}@zpravobot.news" }
+    lines = (1..150).map { |i| "• @bot#{i.to_s.rjust(3, '0')}@zpravobot.news" }
     posts = reporter.send(:build_thread, 'Intro', lines, "\n\n#zpravobot #newbots")
     limit = Reporting::SourceReporter::MASTODON_CHAR_LIMIT
     posts.all? { |p| p.length <= limit }
@@ -480,10 +480,24 @@ test('build_thread: každý post ≤ MASTODON_CHAR_LIMIT') do
   end
 end
 
+test('build_thread: ~50 nových botů s popisy se vejde do max. 5 postů (limit 2500, ne 500; při 490 by jich bylo přes 20)') do
+  reporter, dir, = make_reporter
+  begin
+    lines = (1..50).flat_map do |i|
+      ["Bot číslo #{i} :bot: \u2014 @bot#{i}@zpravobot.news\n" + ('Popis zpravobota, který je docela dlouhý a má kolem sta padesáti znaků. ' * 2).strip, '']
+    end[0...-1]
+    posts = reporter.send(:build_thread, 'Dnes:', lines, "\n\n#zpravobot #newbots")
+    limit = Reporting::SourceReporter::MASTODON_CHAR_LIMIT
+    limit > 2000 && limit <= 2500 && posts.size <= 5 && posts.all? { |p| p.length <= limit }
+  ensure
+    FileUtils.rm_rf(dir)
+  end
+end
+
 test('build_thread: intro pouze v prvním postu') do
   reporter, dir, = make_reporter
   begin
-    lines = (1..60).map { |i| "• @bot#{i.to_s.rjust(3, '0')}@zpravobot.news" }
+    lines = (1..150).map { |i| "• @bot#{i.to_s.rjust(3, '0')}@zpravobot.news" }
     posts = reporter.send(:build_thread, 'MůjIntro', lines, "\n\n#zpravobot #newbots")
     posts.first.include?('MůjIntro') && posts.size > 1 && !posts[1].include?('MůjIntro')
   ensure

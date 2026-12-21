@@ -18,7 +18,11 @@ require_relative '../utils/html_cleaner'
 #
 module Reporting
   class SourceReporter
-    MASTODON_CHAR_LIMIT = 490  # bezpečnostní rezerva pod 500
+    # zpravobot.news má limit 2500 znaků na post (Mastodon 5.0.4); rezerva 50.
+    # Mastodon navíc počítá zmínku jen jako @uživatel a URL jako 23 znaků, takže
+    # počítání celé délky je pesimistické. Při 490 měl report s ~50 novými boty
+    # 16 postů, při 2450 jsou to 4.
+    MASTODON_CHAR_LIMIT = 2450
     BIO_MAX_CHARS       = 500
     OPEN_TIMEOUT        = 5
     READ_TIMEOUT        = 10
