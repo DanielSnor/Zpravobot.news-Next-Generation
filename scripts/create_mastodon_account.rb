@@ -98,6 +98,14 @@
 #                       2) pole „retence:“ v profilu (jen popisek).
 #                       A má odpovídat budoucímu zdroji
 #                       (profile_sync.retention_days).
+#   --list-platform P   platformní seznam @zpravobot: twitter|facebook|instagram|
+#                       youtube|bluesky|threads|rss. Výchozí je platforma z --profile;
+#                       u RSS a Threads zdrojů zadat výslovně
+#   --lists a,b         tématické seznamy (přesné názvy, např. "football,ice hockey";
+#                       povolené jsou v lib/utils/account_lists.rb). Jazykový seznam
+#                       (czech/english/slovak) se přidá vždy podle --lang
+#   --only-lists        ZÁCHRANA: účet existuje, jen ho zařadit do seznamů podle
+#                       --lang, --list-platform a --lists. Bez --execute náhled.
 #   --execute           ostrý běh (bez něj nanečisto)
 #   --only-retention    ZÁCHRANA: účet existuje, jen nastavit automatické
 #                       mazání podle --retention. Bez --execute náhled.
@@ -138,6 +146,7 @@ require 'optparse'
 require 'yaml'
 require 'fileutils'
 require 'securerandom'
+require_relative '../lib/utils/account_lists'
 
 $stdout.sync = true # hlášky na stdout a stderr ve správném pořadí
 
@@ -198,6 +207,33 @@ def follow_default_accounts(account)
     rescue StandardError => e
       warn "  ⚠️  Sledování @#{handle} selhalo: #{e.class}: #{e.message}"
     end
+  end
+end
+
+# Lists of @zpravobot the bot belongs in (language, platform, topic; see
+# AccountLists). Returns [lists found, titles @zpravobot does not have].
+def resolve_lists(titles)
+  owner = Account.find_local('zpravobot')
+  return [[], titles] unless owner
+
+  by_title = owner.owned_lists.to_a.to_h { |l| [AccountLists.normalize(l.title), l] }
+  found = titles.filter_map { |t| by_title[t] }
+  [found, titles.reject { |t| by_title.key?(t) }]
+end
+
+# A failed list assignment must not undo the account: report it and go on.
+def add_to_lists(account, titles)
+  lists, missing = resolve_lists(titles)
+  missing.each { |t| warn "  ⚠️  Seznam „#{t}“ @zpravobot nemá, přeskočeno" }
+  lists.each do |list|
+    if list.accounts.exists?(account.id)
+      puts "  ↷ Seznam „#{AccountLists.normalize(list.title)}“: už v něm je"
+    else
+      list.accounts << account
+      puts "  ✅ Zařazen do seznamu „#{AccountLists.normalize(list.title)}“"
+    end
+  rescue StandardError => e
+    warn "  ⚠️  Seznam „#{list.title.strip}“ selhal: #{e.class}: #{e.message}"
   end
 end
 
@@ -264,6 +300,9 @@ OptionParser.new do |o|
   o.on('--retention N', Integer) { |v| opts[:retention] = v }
   o.on('--only-profile') { opts[:only_profile] = true }
   o.on('--only-retention') { opts[:only_retention] = true }
+  o.on('--list-platform P') { |v| opts[:list_platform] = v.strip }
+  o.on('--lists LIST') { |v| opts[:lists] = v.split(',').map { |t| AccountLists.normalize(t) }.reject(&:empty?) }
+  o.on('--only-lists') { opts[:only_lists] = true }
 end.parse!(ARGV)
 
 opts[:accounts_files] = [DEFAULT_ACCOUNTS] if opts[:accounts_files].empty?
@@ -401,9 +440,19 @@ end
 fail!("--retention musí být jedno z: #{RETENTION_DAYS.join(', ')}") unless RETENTION_DAYS.include?(opts[:retention])
 fail!('--only-profile potřebuje --profile PLATFORMA:HANDLE') if opts[:only_profile] && !opts[:profile]
 
+# Seznamy @zpravobot: jazyk z --lang, platforma z --list-platform (jinak z
+# --profile), téma z --lists. Překlep by bota potichu nechal bez seznamu.
+opts[:lists] ||= []
+list_platform = opts[:list_platform] || opts[:profile]&.fetch(:platform)
+list_problems = AccountLists.problems(lang: opts[:lang], platform: list_platform, topics: opts[:lists])
+fail!("Seznamy: #{list_problems.join('; ')}") unless list_problems.empty?
+list_titles = AccountLists.titles(lang: opts[:lang], platform: list_platform, topics: opts[:lists])
+fail!('--only-lists: zadej --list-platform a/nebo --lists') if opts[:only_lists] && list_platform.nil? && opts[:lists].empty?
+
 mode_label = if opts[:only_token] then 'doplnění tokenu'
              elsif opts[:only_profile] then 'jen sync profilu'
              elsif opts[:only_retention] then 'jen automatické mazání'
+             elsif opts[:only_lists] then 'jen zařazení do seznamů'
              else 'nový účet'
              end
 puts "== #{MODE}: #{mode_label} @#{username}@#{EMAIL_DOMAIN} =="
@@ -445,6 +494,25 @@ if opts[:only_profile]
   ok = run_initial_profile_sync(zbnw_root_for(opts[:accounts_files].first), opts, username, dry_run: !opts[:execute])
   fail!('Sync profilu selhal (podrobnosti výše)') unless ok
   puts "  ✅ Sync profilu #{opts[:execute] ? 'proveden' : 'nanečisto prošel'}."
+  exit 0
+end
+
+# ------------------------------------------------------------
+# Režim --only-lists (záchrana / doplnění: zařadit existující účet do seznamů)
+# ------------------------------------------------------------
+if opts[:only_lists]
+  account = Account.find_local(username)
+  fail!("Účet @#{username} v Mastodonu neexistuje") unless account
+  lists, missing = resolve_lists(list_titles)
+  fail!("@zpravobot nemá seznamy: #{missing.join(', ')}") unless missing.empty?
+  lists.each do |l|
+    puts "  #{l.accounts.exists?(account.id) ? '↷ už je v' : '→ zařadím do'} „#{AccountLists.normalize(l.title)}“"
+  end
+  unless opts[:execute]
+    puts "\nNanečisto — nic nezařazeno. Ostře: přidej --execute."
+    exit 0
+  end
+  add_to_lists(account, list_titles)
   exit 0
 end
 
@@ -534,6 +602,9 @@ errors = []
 errors += account.errors.full_messages.map { |m| "účet: #{m}" } unless account.valid?
 errors += user.errors.full_messages.map { |m| "uživatel: #{m}" } unless user.valid?
 
+_, missing_lists = resolve_lists(list_titles)
+errors << "@zpravobot nemá seznamy: #{missing_lists.join(', ')}" unless missing_lists.empty?
+
 puts <<~PREVIEW
   username:        #{username}
   e-mail:          #{opts[:email]}
@@ -546,6 +617,7 @@ puts <<~PREVIEW
   zapíšu do:       #{opts[:accounts_files].join(', ')}
   mazání:          #{describe_cleanup(opts[:retention])}
   sleduje:         #{FOLLOW_ACCOUNTS.map { |a| '@' + a.compact.join('@') }.join(', ')}
+  seznamy:         #{list_titles.join(' | ')}#{list_platform ? '' : '  (bez platformního: chybí --list-platform / --profile)'}#{opts[:lists].empty? ? '  (bez tématického: chybí --lists)' : ''}
   sync profilu:    #{opts[:profile] ? "#{opts[:profile][:platform]}:@#{opts[:profile][:handle]}, retence #{opts[:retention]} dní" : 'NE (bez --profile)'}
 PREVIEW
 
@@ -589,6 +661,7 @@ end
 user.approve!
 puts "  ✅ Účet @#{username} založen (id #{account.id}), potvrzen a schválen; heslo zahozeno."
 follow_default_accounts(account)
+add_to_lists(account, list_titles)
 
 # ------------------------------------------------------------
 # Krok 5: zápis tokenu do mastodon_accounts.yml
