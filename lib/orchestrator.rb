@@ -129,6 +129,7 @@ module Orchestrator
     sources = @config_loader.load_all_sources
     sources = sources.select { |s| s.dig(:scheduling, :priority) == priority } if priority
     sources = sources.reject { |s| s[:platform] == exclude_platform } if exclude_platform
+    sources = group_twitter_sources(sources)
     cleanup_twitter_seen if sources.any? { |s| s[:platform].to_s == 'twitter' }
     cleanup_activity_log unless dry_run
 
@@ -183,6 +184,7 @@ module Orchestrator
 
     @state_manager.connect
     sources = @config_loader.load_sources_by_platform(platform)
+    sources = group_twitter_sources(sources) if platform == 'twitter'
     cleanup_twitter_seen if platform == 'twitter'
     cleanup_activity_log unless dry_run
 
@@ -201,6 +203,48 @@ module Orchestrator
   end
 
   private
+
+# Sources that read the same X account through the same Nitter (one bot for
+# everything plus one for a filtered part: @chmuchmi, @mzvcr) used to be due at
+# different times, so each of them downloaded the same timeline on its own.
+# They are now one group: when any of them is due, all of them run in this run,
+# next to each other, and the shared download cache serves all but the first.
+# Whether a tweet is new is still decided per source (twitter_seen_tweets).
+def group_twitter_sources(sources)
+  @forced_due = Set.new
+  groups = sources.select { |s| s[:platform].to_s == 'twitter' }.group_by { |s| twitter_group_key(s) }
+  groups = groups.select { |key, members| key && members.size > 1 }
+  return sources if groups.empty?
+
+  groups.each do |(handle, _nitter), members|
+    configs = members.map { |m| Config::SourceConfig.new(m) }
+    next unless configs.any? { |c| source_due?(c, @state_manager.get_source_state(c.id)) }
+
+    configs.each { |c| @forced_due << c.id }
+    log_info("Twitter group @#{handle}: #{configs.map(&:id).join(', ')} run together")
+  end
+
+  placed = Set.new
+  sources.each_with_object([]) do |s, ordered|
+    key = twitter_group_key(s) if s[:platform].to_s == 'twitter'
+    if key && groups.key?(key)
+      next if placed.include?(key)
+
+      placed << key
+      ordered.concat(groups[key])
+    else
+      ordered << s
+    end
+  end
+end
+
+def twitter_group_key(source_data)
+  config = Config::SourceConfig.new(source_data)
+  handle = config.source_handle.to_s.delete_prefix('@').downcase
+  return nil if handle.empty?
+
+  [handle, config.nitter_instance.to_s.chomp('/')]
+end
 
   # Process a single source
   def process_source(source)
@@ -493,6 +537,7 @@ module Orchestrator
 
   # @param state [Hash, nil] Předem načtený source_state (z process_source)
   def source_due?(source, state)
+    return true if @forced_due&.include?(source.id)
     return true unless state
 
     last_check = state[:last_check]

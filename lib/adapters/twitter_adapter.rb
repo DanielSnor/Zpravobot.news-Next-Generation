@@ -58,7 +58,38 @@ module Adapters
 
     # Timeline se nepodařilo stáhnout (HTTP chyba nebo síť) — volající to má
     # zaznamenat jako chybu zdroje, ne jako úspěšný běh bez nových tweetů.
-    class FeedError < StandardError; end
+class FeedError < StandardError; end
+
+# Two sources can read the same X account (one bot for everything, another for
+# a filtered subset: @chmuchmi, @mzvcr). Without a cache each source downloads
+# the same Nitter page itself. Successful responses are kept for a short time
+# per process, so the second source of a run reuses the first one's download.
+# Whether a tweet is new is decided per source (twitter_seen_tweets), never by
+# the download, so sharing it cannot hide a tweet. Failures are not cached,
+# retries still go to Nitter.
+RESPONSE_CACHE_TTL = 120
+@response_cache = {}
+@response_cache_mutex = Mutex.new
+
+class << self
+  def cached_response(key)
+    now = Time.now
+    @response_cache_mutex.synchronize do
+      @response_cache.delete_if { |_k, (at, _r)| now - at > RESPONSE_CACHE_TTL }
+      hit = @response_cache[key]
+      return hit[1] if hit
+    end
+    response = yield
+    if response.respond_to?(:code) && response.code.to_i == 200
+      @response_cache_mutex.synchronize { @response_cache[key] = [now, response] }
+    end
+    response
+  end
+
+  def clear_response_cache
+    @response_cache_mutex.synchronize { @response_cache.clear }
+  end
+end
 
     attr_reader :handle, :nitter_instance
 
@@ -132,7 +163,7 @@ module Adapters
       max_pages.times do |page|
         url = timeline_url(cursor)
         response = begin
-          HttpClient.get(url)
+          self.class.cached_response([:timeline, url]) { HttpClient.get(url) }
         rescue StandardError => e
           raise FeedError, "Fetch error for #{url}: #{e.message}" if page.zero?
 
@@ -239,7 +270,9 @@ module Adapters
     # @param url [String] Full Nitter URL
     # @return [String, nil] HTML content or nil on error
     def fetch_html_page(url)
-      response = HttpClient.get(url, headers: { 'Accept' => 'text/html', 'Cookie' => HttpClient::NITTER_VIDEO_COOKIE })
+      response = self.class.cached_response([:html, url]) do
+        HttpClient.get(url, headers: { 'Accept' => 'text/html', 'Cookie' => HttpClient::NITTER_VIDEO_COOKIE })
+      end
 
       if response.code.to_i == 200
         response.body.force_encoding('UTF-8').scrub('?')

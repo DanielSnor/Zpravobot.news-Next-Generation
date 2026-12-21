@@ -106,6 +106,7 @@ end
 # Vrací seznam vyžádaných URL
 def with_nitter(pages, status: {})
   requested = []
+  Adapters::TwitterAdapter.clear_response_cache # každý případ má svůj Nitter
   original = HttpClient.method(:get)
   HttpClient.define_singleton_method(:get) do |url, **_opts|
     requested << url

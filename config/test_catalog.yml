@@ -969,3 +969,24 @@ tests:
     tags: [offline, processor]
     exit_code_reliable: true
     description: "processing.text_from_link_card: titulek karty odkazu místo obecného textu postu"
+
+  test_account_lists:
+    file: test/test_account_lists.rb
+    category: unit
+    tags: [offline, accounts]
+    exit_code_reliable: true
+    description: "Seznamy @zpravobot pro nového bota: jazyk a platforma se odvodí, téma se ověří (překlep zastaví založení)"
+
+  test_twitter_response_cache:
+    file: test/test_twitter_response_cache.rb
+    category: unit
+    tags: [offline, twitter, nitter]
+    exit_code_reliable: true
+    description: "Nitter: stažená stránka se krátce drží v procesu, chyby ne, jiný účet zvlášť (no HTTP)"
+
+  test_twitter_source_grouping:
+    file: test/test_twitter_source_grouping.rb
+    category: unit
+    tags: [offline, twitter, orchestrator]
+    exit_code_reliable: true
+    description: "Zdroje čtoucí týž účet na X: na řadě společně a hned za sebou, jiný Nitter ani platforma se nesdružují (no DB/HTTP)"
