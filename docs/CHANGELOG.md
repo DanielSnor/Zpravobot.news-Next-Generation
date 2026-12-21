@@ -30,7 +30,7 @@ Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje)
 - Proměnné `IFTTT_PORT`/`IFTTT_BIND` → `WEBHOOK_PORT`/`WEBHOOK_BIND`
 
 ### Přidáno
-- **Nový bot se rovnou zařadí do seznamů `@zpravobot`** (`scripts/create_mastodon_account.rb`): jazykový (z `--lang`), platformní (z `--profile` nebo `--list-platform`) a tématické (`--lists`). Překlep v názvu seznamu zastaví skript dřív, než účet vznikne; `--only-lists` doplní existující účet. Pravidla v `lib/utils/account_lists.rb`, test `test_account_lists`.
+- **Nový bot se rovnou zařadí do seznamů `@zpravobot`** (`scripts/create_mastodon_account.rb`): jazykový (z `--lang`), platformní (z `--profile` nebo `--list-platform`) a tématické (`--lists`). Překlep v názvu seznamu zastaví skript dřív, než účet vznikne; `--only-lists` doplní existující účet. Pravidla v `lib/utils/account_lists.rb`, test `test_account_lists`. Seznam smí obsahovat jen účet, který majitel sleduje, proto skript před zařazením nechá `@zpravobot` bota sledovat (bez toho zařazení u prvních tří nových botů selhalo).
 
 ### Opraveno
 - **Citovaný tweet** má nad sebou jméno autora (`↪️ Jméno (@účet):`) a celý je v uvozovkách „…“ místo řádků s `>`; hlavička pak autora neopakuje.

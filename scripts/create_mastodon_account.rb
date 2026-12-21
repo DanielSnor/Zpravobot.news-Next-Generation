@@ -224,6 +224,14 @@ end
 # A failed list assignment must not undo the account: report it and go on.
 def add_to_lists(account, titles)
   lists, missing = resolve_lists(titles)
+  # A list may only hold accounts its owner follows, and nothing makes
+  # @zpravobot follow a brand-new bot until a later job (21.12.2026: all
+  # list assignments of the first three new bots failed on that).
+  owner = Account.find_local('zpravobot')
+  if owner && !lists.empty? && !owner.following?(account)
+    FollowService.new.call(owner, account)
+    puts "  ✅ @zpravobot teď sleduje @#{account.username}"
+  end
   missing.each { |t| warn "  ⚠️  Seznam „#{t}“ @zpravobot nemá, přeskočeno" }
   lists.each do |list|
     if list.accounts.exists?(account.id)
