@@ -60,7 +60,7 @@ formatting:
   prefix_post_url: "\n"             # Prefix před URL
   
   # Zpracování citovaných tweetů
-  include_quoted_text: true         # Celý citovaný tweet pod komentářem ("> " řádky)
+  include_quoted_text: true         # Celý citovaný tweet pod komentářem (autor a „text“)
   
   # Lokalizované texty pro self-reference
   self_reference_texts:

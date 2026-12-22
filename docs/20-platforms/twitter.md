@@ -5,7 +5,7 @@
 Twitter/X v kontextu ZBNW‑NG představuje:
 
 - **Zdroj dat** – tweety přes Nitter polling (`/with_replies/rss`)
-- **Integrační vrstvu** – `TwitterAdapter` + `TwitterTweetProcessor` ; když se stránka tweetu nenačte, použijí se data z Nitter RSS
+- **Integrační vrstvu** – `TwitterAdapter` + `TwitterTweetProcessor`; když se stránka tweetu nenačte, použijí se data z Nitter RSS
 - **Platform-specific chování** – vlákna, editace, retweets, quotes, enrichment z Nitteru
 - **Konfigurační jednotku** – definovanou v YAML (`config/sources/*.yml`)
 
@@ -205,12 +205,9 @@ ZBNW‑NG s editacemi pracuje takto:
 - stejný text s jiným odkazem nebo citací a tweet bez vlastních slov editace nejsou, vyjdou samostatně
 - post, jehož text má méně než 60 % délky toho druhého, editace není (krátký popisek po dlouhém postu)
 
-Strategie aktualizace závisí na přítomnosti médií:
-
-| Situace | Akce |
-|---|---|
-| Editace bez médií | `UPDATE` — Mastodon edit (zachová historii verzí) |
-| Editace s médii | `DELETE` + `PUBLISH` — Mastodon Update API neumožňuje změnu médií |
+Editace přepíše stávající post na Mastodonu (`PUT /api/v1/statuses/:id`), i když
+má média: nahrají se znovu a připojí k úpravě. Nový post vyjde, jen když není
+známé ID původního postu nebo Mastodon úpravu odmítne.
 
 Detekce editací probíhá v pipeline a je oddělena od běžné deduplikace.
 Konkrétní prahy a TTL bufferu jsou popsány v [`decisions.md`](../90-meta/decisions.md) (ADR‑012, ADR‑013).
@@ -234,39 +231,49 @@ Specifika práce s médii:
 
 `TwitterFormatter` transformuje `Post` na text pro Mastodon. Výstupní formát závisí na typu postu:
 
-**Běžný tweet:**
+**Běžný tweet** (bez odkazu na originál):
 ```
 Text tweetu
-
-https://xcancel.com/user/status/123
 ```
+
+Odkaz se přidá jen ke kartě odkazu (adresa článku), k anketě a ke zkrácenému textu.
 
 **Repost:**
 ```
-SourceBot 𝕏🔁 @author:
+SourceBot 𝕏🔁 @author@twitter.com:
 
 Text původního tweetu
 
-https://xcancel.com/author/status/123
+https://x.com/author/status/99
 ```
 
 **Quote:**
 ```
-SourceBot 𝕏💬 @quoted_author:
+SourceBot 𝕏💬:
 
-Text tweetu s citací
+Text tweetu
 
-https://xcancel.com/quoted_author/status/123
+↪️ Jméno Autora (@author@twitter.com):
+„Celý citovaný tweet
+na dva řádky“
+
+https://x.com/user/status/123
 ```
 
-**Video (jen data z RSS — bez přímého mp4):**
-```
-Text tweetu…
+Citovaný tweet je celý v uvozovkách a nad ním je jeho autor
+(`Formatters::QuoteBlock`), hlavička ho proto neopakuje. Když se post nevejde do
+limitu, zkracuje se nejdřív citace, vlastní slova bota zůstávají. Vypíná se přes
+`formatting.include_quoted_text: false`.
 
-🎬 + 📖➡️ https://xcancel.com/user/status/123
+**Video bez přímého mp4 (jen data z RSS, zkrácený text):**
+```
+Text tweetu
+
+🎬 + 📖➡️ https://x.com/user/status/123
 ```
 
-URL cíle je konfigurováno přes `url_domain` — výchozí hodnota je `xcancel.com` (veřejná Twitter proxy).
+Odkazy na Twitter míří na `x.com` (`formatting.url_domain`); přepisují se i
+adresy `twitter.com`, `xcancel.com`, `nitter.net` a vlastního Nitteru.
 
 ---
 
@@ -282,11 +289,11 @@ dle platformového nastavení.
 | `domain_suffix_with_local` | `@ct24@zpravobot.news` | `@ct24zive@twitter.com` |
 | `local_or_domain_suffix` | `@ct24` (holý — Mastodon resolvne lokálně) | `@ct24zive@twitter.com` |
 
-**Aktuální nastavení pro Twitter platformu:** `local_or_domain_suffix`
+**Aktuální nastavení pro Twitter platformu:** `domain_suffix`, které
+`ConfigLoader#enrich_mentions_config` při načtení rozšíří na `domain_suffix_with_local`.
 
-Lokální zpravobot.news účty tak dostávají holý `@mastodon_id`, který Mastodon
-resolvne jako klikatelný lokální profil a případně vytvoří notifikaci.
-Ostatní Twitter handles jsou formátovány jako `@handle@twitter.com`.
+Účet, který má na zpravobot.news bota, se tak zapíše jako `@bot@zpravobot.news`,
+ostatní jako `@handle@twitter.com`.
 
 Mapa lokálních handles se automaticky sestavuje z Twitter zdrojů s `mastodon_instance: https://zpravobot.news`.
 
@@ -329,37 +336,45 @@ Cron konfigurace profile syncu viz [`../40-tools/runtime.md`](../40-tools/runtim
 
 ### Platform defaults (`config/platforms/twitter.yml`)
 
+Výběr klíčů, úplný a okomentovaný je přímo v souboru:
+
 ```yaml
-platform: twitter
+source:
+  nitter_instance: "http://xn.zpravobot.news:8080"
 
 filtering:
   skip_replies: true
+  skip_self_replies: false
   skip_retweets: false
   skip_quotes: false
 
 formatting:
-  platform_emoji: "𝕏"
   prefix_repost: "𝕏🔁"
   prefix_quote: "𝕏💬"
   prefix_video: "🎬"
-  move_url_to_end: true
+  move_url_to_end: false
+  include_quoted_text: true
+  url_domain: "x.com"
+
+url:
+  replace_to: "https://x.com/"
+  replace_from: ["https://twitter.com/", "https://x.com/", "https://xcancel.com/", "https://nitter.net/"]
 
 mentions:
-  type: local_or_domain_suffix
+  type: "domain_suffix"
   value: "twitter.com"
 
 processing:
   max_length: 2400
-  trim_strategy: smart
-
-url:
-  domain: "xcancel.com"
-  rewrite_domains:
-    - twitter.com
-    - x.com
+  trim_strategy: "smart"
+  max_video_size_mb: 10
 
 scheduling:
   priority: normal
+  priority_intervals:   # minuty
+    high: 10
+    normal: 20
+    low: 50
 ```
 
 ### Per-source konfigurace
