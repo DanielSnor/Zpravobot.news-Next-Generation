@@ -553,6 +553,7 @@ module Config
           url_domain_fixes: url_domain_fixes,
           content_replacements: content_replacements
         ),
+        truncation: @data[:truncation] || {},
         target: {
           mastodon_account: mastodon_account,
           mastodon_instance: mastodon_instance,

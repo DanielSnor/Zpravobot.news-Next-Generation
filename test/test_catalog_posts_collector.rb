@@ -64,6 +64,20 @@ collector = Catalog::PostsCollector.new(
 )
 result = collector.collect
 
+puts '--- Chyba databáze ---'
+DbError = Class.new(StandardError)
+module PG; end unless defined?(PG)
+PG.const_set(:Error, DbError) unless PG.const_defined?(:Error)
+broken = Object.new
+def broken.exec_params(*) = raise(PG::Error, 'server closed the connection')
+raised = begin
+  Catalog::PostsCollector.new(conn: broken, records: records, mastodon_schema: 'public', instance_url: 'https://zpravobot.news').collect
+  false
+rescue PG::Error
+  true
+end
+failures += 1 unless check('chyba SQL se nevydává za nula postů', true, raised)
+
 puts '--- Struktura posts.json ---'
 failures += 1 unless check('total_posts', 4, result['total_posts'])
 failures += 1 unless check('má top_by_engagement', true, result.key?('top_by_engagement'))

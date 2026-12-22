@@ -120,9 +120,6 @@ module Catalog
       # Jména case-insensitive: v DB je `Aktualnecz`/`iDNEScz`, config klíče jsou malými.
       # visibility IN (0,1) = public + unlisted (oba jsou viditelné na profilu).
       @conn.exec_params(sql, [pg_text_array(usernames.map { |u| u.to_s.downcase }), since]).to_a
-    rescue PG::Error => e
-      log_warn("[PostsCollector] SQL selhal: #{e.message}")
-      []
     end
 
     # Mastodon status řádek → posts.json záznam (schéma dle Sloníkova build_post).

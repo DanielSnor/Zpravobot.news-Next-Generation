@@ -1,29 +1,44 @@
 # frozen_string_literal: true
 
+require 'time'
 require_relative '../check_result'
 
 module HealthChecks
-  # Detects runner crashes by analyzing the runner log for:
-  # 1. Staleness — how long since last successful "Run complete"
-  # 2. Consecutive crashes — trailing "exit code: N" (N != 0) without "Run complete"
+  # Detects a runner that does not run, by the lines cron_zbnw.sh and the runner log:
+  # 1. Staleness: how long since the last run that got to its end
+  # 2. Consecutive crashes: trailing "exit code: N" (N != 0) without such a run
+  #
+  # There are two runners, one for X ("Platform complete") and one for the rest
+  # ("Run complete"). Each is watched on its own: when only X stops, the other
+  # one keeps finishing every few minutes.
   #
   # This catches scenarios where the runner repeatedly crashes on startup
   # (e.g. missing gem, syntax error) but produces no ERROR-level log lines,
   # so LogAnalysisCheck misses it entirely.
   class RunnerHealthCheck
-    SUCCESS_PATTERN = /Run complete/
+    TWITTER_SUFFIX = '(twitter,'
+    LOCK_HELD_EXIT_CODE = '3' # the previous run is still going; staleness covers a stuck one
     CRASH_PATTERN = /exit code: (\d+)/
+    LINES_OF_INTEREST = '(Run|Platform) complete|exit code: [0-9]+'
     TIMESTAMP_PATTERN = /\[(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})\]/
     TIMESTAMP_SHORT_PATTERN = /\[(\d{2}:\d{2}:\d{2})\]/
+    LEVELS = %i[ok warning critical].freeze
+
+    Runner = Data.define(:label, :success_pattern, :args, :own_exit) do
+      def success?(line) = line.match?(success_pattern)
+    end
+
+    MAIN = Runner.new(label: 'Runner', success_pattern: /Run complete/, args: '--exclude-platform twitter',
+                      own_exit: ->(line) { !line.include?(TWITTER_SUFFIX) })
+    TWITTER = Runner.new(label: 'Runner X', success_pattern: /Platform complete/, args: '--platform twitter',
+                         own_exit: ->(line) { line.include?(TWITTER_SUFFIX) })
 
     def initialize(config)
       @config = config
     end
 
     def run
-      log_dir = @config[:log_dir]
-      today = Time.now.strftime('%Y%m%d')
-      log_path = File.join(log_dir, "runner_#{today}.log")
+      log_path = log_path_for(Time.now)
 
       unless File.exist?(log_path)
         return CheckResult.new(
@@ -33,61 +48,9 @@ module HealthChecks
         )
       end
 
-      lines = IO.popen(['tail', '-5000', log_path]) { |io| io.readlines }
-
-      last_success_time = find_last_success_time(lines)
-      consecutive_crashes = count_trailing_crashes(lines)
-
-      stale_minutes = @config.threshold(:runner_stale_minutes) || 30
-      critical_minutes = @config.threshold(:runner_critical_minutes) || 60
-      crash_threshold = @config.threshold(:runner_consecutive_crashes) || 3
-
-      now = Time.now
-      staleness_seconds = last_success_time ? (now - last_success_time) : nil
-
-      remediation = build_remediation(log_dir, today)
-
-      if last_success_time.nil? && consecutive_crashes >= crash_threshold
-        # Runner nikdy dnes úspěšně nedoběhl a opakovaně padá
-        CheckResult.new(
-          name: 'Runner Health',
-          level: :critical,
-          message: "Runner neběží! #{consecutive_crashes} crashů, žádný úspěšný run dnes",
-          remediation: remediation
-        )
-      elsif staleness_seconds && staleness_seconds > critical_minutes * 60
-        CheckResult.new(
-          name: 'Runner Health',
-          level: :critical,
-          message: "Runner neběží #{format_duration(staleness_seconds)}! (#{consecutive_crashes} crashů)",
-          remediation: remediation
-        )
-      elsif staleness_seconds && staleness_seconds > stale_minutes * 60
-        CheckResult.new(
-          name: 'Runner Health',
-          level: :warning,
-          message: "Poslední OK run před #{format_duration(staleness_seconds)} (#{consecutive_crashes} crashů)",
-          remediation: remediation
-        )
-      elsif consecutive_crashes >= crash_threshold
-        CheckResult.new(
-          name: 'Runner Health',
-          level: :warning,
-          message: "#{consecutive_crashes} po sobě jdoucích crashů (poslední OK: #{format_time(last_success_time)})",
-          remediation: remediation
-        )
-      else
-        msg = if last_success_time
-                "Poslední OK run: #{format_time(last_success_time)}"
-              else
-                "Runner ještě nedokončil run"
-              end
-        CheckResult.new(
-          name: 'Runner Health',
-          level: :ok,
-          message: msg
-        )
-      end
+      lines = read_lines(log_path)
+      results = [check_runner(MAIN, lines), check_twitter(lines)].compact
+      results.max_by { |r| LEVELS.index(r.level) }
     rescue StandardError => e
       CheckResult.new(
         name: 'Runner Health',
@@ -98,28 +61,71 @@ module HealthChecks
 
     private
 
-    def find_last_success_time(lines)
-      last_time = nil
-
-      lines.each do |line|
-        next unless line.match?(SUCCESS_PATTERN)
-
-        time = parse_line_time(line)
-        last_time = time if time
-      end
-
-      last_time
+    def log_path_for(time)
+      File.join(@config[:log_dir], "runner_#{time.strftime('%Y%m%d')}.log")
     end
 
-    def count_trailing_crashes(lines)
+    def read_lines(path)
+      return [] unless File.exist?(path)
+
+      IO.popen(['grep', '-aE', LINES_OF_INTEREST, path], &:readlines).map(&:scrub)
+    end
+
+    # The last finished run may be from yesterday. No trace of the X runner in
+    # either log means that it does not run on its own here.
+    def check_twitter(lines)
+      relevant = ->(line) { TWITTER.success?(line) || TWITTER.own_exit.call(line) }
+      unless lines.any? { |line| TWITTER.success?(line) }
+        lines = read_lines(log_path_for(Time.now - 86_400)) + lines
+      end
+      check_runner(TWITTER, lines) if lines.any?(&relevant)
+    end
+
+    def check_runner(runner, lines)
+      last_success_time = find_last_success_time(runner, lines)
+      consecutive_crashes = count_trailing_crashes(runner, lines)
+
+      stale_minutes = @config.threshold(:runner_stale_minutes) || 30
+      critical_minutes = @config.threshold(:runner_critical_minutes) || 60
+      crash_threshold = @config.threshold(:runner_consecutive_crashes) || 3
+      staleness_seconds = last_success_time ? (Time.now - last_success_time) : nil
+
+      level, message =
+        if last_success_time.nil? && consecutive_crashes >= crash_threshold
+          # Runner nikdy dnes úspěšně nedoběhl a opakovaně padá
+          [:critical, "#{runner.label} neběží! #{consecutive_crashes} crashů, žádný úspěšný run dnes"]
+        elsif staleness_seconds && staleness_seconds > critical_minutes * 60
+          [:critical, "#{runner.label} neběží #{format_duration(staleness_seconds)}! (#{consecutive_crashes} crashů)"]
+        elsif staleness_seconds && staleness_seconds > stale_minutes * 60
+          [:warning, "#{runner.label}: Poslední OK run před #{format_duration(staleness_seconds)} (#{consecutive_crashes} crashů)"]
+        elsif consecutive_crashes >= crash_threshold
+          [:warning, "#{runner.label}: #{consecutive_crashes} po sobě jdoucích crashů (poslední OK: #{format_time(last_success_time)})"]
+        elsif last_success_time
+          [:ok, "Poslední OK run: #{format_time(last_success_time)}"]
+        else
+          [:ok, 'Runner ještě nedokončil run']
+        end
+
+      CheckResult.new(name: 'Runner Health', level: level, message: message,
+                      remediation: level == :ok ? nil : build_remediation(runner))
+    end
+
+    def find_last_success_time(runner, lines)
+      lines.reverse_each do |line|
+        time = parse_line_time(line) if runner.success?(line)
+        return time if time
+      end
+      nil
+    end
+
+    def count_trailing_crashes(runner, lines)
       count = 0
 
       lines.reverse_each do |line|
-        if line.match?(SUCCESS_PATTERN)
-          break
-        elsif (m = line.match(CRASH_PATTERN))
-          count += 1 if m[1] != '0'
-        end
+        break if runner.success?(line)
+        next unless (m = line.match(CRASH_PATTERN)) && runner.own_exit.call(line)
+
+        count += 1 unless ['0', LOCK_HELD_EXIT_CODE].include?(m[1])
       end
 
       count
@@ -149,10 +155,10 @@ module HealthChecks
       time&.strftime('%H:%M:%S')
     end
 
-    def build_remediation(log_dir, today)
-      "Runner neběží! Zkontrolovat:\n" \
-        "tail -5 #{log_dir}/runner_#{today}.log\n" \
-        "Ruční test: bundle exec ruby bin/run_zbnw.rb --exclude-platform twitter 2>&1 | head -20\n" \
+    def build_remediation(runner)
+      "#{runner.label} neběží! Zkontrolovat:\n" \
+        "tail -5 #{log_path_for(Time.now)}\n" \
+        "Ruční test: bundle exec ruby bin/run_zbnw.rb #{runner.args} 2>&1 | head -20\n" \
         "Častá příčina: chybějící gem (bundle install)"
     end
   end

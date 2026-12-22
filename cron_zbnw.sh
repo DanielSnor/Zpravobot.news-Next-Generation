@@ -65,6 +65,6 @@ fi
 bundle exec ruby bin/run_zbnw.rb $PLATFORM_ARG $SCHEMA_ARG $EXTRA_ARGS >> "$LOG_FILE" 2>&1
 EXIT_CODE=$?
 
-log "=== ZBNW runner finished (exit code: $EXIT_CODE) ==="
+log "=== ZBNW runner finished (${LOG_SUFFIX}, exit code: $EXIT_CODE) ==="
 
 exit $EXIT_CODE

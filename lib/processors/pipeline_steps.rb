@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative '../utils/trailing_url'
 require_relative 'content_filter'
 require_relative '../logging'
 require_relative '../formatters/twitter_formatter'
@@ -472,12 +473,7 @@ module Processors
       return text unless defined?(Processors::ContentFilter)
 
       # Preserve trailing URL through replacements (same invariant as Step 5 trimming)
-      url_suffix = nil
-      body       = text
-      if text =~ /([\r\n]+[^\n]*?https?:\/\/[^\s]+)\s*\z/
-        url_suffix = Regexp.last_match(0)
-        body       = text.sub(/([\r\n]+[^\n]*?https?:\/\/[^\s]+)\s*\z/, '')
-      end
+      body, url_suffix = TrailingUrl.split(text, max_label: 0)
 
       filter = filter_for(source_config[:id], replacements)
       result = filter.apply_replacements(body)

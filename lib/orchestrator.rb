@@ -7,6 +7,7 @@ require_relative 'support/threading_support'
 require_relative 'stats/run_stats'
 require_relative 'support/loggable'
 require_relative 'state/state_manager'
+require_relative 'state/dry_run_state'
 require_relative 'adapters/rss_adapter'
 require_relative 'adapters/youtube_adapter'
 require_relative 'adapters/bluesky_adapter'
@@ -106,10 +107,7 @@ module Orchestrator
 
   # Run all enabled sources
   def run(dry_run: false, priority: nil, exclude_platform: nil, first_run: false)
-    @dry_run = dry_run
-    @first_run = first_run
-    @post_processor = nil  # Reset to pick up new dry_run setting
-    @tweet_processor = nil # Reset so it inherits new @post_processor + dry_run
+    prepare_run(dry_run: dry_run, first_run: first_run)
     @stats = Stats::RunStats.new(processed: 0, published: 0, skipped: 0, errors: 0)
 
     if exclude_platform && !VALID_PLATFORMS.include?(exclude_platform)
@@ -154,10 +152,7 @@ module Orchestrator
 
   # Run a specific source by ID
   def run_source(source_id, dry_run: false, first_run: false)
-    @dry_run = dry_run
-    @first_run = first_run
-    @post_processor = nil
-    @tweet_processor = nil
+    prepare_run(dry_run: dry_run, first_run: first_run)
     @stats = Stats::RunStats.new(processed: 0, published: 0, skipped: 0, errors: 0)
 
     log_info("Running source: #{source_id}")
@@ -175,10 +170,7 @@ module Orchestrator
 
   # Run all sources for a specific platform
   def run_platform(platform, dry_run: false, first_run: false)
-    @dry_run = dry_run
-    @first_run = first_run
-    @post_processor = nil
-    @tweet_processor = nil
+    prepare_run(dry_run: dry_run, first_run: first_run)
     @stats = Stats::RunStats.new(processed: 0, published: 0, skipped: 0, errors: 0)
 
     unless VALID_PLATFORMS.include?(platform)
@@ -208,6 +200,16 @@ module Orchestrator
   end
 
   private
+
+  # The processors are created again, so that they pick up the dry_run setting.
+  def prepare_run(dry_run:, first_run:)
+    @dry_run = dry_run
+    @first_run = first_run
+    @live_state ||= @state_manager
+    @state_manager = dry_run ? State::DryRunState.new(@live_state) : @live_state
+    @post_processor = nil
+    @tweet_processor = nil
+  end
 
 # Sources that read the same X account through the same Nitter (one bot for
 # everything plus one for a filtered part: @chmuchmi, @mzvcr) used to be due at

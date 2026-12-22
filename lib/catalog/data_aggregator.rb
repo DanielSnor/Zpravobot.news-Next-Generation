@@ -30,6 +30,10 @@ module Catalog
   class DataAggregator
     include Support::Loggable
 
+    # Below this share of accounts loaded from Mastodon the catalog would mostly
+    # consist of bare ids without avatars.
+    MIN_LOADED_SHARE = 0.8
+
     DEFAULT_LANGUAGE = 'cs'
     LOCAL_INSTANCE_MARKER = 'zpravobot.news'
 
@@ -46,6 +50,10 @@ module Catalog
       'rss'       => nil
     }.freeze
 
+    # Why the last aggregate should not be published (empty = nothing is missing)
+    # @return [Array<String>]
+    attr_reader :problems
+
     # @param config_loader [Config::ConfigLoader]
     # @param db [State::DatabaseConnection]
     # @param mastodon_instance [String] base URL hlavní instance
@@ -58,6 +66,7 @@ module Catalog
       @mastodon_instance = mastodon_instance.to_s.chomp('/')
       @mastodon_fetcher  = mastodon_fetcher
       @snapshot_store    = snapshot_store
+      @problems          = []
     end
 
     # @return [Array<Hash>] záznamy seřazené podle followers desc, pak display_name
@@ -71,6 +80,7 @@ module Catalog
 
       mastodon_data = fetch_mastodon_data(eligible)
       snapshot_data = fetch_snapshot_data
+      @problems = find_problems(eligible, mastodon_data, snapshot_data)
       previous_data = fetch_previous_snapshot_data(snapshot_data)
       created_dates = fetch_created_at_dates
 
@@ -91,6 +101,15 @@ module Catalog
     end
 
     private
+
+    def find_problems(eligible, mastodon_data, snapshot_data)
+      problems = []
+      if mastodon_data.size < eligible.size * MIN_LOADED_SHARE
+        problems << "z Mastodonu načteno jen #{mastodon_data.size} z #{eligible.size} účtů"
+      end
+      problems << 'chybí snapshoty statistik' if snapshot_data.empty?
+      problems
+    end
 
     # Účet patří do katalogu pouze pokud:
     #   - běží na zpravobot.news (prázdná instance = lokální default; účty na

@@ -216,6 +216,13 @@ else
     db.disconnect
     die 'Agregace vrátila 0 záznamů — kontrola configu (family vyplněna?). Upload zrušen.', code: 4
   end
+  if agg.problems.any?
+    if options[:upload]
+      db.disconnect
+      die "Neúplná data (#{agg.problems.join('; ')}). Upload zrušen, na webu zůstává předchozí verze.", code: 4
+    end
+    log "  ⚠️  Neúplná data: #{agg.problems.join('; ')}"
+  end
   log "Záznamů: #{records.size}"
 
   # Step 2b — Posty: top příspěvky z Mastodon DB → posts.json

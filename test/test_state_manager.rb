@@ -3,8 +3,8 @@
 
 # Test script for StateManager on Cloudron
 # Usage:
-#   ruby bin/test_state_manager.rb           # Production schema (zpravobot)
-#   ruby bin/test_state_manager.rb test      # Test schema (zpravobot_test)
+#   ruby test/test_state_manager.rb
+# Writes rows, so it only ever runs against the test schema.
 
 $LOAD_PATH.unshift File.expand_path('../lib', __dir__)
 
@@ -18,7 +18,7 @@ rescue LoadError => e
 end
 
 # Determine schema
-schema = ARGV[0] == 'test' ? 'zpravobot_test' : 'zpravobot'
+schema = 'zpravobot_test'
 
 puts '=' * 60
 puts "StateManager Test (schema: #{schema})"
@@ -104,7 +104,7 @@ rescue PG::Error => e
   puts
   puts 'Make sure migration has been run:'
   puts "  psql \"$CLOUDRON_POSTGRESQL_URL\" -f db/migrate_prod.sql"
-  puts "  psql \"$CLOUDRON_POSTGRESQL_URL\" -f db/migrate_test_schema.sql" if schema == 'zpravobot_test'
+  puts "  psql \"$CLOUDRON_POSTGRESQL_URL\" -f db/migrate_test_schema.sql"
   exit 1
 rescue => e
   puts "❌ Error: #{e.message}"

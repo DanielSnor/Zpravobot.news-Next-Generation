@@ -157,6 +157,7 @@ module Webhook
           queue_dir:    @broadcast_queue_dir,
           queued_total: @broadcast_count,
           pending:      count_files(@broadcast_queue_dir, 'pending'),
+          processing:   count_files(@broadcast_queue_dir, 'processing'),
           processed:    count_files(@broadcast_queue_dir, 'processed'),
           failed:       count_files(@broadcast_queue_dir, 'failed')
         }

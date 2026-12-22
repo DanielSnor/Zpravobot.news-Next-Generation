@@ -10,6 +10,7 @@
 # ============================================================
 
 set -e
+set -o pipefail  # bez něj by chybu rsync zakryl konec roury
 
 # Cesty
 TEST_DIR="${SYNC_TEST_DIR:-/app/data/zbnw-ng-test}"
@@ -47,6 +48,12 @@ if [ "$DRY_RUN" == false ]; then
         exit 1
     fi
 fi
+
+# Při první chybě skript skončí (set -e); ať je jasné, v jakém stavu to zůstalo
+report_failure() {
+    [ "$1" -eq 0 ] || echo "!!! Synchronizace SELHALA. V $PROD_DIR může být směs staré a nové verze, odstraňte příčinu a spusťte skript znovu." >&2
+}
+trap 'report_failure $?' EXIT
 
 # Funkce pro kopírování s logem
 copy_file() {
@@ -94,9 +101,9 @@ if [ "$DRY_RUN" == true ]; then
 else
     rsync -av --include='*/' --include='*.rb' --include='*.erb' --include='*.js' \
         --include='*.css' --include='*.jpg' --include='*.png' --exclude='*' \
-        "$TEST_DIR/lib/" "$PROD_DIR/lib/" | grep -E "\.(rb|erb|js|css|jpg|png)$" | while read line; do
+        "$TEST_DIR/lib/" "$PROD_DIR/lib/" | { grep -E "\.(rb|erb|js|css|jpg|png)$" || true; } | while read line; do
         echo -e "  ${GREEN}✔${NC} lib/$line"
-    done || true
+    done
     echo -e "  ${GREEN}✔${NC} lib/ synced"
 fi
 echo ""
@@ -134,9 +141,9 @@ mkdir -p "$PROD_DIR/docs"
 if [ "$DRY_RUN" == true ]; then
     echo -e "  ${YELLOW}[DRY]${NC} rsync docs/ ($(find "$TEST_DIR/docs" -type f 2>/dev/null | wc -l) souborů)"
 else
-    rsync -av --delete "$TEST_DIR/docs/" "$PROD_DIR/docs/" | grep -v '/$' | grep -v '^$' | while read line; do
+    rsync -av --delete "$TEST_DIR/docs/" "$PROD_DIR/docs/" | { grep -vE '/$|^$' || true; } | while read line; do
         echo -e "  ${GREEN}✔${NC} docs/$line"
-    done || true
+    done
     echo -e "  ${GREEN}✔${NC} docs/ synced"
 fi
 echo ""
@@ -147,9 +154,9 @@ mkdir -p "$PROD_DIR/test"
 if [ "$DRY_RUN" == true ]; then
     echo -e "  ${YELLOW}[DRY]${NC} rsync test/ ($(find "$TEST_DIR/test" -type f 2>/dev/null | wc -l) souborů)"
 else
-    rsync -av --delete "$TEST_DIR/test/" "$PROD_DIR/test/" | grep -v '/$' | grep -v '^$' | while read line; do
+    rsync -av --delete "$TEST_DIR/test/" "$PROD_DIR/test/" | { grep -vE '/$|^$' || true; } | while read line; do
         echo -e "  ${GREEN}✔${NC} test/$line"
-    done || true
+    done
     echo -e "  ${GREEN}✔${NC} test/ synced"
 fi
 echo ""

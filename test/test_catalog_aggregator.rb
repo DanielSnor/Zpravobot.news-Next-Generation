@@ -95,6 +95,23 @@ agg = Catalog::DataAggregator.new(
 records = agg.aggregate
 by_id = records.to_h { |r| [r[:id], r] }
 
+puts '--- Neúplná data se nesmí nahrát ---'
+problems = lambda do |loaded, snapshots|
+  fetcher = Object.new
+  fetcher.define_singleton_method(:fetch_all) { |**| loaded.to_h { |id| [id, { display_name: id }] } }
+  store = Object.new
+  store.define_singleton_method(:latest_snapshot) { snapshots }
+  store.define_singleton_method(:previous_snapshot) { |*, **| nil }
+  store.define_singleton_method(:oldest_snapshot_dates) { {} }
+  a = Catalog::DataAggregator.new(config_loader: loader, db: nil, mastodon_fetcher: fetcher, snapshot_store: store)
+  a.aggregate
+  a.problems.size
+end
+some = { 'ct24' => { followers: 1 } }
+failures += 1 unless check('vše načteno: žádný problém', 0, problems.call(%w[ct24 multilang dvtv], some))
+failures += 1 unless check('Mastodon nevrátil nic', 1, problems.call([], some))
+failures += 1 unless check('chybí snapshoty', 1, problems.call(%w[ct24 multilang dvtv], {}))
+
 puts '--- Skokani: kotva předchozího snapshotu ---'
 failures += 1 unless check('previous_snapshot dostal datum nejnovějšího snapshotu', Date.new(2026, 9, 20), $previous_anchor)
 

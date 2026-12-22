@@ -8,8 +8,12 @@
 # TlambotWebhookHandler, resolves target accounts via Broadcaster,
 # publishes to each account, and favourites the source status.
 #
-# Designed for cron invocation (every minute):
-#   * * * * * ruby bin/process_broadcast_queue.rb
+# A broadcast to all accounts takes longer than the cron interval, so only one
+# processor works at a time (lock file) and a job in progress sits in processing/.
+# Next to it is <job>.done with the accounts that already have the post: a job
+# interrupted halfway goes on with the rest in the next run.
+#
+# Run by cron_command_listener.sh.
 # ============================================================
 
 require 'json'
@@ -40,14 +44,25 @@ module Broadcast
       @handler = TlambotWebhookHandler.new(trigger_account: trigger_account)
     end
 
-    # Process all pending broadcast jobs
+    # Process interrupted and pending broadcast jobs
     #
     # @return [Hash] Stats { processed:, success:, failed: }
     def process_queue
-      pending_dir = File.join(@queue_dir, 'pending')
       ensure_dirs
+      File.open(File.join(@queue_dir, '.lock'), File::RDWR | File::CREAT) do |lock|
+        if lock.flock(File::LOCK_EX | File::LOCK_NB)
+          process_files
+        else
+          log 'Another processor is working on the queue, leaving it alone'
+          { processed: 0, success: 0, failed: 0 }
+        end
+      end
+    end
 
-      files = Dir.glob(File.join(pending_dir, '*.json')).sort
+    private
+
+    def process_files
+      files = %w[processing pending].flat_map { |dir| Dir.glob(File.join(@queue_dir, dir, '*.json')).sort }
       stats = { processed: 0, success: 0, failed: 0 }
       return stats if files.empty?
 
@@ -57,6 +72,8 @@ module Broadcast
         break if $shutdown_requested
 
         result = process_job_file(filepath)
+        break if result == :interrupted
+
         stats[:processed] += 1
         stats[result] += 1
       end
@@ -65,11 +82,10 @@ module Broadcast
       stats
     end
 
-    private
-
     def process_job_file(filepath)
       filename = File.basename(filepath)
       log "Processing: #{filename}"
+      filepath = move_file(filepath, 'processing') unless File.dirname(filepath).end_with?('/processing')
 
       raw = JSON.parse(File.read(filepath))
       payload = HashHelpers.deep_symbolize_keys(raw)
@@ -94,12 +110,20 @@ module Broadcast
       end
 
       # Execute broadcast
-      result = execute_broadcast(job, accounts)
+      progress = "#{filepath}.done"
+      done = File.exist?(progress) ? File.readlines(progress, chomp: true) : []
+      log "Resuming an interrupted broadcast, #{done.size} accounts already have it", level: :warn if done.any?
+      result = execute_broadcast(job, accounts.reject { |id, _| done.include?(id.to_s) }, progress)
+      if result[:interrupted]
+        log "Interrupted: #{filename} goes on in the next run", level: :warn
+        return :interrupted
+      end
 
       # Favourite source status on any success
-      favourite_source_status(job[:status_id]) if result[:success] > 0
+      favourite_source_status(job[:status_id]) if result[:success] > 0 || done.any?
 
       move_file(filepath, 'processed')
+      FileUtils.rm_f(progress)
       result[:failed] > 0 ? :failed : :success
 
     rescue JSON::ParserError => e
@@ -154,7 +178,7 @@ module Broadcast
       end
     end
 
-    def execute_broadcast(job, accounts)
+    def execute_broadcast(job, accounts, progress)
       broadcast_visibility = resolve_broadcast_visibility(job)
       log_dir = resolve_log_dir
       logger = BroadcastLogger.new(log_dir: log_dir)
@@ -173,7 +197,10 @@ module Broadcast
       start_time = Time.now
 
       accounts.each_with_index do |(account_id, creds), idx|
-        break if $shutdown_requested
+        if $shutdown_requested
+          results[:interrupted] = true
+          break
+        end
 
         publisher = Publishers::MastodonPublisher.new(
           instance_url: creds[:instance],
@@ -185,9 +212,11 @@ module Broadcast
 
         # Publish with retry (use broadcast visibility override)
         published = publish_with_retry(publisher, job, media_ids, max_attempts, backoff_base,
-                                       visibility: broadcast_visibility)
+                                       visibility: broadcast_visibility,
+                                       idempotency_key: "broadcast:#{job[:status_id]}:#{account_id}")
 
         if published
+          File.write(progress, "#{account_id}\n", mode: 'a')
           logger.log_account_result(account_id: account_id, success: true, status_id: published['id'])
           results[:success] += 1
           log "  OK: #{account_id}", level: :success
@@ -224,13 +253,14 @@ module Broadcast
       ids
     end
 
-    def publish_with_retry(publisher, job, media_ids, max_attempts, backoff_base, visibility: nil)
+    def publish_with_retry(publisher, job, media_ids, max_attempts, backoff_base, visibility: nil, idempotency_key: nil)
       effective_visibility = visibility || job[:visibility]
       max_attempts.times do |attempt|
         result = publisher.publish(
           job[:text],
           media_ids: media_ids,
-          visibility: effective_visibility
+          visibility: effective_visibility,
+          idempotency_key: idempotency_key
         )
         return result
       rescue StandardError => e
@@ -281,11 +311,13 @@ module Broadcast
     def move_file(filepath, subdir)
       dest_dir = File.join(@queue_dir, subdir)
       FileUtils.mkdir_p(dest_dir)
-      FileUtils.mv(filepath, File.join(dest_dir, File.basename(filepath)))
+      dest = File.join(dest_dir, File.basename(filepath))
+      FileUtils.mv(filepath, dest)
+      dest
     end
 
     def ensure_dirs
-      %w[pending processed failed].each do |subdir|
+      %w[pending processing processed failed].each do |subdir|
         FileUtils.mkdir_p(File.join(@queue_dir, subdir))
       end
     end

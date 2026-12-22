@@ -54,6 +54,7 @@ Standardní struktura aplikace:
 │   └── health_monitor.log        # Údržbot
 ├── queue/broadcast/
 │   ├── pending/                  # Čekající broadcast payloady (JSON)
+│   ├── processing/               # Rozesílá se; po přerušení se tu pokračuje (*.done = účty, které už post mají)
 │   ├── processed/                # Zpracované
 │   └── failed/                   # Neúspěšné
 ├── cache/

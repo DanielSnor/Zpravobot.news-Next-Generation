@@ -29,6 +29,7 @@ require_relative 'media_dedup'
 require_relative '../utils/http_client'
 require_relative 'thumbnail_phash'
 require_relative '../utils/ogp_fetcher'
+require_relative '../utils/trailing_url'
 require_relative '../utils/truncation_detector'
 require_relative 'edit_detector'
 
@@ -503,12 +504,7 @@ module Processors
       tolerance = processing[:smart_tolerance_percent] || 12
 
       # Extract trailing URL (with optional prefix like 📺 🎬) to preserve through trimming
-      url_suffix = nil
-      text_for_processing = text
-      if text =~ /([\r\n]+[^\n]*?https?:\/\/[^\s]+)\s*\z/
-        url_suffix = $1
-        text_for_processing = text.sub(/([\r\n]+[^\n]*?https?:\/\/[^\s]+)\s*\z/, '')
-      end
+      text_for_processing, url_suffix = TrailingUrl.split(text)
 
       # If text will be trimmed but has no trailing URL, inject fallback_url as suffix.
       # This covers two scenarios:
