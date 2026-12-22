@@ -39,7 +39,13 @@ FakePost = Struct.new(:text, :title, :url, :is_reply, :is_thread_post, :is_repos
                       keyword_init: true)
 
 config_dir = File.expand_path('../config', __dir__)
-source = Config::ConfigLoader.new(config_dir).send(:load_yaml, 'sources/drozd_mzvcr_twitter.yml')
+# Zdroje nejsou v gitu. Kde ostrý zdroj je (server), zkouší se on, jinak kopie jeho filtru.
+source = if File.exist?(File.join(config_dir, 'sources/drozd_mzvcr_twitter.yml'))
+           Config::ConfigLoader.new(config_dir).send(:load_yaml, 'sources/drozd_mzvcr_twitter.yml')
+         else
+           { filtering: { banned_phrases: [], skip_replies: true, skip_retweets: false,
+                          required_keywords: [{ type: 'regex', pattern: '\A[^\p{L}\p{N}]*DROZD\b', flags: '' }] } }
+         end
 step = Processors::ContentFilterStep.new
 verdict = lambda do |text, **opts|
   post = FakePost.new(text: text, url: 'https://x.com/mzvcr/status/2130703287884173778', **opts)

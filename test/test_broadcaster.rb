@@ -67,6 +67,23 @@ test('ZPRAVOBOT_DOMAIN is zpravobot.news', 'zpravobot.news',
 # ============================================================
 # Create a broadcaster instance for testing
 # ============================================================
+# Own accounts, so that the test runs without the real (secret) configuration
+require 'fileutils'
+require 'tmpdir'
+config_dir = Dir.mktmpdir
+at_exit { FileUtils.rm_rf(config_dir) }
+FileUtils.cp(File.expand_path('../config/broadcast.yml', __dir__), config_dir)
+File.write(File.join(config_dir, 'global.yml'), "mastodon:\n  instance: https://zpravobot.news\n")
+File.write(File.join(config_dir, 'mastodon_accounts.yml'), <<~YAML)
+  betabot:
+    token: test
+  enkocz:
+    token: test
+  elsewhere:
+    token: test
+    instance: https://mastodon.example
+YAML
+ENV['ZBNW_CONFIG_DIR'] = config_dir
 broadcaster = Broadcast::Broadcaster.new
 
 # ============================================================
@@ -176,6 +193,7 @@ section('resolve_accounts')
 zpravobot_accounts = broadcaster.resolve_accounts('zpravobot')
 test('zpravobot returns hash', true, zpravobot_accounts.is_a?(Hash))
 test('zpravobot has accounts', true, zpravobot_accounts.size > 0)
+test('account on another instance is left out', false, zpravobot_accounts.key?(:elsewhere))
 
 # All zpravobot accounts should have zpravobot.news in instance
 all_zpravobot = zpravobot_accounts.values.all? { |c| c[:instance].to_s.include?('zpravobot.news') }

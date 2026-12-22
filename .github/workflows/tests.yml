@@ -1,0 +1,32 @@
+name: Tests
+
+# Offline tests only: no secrets, no access to the server. This repository is
+# public, and so are the logs.
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0' # same as production
+          bundler-cache: true
+      - name: Syntax
+        run: git ls-files -z '*.rb' | xargs -0 -n 1 -P 4 ruby -c > /dev/null
+      - name: Unit tests
+        run: bundle exec ruby bin/run_tests.rb --unit
