@@ -137,20 +137,17 @@ def paused_sources
     begin
       require_relative '../lib/utils/database_helpers'
       DatabaseHelpers.validate_schema!(SCHEMA)
-      conn = PG.connect(
-        host:     ENV['ZPRAVOBOT_DB_HOST'] || 'localhost',
-        port:     (ENV['ZPRAVOBOT_DB_PORT'] || 5432).to_i,
-        dbname:   ENV['ZPRAVOBOT_DB_NAME'] || 'zpravobot',
-        user:     ENV['ZPRAVOBOT_DB_USER'] || 'zpravobot',
-        password: ENV['ZPRAVOBOT_DB_PASSWORD'] || ''
-      )
+      conn = DatabaseHelpers.connect
       conn.exec("SET search_path TO #{SCHEMA}")
       result = conn.exec('SELECT source_id, disabled_at FROM source_state WHERE disabled_at IS NOT NULL')
       result.each { |r| db_rows[r['source_id']] = r['disabled_at'] }
       conn.close
-    rescue StandardError
-      # DB nedostupná — pokračujeme jen z YAML
+    rescue StandardError => e
+      # Pokračujeme jen z YAML; na stdout patří pouze JSON
+      warn "DB nedostupná (#{e.class}), pozastavené zdroje jen z YAML"
     end
+  else
+    warn 'Chybí gem pg, pozastavené zdroje jen z YAML'
   end
 
   paused = []
