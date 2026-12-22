@@ -22,9 +22,15 @@ class SourceManager
   include Support::UiHelpers
   include SourceWizard::InitTimeHelpers
 
-  def initialize(config_dir:, db_schema:)
+  # Tabulky, ze kterých retire maže (activity_log zůstává jako historie)
+  RETIRE_TABLES = %w[source_state published_posts media_fingerprints edit_detection_buffer twitter_seen_tweets].freeze
+  RUNNER_LOCKS = %w[run_zbnw.lock run_zbnw_twitter.lock].freeze
+
+  # @param lock_wait [Integer] Kolik sekund čekat na doběhnutí každého runneru
+  def initialize(config_dir:, db_schema:, lock_wait: 600)
     @config_dir = config_dir
     @db_schema = db_schema
+    @lock_wait = lock_wait
   end
 
   # Dočasně pozastaví zdroj.
@@ -110,19 +116,21 @@ class SourceManager
     puts
     puts "  \u{1F5D1}\uFE0F  Trvale vyřadit '#{source_id}'?"
     puts "     YAML → #{retired_path}"
-    puts "     DB:   source_state + published_posts budou SMAZÁNY"
+    puts "     DB:   stav, vydané posty a evidence tweetů budou SMAZÁNY"
     puts "           activity_log zůstane zachován (historická data)"
     puts
     return false unless ask_yes_no('Potvrdit retire?', default: false)
 
-    FileUtils.mkdir_p(retired_dir)
-    FileUtils.mv(yaml_path, retired_path)
+    retired = with_runner_stopped do
+      FileUtils.mkdir_p(retired_dir)
+      FileUtils.mv(yaml_path, retired_path)
 
-    with_db do |conn|
-      conn.exec_params('DELETE FROM source_state       WHERE source_id = $1', [source_id])
-      conn.exec_params('DELETE FROM published_posts    WHERE source_id = $1', [source_id])
-      conn.exec_params('DELETE FROM media_fingerprints WHERE source_id = $1', [source_id])
+      with_db do |conn|
+        RETIRE_TABLES.each { |table| conn.exec_params("DELETE FROM #{table} WHERE source_id = $1", [source_id]) }
+      end
+      true
     end
+    return false unless retired
 
     puts
     puts "  \u{1F5D1}\uFE0F  #{source_id}: vyřazeno"
@@ -424,6 +432,37 @@ class SourceManager
     DatabaseHelpers.connect
   rescue PG::Error
     nil
+  end
+
+  # Běžící runner má seznam zdrojů načtený z doby před vyřazením: zdroj by ještě
+  # zpracoval a záznamy v DB vytvořil znovu. Počká se, až doběhne, a zámky se drží
+  # do konce bloku, aby se mezitím nespustil další.
+  # @return [Object, false] Výsledek bloku, nebo false, když se runner nedočkal
+  def with_runner_stopped
+    lock_dir = File.expand_path('../tmp', @config_dir)
+    FileUtils.mkdir_p(lock_dir)
+    # Jen pro čtení: zámek twitterového runneru patří rootovi
+    locks = RUNNER_LOCKS.map { |name| File.open(File.join(lock_dir, name), File::RDONLY | File::CREAT) }
+
+    puts '  ⏳ Čekám, až doběhne runner...' unless locks.all? { |lock| lock.flock(File::LOCK_EX | File::LOCK_NB) }
+    unless locks.all? { |lock| wait_for_lock(lock) }
+      puts '  ⚠️  Runner pořád běží, nic se nezměnilo. Zkus to později.'
+      return false
+    end
+
+    yield
+  ensure
+    locks&.each(&:close)
+  end
+
+  def wait_for_lock(lock)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + @lock_wait
+    until lock.flock(File::LOCK_EX | File::LOCK_NB)
+      return false if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
+      sleep 0.5
+    end
+    true
   end
 
   def with_db
