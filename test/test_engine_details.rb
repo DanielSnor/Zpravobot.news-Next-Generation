@@ -201,6 +201,42 @@ check('nejstarší post jde první', %w[a b c]) do
   run_source('rss', FeedState.new(last_success: now - 600), [['c', 1], ['a', 3], ['b', 2]].map { |id, h| FeedItem.new(id, now - h * 3600) }).first
 end
 
+# Feed, který řadí cizí příspěvky podle lajků (CzechTop)
+SELECTION = { window_hours: 12, min_likes: 40, max_per_author: 2, skip_labels: ['porn'], skip_handles: ['*.brid.gy'] }.freeze
+def liked(name, likes, hours: 5, labels: [], author_labels: [], handle: 'autor.cz')
+  { 'post' => { 'uri' => "at://did:plc:x/app.bsky.feed.post/#{name}", 'likeCount' => likes, 'indexedAt' => (Time.now - hours * 3600).iso8601,
+                'labels' => labels.map { |l| { 'val' => l } }, 'author' => { 'handle' => handle, 'labels' => author_labels.map { |l| { 'val' => l } } },
+                'record' => { 'text' => name } } }
+end
+
+def from_feed(items, selection: SELECTION, published: [], done: [])
+  state = FeedState.new(last_success: Time.now - 600, published: done)
+  state.define_singleton_method(:published_urls) { |_id, hours:| published }
+  runner = Orchestrator::Runner.new(config_dir: 'config', schema: 'zpravobot_test')
+  runner.instance_variable_set(:@state_manager, state)
+  original = runner.method(:create_adapter)
+  runner.define_singleton_method(:create_adapter) do |source|
+    original.call(source).tap do |a|
+      a.define_singleton_method(:resolve_feed_uri_if_needed!) { @feed_uri = 'at://x' }
+      a.define_singleton_method(:get_custom_feed) { |**_o| { 'feed' => items } }
+    end
+  end
+  out = []
+  runner.define_singleton_method(:process_post) { |_s, post| out << post.text; :published }
+  data = { id: 'top', platform: 'bluesky', bluesky_source_type: 'feed', source: { feed_url: 'https://bsky.app/profile/a.cz/feed/top' }, scheduling: {} }
+  runner.send(:process_source, Config::SourceConfig.new(selection ? data.merge(feed_selection: selection) : data))
+  out
+end
+check('výběr z feedu: oblíbený příspěvek vyjde i po hodinách', ['oblibeny']) { from_feed([liked('oblibeny', 40), liked('malo', 39), liked('stary', 90, hours: 13)]) }
+check('bez výběru platí dál jen poslední hodina', ['cerstvy']) { from_feed([liked('pozdni', 90), liked('cerstvy', 0, hours: 0.5)], selection: nil) }
+check('vydaný se znovu nevydá', []) { from_feed([liked('a', 50)], done: ['at://did:plc:x/app.bsky.feed.post/a']) }
+check('autor, který nechce být veřejný, se vynechá i bez nastavení', []) { from_feed([liked('a', 50, author_labels: ['!no-unauthenticated'])], selection: { min_likes: 1 }) }
+check('vynechají se zadané štítky a účty', ['ok']) { from_feed([liked('a', 50, labels: ['porn']), liked('b', 50, handle: 'bot.zpravobot.news.ap.brid.gy'), liked('ok', 50)]) }
+check('od autora jen dva nejoblíbenější, nejstarší první', %w[prvni treti]) { from_feed([liked('treti', 70, hours: 1), liked('druhy', 41, hours: 2), liked('prvni', 60, hours: 3)]) }
+check('počítá se i to, co vyšlo dřív', ['jiny']) do
+  from_feed([liked('a', 50), liked('jiny', 50, handle: 'jiny.cz')], published: Array.new(2) { |i| "https://bsky.app/profile/autor.cz/post/#{i}" })
+end
+
 # Volba „Nyní“ v průvodci a po obnovení zdroje
 DatedItem = Struct.new(:id, :published_at, :raw) do
   def url = id
@@ -541,6 +577,13 @@ lists = Object.new.extend(Processors::SocialTextHeuristics)
 hours = 'Otevřeno máme Po - Pá 8 - 16 hodin.'
 check('otevírací doba není seznam', hours) { lists.send(:restore_list_breaks, hours) }
 check('seznam ano', "Program:\n- ráno\n- večer") { lists.send(:restore_list_breaks, 'Program: - ráno - večer') }
+
+# Odkaz v hlavičce autora: bez obrázku by Mastodon pod postem ukázal kartu jeho profilu
+require_relative '../lib/processors/post_processor'
+card_blocker = Processors::PostProcessor.allocate
+test('hlavička se jménem na bsky.social dostane proužek', true, card_blocker.send(:contains_mention?, "Jana (https://jana.bsky.social) 🦋:\n\nAhoj"))
+test('hlavička s adresou profilu taky', true, card_blocker.send(:contains_mention?, "Jana (https://bsky.app/profile/jana.cz) 🦋:\n\nAhoj"))
+test('jiný odkaz ne', false, card_blocker.send(:contains_mention?, 'Čtěte https://jana.bsky.social.example.cz/clanek a https://netflix.com/x'))
 
 puts
 puts "Passed: #{$passed}, Failed: #{$failed}"

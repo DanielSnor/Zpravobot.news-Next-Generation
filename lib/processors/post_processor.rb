@@ -56,6 +56,9 @@ module Processors
       youtube.com/
     ].freeze
 
+    # https://jana.bsky.social leads to the profile too (author header of feed sources)
+    BSKY_HANDLE_URL = %r{https?://[\w-]+\.bsky\.social(?![\w-]|\.\w)}
+
     # Result value object for processing outcome (immutable)
     Result = Data.define(:status, :mastodon_id, :error, :skipped_reason) do
       def initialize(status:, mastodon_id: nil, error: nil, skipped_reason: nil)
@@ -834,7 +837,7 @@ module Processors
     def contains_mention?(text)
       return false if text.nil? || text.empty?
       # "x.com/" is also the end of "netflix.com/"
-      text.match?(/(?<![\w-])(?:#{Regexp.union(PROFILE_URL_PREFIXES)})/)
+      text.match?(/(?<![\w-])(?:#{Regexp.union(PROFILE_URL_PREFIXES)})/) || text.match?(BSKY_HANDLE_URL)
     end
 
     # Upload transparent 1×1px PNG to prevent Mastodon profile card hijack.

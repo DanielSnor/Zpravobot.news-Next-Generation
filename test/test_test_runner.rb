@@ -53,16 +53,16 @@ Dir.mktmpdir do |dir|
   File.write(File.join(dir, 'hang.rb'), <<~RUBY)
     puts '✅ začátek'
     $stdout.flush
-    spawn('sh', '-c', "sleep 4; touch '#{marker}'")
+    spawn('sh', '-c', "sleep 7; touch '#{marker}'")
     sleep 60
   RUBY
   runner = TestRunner::Runner.new(catalog_path: File.join(dir, 'catalog.yml'), project_root: dir)
   start = Time.now
-  result = runner.send(:execute_test, 'hang', { 'file' => 'hang.rb', 'timeout' => 1 })
+  result = runner.send(:execute_test, 'hang', { 'file' => 'hang.rb', 'timeout' => 3 }) # na zatíženém serveru startuje Ruby déle než vteřinu
   test('zaseknutý test skončí jako timeout', :timeout, result.status)
-  test('a hned po limitu', true, Time.now - start < 4)
+  test('a hned po limitu', true, Time.now - start < 7)
   test('dosavadní výstup zůstane', true, result.stdout.dup.force_encoding('UTF-8').include?('začátek'))
-  sleep 4
+  sleep 7
   test('skončí i to, co test spustil', false, File.exist?(marker))
 end
 

@@ -299,14 +299,17 @@ module Formatters
       # below names its author itself
       is_self = self_quote?(post, quoted_author)
       quote = quoted_block(post, config)
+      # A feed brings posts of many authors, its own name would not say whose this one is
+      source = author_label(post.author) if config[:show_author_header] && post.author&.username
+      source ||= config[:source_name] || post.author&.username || 'unknown'
       header = build_header(
-        source: config[:source_name] || post.author&.username || 'unknown',
+        source: source,
         prefix: config[:prefix_quote],
         target: quoted_author,
         is_self: is_self,
         config: config
       )
-      header = "#{config[:source_name] || post.author&.username || 'unknown'} #{config[:prefix_quote]}:" if quote && !is_self
+      header = "#{source} #{config[:prefix_quote]}:" if quote && !is_self
       parts << header
       
       # Comment text s prefix_post_text
@@ -480,19 +483,27 @@ module Formatters
     end
 
     # Build author header for feed sources (regular posts)
-    # Format: "{display_name} (@{handle}) {platform_emoji}:"
+    # Format: "{display_name} ({profile link or @handle}) {platform_emoji}:"
     # @param author [Author] Post author
     # @param config [Hash] Configuration
     # @return [String, nil] Header line or nil
     def build_author_header(author, config)
-      display_name = author.display_name || author.username
-      handle = author.username
-      return nil unless handle
+      return nil unless author.username
 
       platform_emoji = config[:platform_emoji] || ''
 
       emoji_part = platform_emoji.empty? ? '' : " #{platform_emoji}"
-      "#{display_name} (@#{handle})#{emoji_part}:"
+      "#{author_label(author)}#{emoji_part}:"
+    end
+
+    # The author's name with a link to the profile. Mastodon only links whole addresses,
+    # and it shows this one as the bare handle: *.bsky.social leads to the profile.
+    # Handles on other domains lead to the author's own site, so they get the full address.
+    def author_label(author)
+      handle = author.username
+      link = handle.end_with?('.bsky.social') ? "https://#{handle}" : author.url.to_s
+      link = "@#{handle}" if link.empty? || handle.end_with?('.invalid')
+      "#{author.display_name || handle} (#{link})"
     end
 
     def build_thread_indicator(post, config)

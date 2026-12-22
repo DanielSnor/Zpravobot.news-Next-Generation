@@ -92,6 +92,10 @@ module State
       @posts.find_mastodon_id_by_post_id(source_id, post_id)
     end
 
+    def published_urls(source_id, hours:)
+      @posts.published_urls(source_id, hours: hours)
+    end
+
     def recent_published(source_id, limit: 10)
       @posts.recent_published(source_id, limit: limit)
     end

@@ -16,6 +16,7 @@ require 'uri'
 require 'json'
 require 'time'
 require_relative 'base_adapter'
+require_relative 'bluesky_feed_selection'
 require_relative '../models/post'
 require_relative '../models/author'
 require_relative '../models/media'
@@ -67,6 +68,7 @@ module Adapters
       @skip_replies = config.fetch(:skip_replies, true)
       @skip_reposts = config.fetch(:skip_reposts, false)
       @skip_quotes = config.fetch(:skip_quotes, false)
+      @selection = config[:selection]
       
       # Threading support: when enabled, fetches self-threads
       # Only applicable for profile mode
@@ -178,7 +180,7 @@ module Adapters
       
       response = get_custom_feed(
         feed: @feed_uri,
-        limit: [limit, 100].min  # API max is 100
+        limit: @selection ? 100 : [limit, 100].min  # API max is 100
       )
       
       process_feed_response(response, since)
@@ -253,6 +255,8 @@ module Adapters
       feed_items = response['feed']
       log "Received #{feed_items.count} items from API"
       
+      feed_items = feed_items.select { |item| @selection.accept?(item['post']) } if @selection
+
       posts = feed_items.filter_map do |item|
         post = parse_feed_item(item)
         # A repost is as new as the act of reposting, not as the original post

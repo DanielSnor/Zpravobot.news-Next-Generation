@@ -300,9 +300,12 @@ end
     since = source.platform == 'rss' ? nil : extract_since_time(state)
 
     adapter = create_adapter(source)
-    posts = adapter.fetch_posts(since: since && since - LATE_POST_SECONDS[source.platform.to_s])
+    selection = feed_selection(source)
+    fetch_since = selection ? selection.window_start : since && since - LATE_POST_SECONDS[source.platform.to_s]
+    posts = adapter.fetch_posts(since: fetch_since)
     posts = leave_out_old(source, posts, state)
     posts = posts.reject { |post| dealt_with?(source, post, since) } if since
+    posts = selection.limit_authors(posts, @state_manager.published_urls(source.id, hours: 24)) if selection&.max_per_author
 
     log_info("[#{source.id}] Fetched #{posts.length} posts")
     @state_manager.log_fetch(source.id, posts_found: posts.length)
@@ -359,6 +362,11 @@ end
     old.each { |post| @state_manager.mark_published(source.id, post.id || post.url, post_url: post.url) }
     log_info("[#{source.id}] Starting from #{start}: #{old.length} older posts left out")
     new
+  end
+
+  # @return [Adapters::BlueskyFeedSelection, nil]
+  def feed_selection(source)
+    Adapters::BlueskyFeedSelection.from(source.data[:feed_selection]) if source.platform.to_s == 'bluesky'
   end
 
   def undated?(post)
@@ -802,7 +810,7 @@ end
     )
     when 'bluesky'
     if source.bluesky_source_type == 'feed'
-      Adapters::BlueskyAdapter.new(feed_url: source.source_feed_url)
+      Adapters::BlueskyAdapter.new(feed_url: source.source_feed_url, selection: feed_selection(source))
     else
       Adapters::BlueskyAdapter.new(
       handle: source.source_handle,

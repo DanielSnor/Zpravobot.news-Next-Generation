@@ -384,7 +384,16 @@ feed_post = make_post(
 )
 result_header = feed_fmt.format(feed_post)
 test_includes("Author header: contains display_name", 'News Bot', result_header)
-test_includes("Author header: contains handle", '@newsbot', result_header)
+test_includes("Author header: links to the profile", '(https://example.com/newsbot)', result_header)
+
+feed_line = lambda do |handle, url: "https://bsky.app/profile/#{handle}", **options|
+  feed_fmt.format(make_post(platform: 'bluesky', text: 'Post content', author: Author.new(username: handle, full_name: 'Jana', url: url), **options)).lines.first.chomp
+end
+test("Author header: handle links to the profile", "Jana (https://jana.bsky.social) \u{1f98b}:", feed_line.call('jana.bsky.social'))
+test("Author header: own domain gets the full profile address", "Jana (https://bsky.app/profile/jana.cz) \u{1f98b}:", feed_line.call('jana.cz'))
+test("Author header: invalid handle has no link", "Jana (@handle.invalid) \u{1f98b}:", feed_line.call('handle.invalid'))
+test("Author header: a quote starts with its author, not with the feed", true,
+     feed_line.call('jana.bsky.social', is_quote: true, quoted_post: { author: 'petr.cz', text: 'Citace', url: 'https://bsky.app/x' }).start_with?('Jana (https://jana.bsky.social) '))
 
 # =============================================================================
 # 15. RT Prefix Removal

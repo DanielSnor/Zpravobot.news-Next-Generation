@@ -212,6 +212,20 @@ module State
       result.map { |row| HashHelpers.symbolize_keys(row) }
     end
 
+    # Addresses of the posts the source really published lately
+    # @return [Array<String>]
+    def published_urls(source_id, hours:)
+      result = @db.conn.exec_params(
+        <<~SQL,
+          SELECT post_url FROM published_posts
+          WHERE source_id = $1 AND mastodon_status_id IS NOT NULL
+            AND published_at > NOW() - INTERVAL '1 hour' * $2
+        SQL
+        [source_id, hours]
+      )
+      result.map { |row| row['post_url'] }
+    end
+
     private
 
     # Sites move an article between their subdomains and the feed then gives it a new
