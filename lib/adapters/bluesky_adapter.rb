@@ -16,6 +16,7 @@ require 'uri'
 require 'json'
 require 'time'
 require_relative 'base_adapter'
+require_relative 'bluesky_feed_selection'
 require_relative '../models/post'
 require_relative '../models/author'
 require_relative '../models/media'
@@ -67,6 +68,7 @@ module Adapters
       @skip_replies = config.fetch(:skip_replies, true)
       @skip_reposts = config.fetch(:skip_reposts, false)
       @skip_quotes = config.fetch(:skip_quotes, false)
+      @selection = config[:selection]
       
       # Threading support: when enabled, fetches self-threads
       # Only applicable for profile mode
@@ -178,7 +180,7 @@ module Adapters
       
       response = get_custom_feed(
         feed: @feed_uri,
-        limit: [limit, 100].min  # API max is 100
+        limit: @selection ? 100 : [limit, 100].min  # API max is 100
       )
       
       process_feed_response(response, since)
@@ -253,12 +255,16 @@ module Adapters
       feed_items = response['feed']
       log "Received #{feed_items.count} items from API"
       
+      feed_items = feed_items.select { |item| @selection.accept?(item['post']) } if @selection
+
       posts = feed_items.filter_map do |item|
         post = parse_feed_item(item)
+        # A repost is as new as the act of reposting, not as the original post
+        listed_at = post.is_repost && item.dig('reason', 'indexedAt') ? parse_time(item.dig('reason', 'indexedAt')) : post.published_at
 
         # Filter by date
-        if since && post.published_at <= since
-          log "Post #{post.id.split('/').last}: filtered by date (#{post.published_at.iso8601} <= #{since.iso8601})", level: :debug
+        if since && listed_at <= since
+          log "Post #{post.id.split('/').last}: filtered by date (#{listed_at.iso8601} <= #{since.iso8601})", level: :debug
           nil
         # Filter by type
         elsif should_skip?(post)
@@ -432,7 +438,7 @@ module Adapters
       return nil unless embed
       
       # Handle recordWithMedia (quote + media)
-      record_embed = if embed['$type'] == 'app.bsky.embed.recordWithMedia'
+      record_embed = if embed['$type'].to_s.start_with?('app.bsky.embed.recordWithMedia')
         embed.dig('record', 'record')
       else
         embed['record']
@@ -554,12 +560,16 @@ module Adapters
     end
     
     def extract_video(embed)
-      [Media.new(
+      video = Media.new(
         type: :video,
         url: embed['playlist'],  # HLS playlist URL
         thumbnail_url: embed['thumbnail'],
         alt_text: embed['alt']
-      )]
+      )
+      return [video] if embed['thumbnail'].to_s.empty?
+
+      # Mastodon cannot take the playlist; the post goes out with this frame and a link
+      [video, Media.new(type: :video_thumbnail, url: embed['thumbnail'], alt_text: embed['alt'])]
     end
     
     def extract_link_card(embed)

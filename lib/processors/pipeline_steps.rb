@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
+require_relative '../utils/trailing_url'
+require_relative '../utils/url_parts'
 require_relative 'content_filter'
+require_relative 'url_processor'
 require_relative '../logging'
 require_relative '../formatters/twitter_formatter'
 require_relative '../formatters/bluesky_formatter'
@@ -46,8 +49,10 @@ module Processors
   class EditDetectionStep
     EDIT_PLATFORMS = %w[bluesky twitter].freeze
 
-    def initialize(state_manager, edit_detector_available, logger: nil)
+    # @param source_scope [#call, nil] source_id → IDs zdrojů téhož Mastodon účtu
+    def initialize(state_manager, edit_detector_available, logger: nil, source_scope: nil)
       @state_manager = state_manager
+      @source_scope = source_scope
       @edit_detector_available = edit_detector_available
       @logger = logger
       @edit_detector = nil
@@ -58,14 +63,14 @@ module Processors
     end
 
     def get_detector
-      @edit_detector ||= Processors::EditDetector.new(@state_manager, logger: @logger)
+      @edit_detector ||= Processors::EditDetector.new(@state_manager, logger: @logger, source_scope: @source_scope)
     end
 
     # @return [Hash] { action: :publish_new/:skip_older_version/:update_existing, ... }
     def check(ctx, username)
       detector = get_detector
       text = ctx.post.text
-      detector.check_for_edit(ctx.source_id, ctx.post_id, username, text)
+      detector.check_for_edit(ctx.source_id, ctx.post_id, username, text, links: extra_links(ctx.post))
     end
 
     def add_to_buffer(source_id, post, mastodon_id)
@@ -74,10 +79,18 @@ module Processors
       detector = get_detector
       username = extract_username(post)
       text = post.text
-      detector.add_to_buffer(source_id, post.id, username, text, mastodon_id: mastodon_id)
+      detector.add_to_buffer(source_id, post.id, username, text, mastodon_id: mastodon_id, links: extra_links(post))
     end
 
     private
+
+    # Odkazy, které nejsou v textu: karta (Bluesky) a citovaný post
+    def extra_links(post)
+      cards = Array(post.media).select { |media| media.respond_to?(:type) && media.type.to_s == 'link_card' }.map(&:url)
+      quoted = post.quoted_post if post.respond_to?(:quoted_post)
+      quoted_url = quoted[:url] || quoted['url'] if quoted.is_a?(Hash)
+      [*cards, quoted_url].compact
+    end
 
     def extract_username(post)
       post.author&.handle || 'unknown'
@@ -86,8 +99,12 @@ module Processors
 
   # Step 2: Content filtering (replies, reposts, banned phrases)
   class ContentFilterStep
+    # @param thread_parent_published [Boolean] předchozí díl vlákna už z tohoto
+    #   zdroje vyšel (známe jeho Mastodon ID). Pokračování pak nemusí obsahovat
+    #   required_keywords — vlákno @drozd začíná „DROZD: Řecko…“, další díly
+    #   to slovo nemají a bez dědění by se zpráva uřízla. banned_phrases platí dál.
     # @return [String, nil] skip reason or nil
-    def call(post, source_config)
+    def call(post, source_config, thread_parent_published: false)
       filtering = source_config[:filtering] || {}
 
       # Reply handling
@@ -111,12 +128,12 @@ module Processors
       end
 
       # Content-based filtering
-      check_content_filters(post, filtering)
+      check_content_filters(post, filtering, skip_required: thread_parent_published)
     end
 
     private
 
-    def check_content_filters(post, filtering)
+    def check_content_filters(post, filtering, skip_required: false)
       content_parts = []
       content_parts << post.text if post.text
       content_parts << post.title if post.title
@@ -131,7 +148,7 @@ module Processors
       end
 
       required = filtering[:required_keywords] || []
-      if required.any? && !matches_all?(combined_content, required)
+      if !skip_required && required.any? && !matches_all?(combined_content, required)
         return 'missing_required_keyword'
       end
 
@@ -172,10 +189,15 @@ module Processors
       video_data_cache = enrich_video(post, source_id, post_id, source_config)
       return { action: :skip, reason: 'duplicate_video' } if video_data_cache == :duplicate
 
-      enrich_ogp(post, source_id, processed_text, source_config)
-      enrich_link_card(post, source_id, source_config)
+      add_previews(post, source_id, processed_text, source_config)
 
       { action: :continue, video_data_cache: video_data_cache }
+    end
+
+    # Picture of the linked page for a post without media of its own
+    def add_previews(post, source_id, processed_text, source_config)
+      enrich_ogp(post, source_id, processed_text, source_config)
+      enrich_link_card(post, source_id, source_config)
     end
 
     private
@@ -255,14 +277,6 @@ module Processors
     end
 
     def fetch_ogp_image_for_post(post, processed_text, source_id = nil)
-      if post.raw.is_a?(Hash)
-        card_image = post.raw[:card_image]
-        if card_image.to_s.start_with?('https://')
-          log_info("[#{source_id}] OGP: card image ze Syndication API → #{card_image}") if source_id
-          return card_image
-        end
-      end
-
       article_url = nil
       raw_link = post.raw.is_a?(Hash) ? post.raw[:link_card_url].to_s : ''
       if raw_link.start_with?('http://', 'https://')
@@ -302,7 +316,7 @@ module Processors
 
       text.scan(%r{https?://[^\s>)]+}).each do |raw_url|
         url = raw_url.sub(/[.,;:!?…]+$/, '')
-        return url unless OGP_SKIP_DOMAINS.any? { |domain| url.include?(domain) }
+        return url unless Utils::UrlParts.on_domain?(url, OGP_SKIP_DOMAINS)
       end
       nil
     end
@@ -336,12 +350,13 @@ module Processors
     def initialize(config_loader)
       @config_loader = config_loader
       @url_processor = nil
+      @global_config = nil
     end
 
     def call(text, source_config)
-      return text unless defined?(Processors::UrlProcessor)
 
-      url_processor = get_url_processor
+      source_no_trim = source_config.dig(:url, :no_trim_domains) || []
+      url_processor = get_url_processor(extra_no_trim: source_no_trim)
       processing = source_config[:processing] || {}
 
       source_fixes = processing[:url_domain_fixes] || []
@@ -350,18 +365,25 @@ module Processors
 
       text = url_processor.apply_domain_fixes(text, all_fixes) if all_fixes.any?
 
-      url_processor.process_content(text)
+      url_processor.link_bare_addresses(url_processor.process_content(text))
     end
 
     private
 
-    def get_url_processor
-      @url_processor ||= begin
-        global_config = @config_loader.load_global_config rescue {}
-        no_trim_domains = global_config.dig(:url, :no_trim_domains) || []
-        domain_rewrites = global_config.dig(:url, :domain_rewrites) || []
-        Processors::UrlProcessor.new(no_trim_domains: no_trim_domains, domain_rewrites: domain_rewrites)
-      end
+    def get_url_processor(extra_no_trim: [])
+      cfg = @global_config ||= (@config_loader.load_global_config rescue {})
+      global_no_trim   = cfg.dig(:url, :no_trim_domains) || []
+      domain_rewrites  = cfg.dig(:url, :domain_rewrites) || []
+
+      return @url_processor ||= Processors::UrlProcessor.new(
+        no_trim_domains: global_no_trim,
+        domain_rewrites: domain_rewrites
+      ) if extra_no_trim.empty?
+
+      Processors::UrlProcessor.new(
+        no_trim_domains: global_no_trim + extra_no_trim,
+        domain_rewrites: domain_rewrites
+      )
     end
   end
 
@@ -454,15 +476,9 @@ module Processors
     def apply_replacements(text, source_config)
       replacements = (source_config.dig(:processing, :content_replacements) || [])
       return text if replacements.empty?
-      return text unless defined?(Processors::ContentFilter)
 
       # Preserve trailing URL through replacements (same invariant as Step 5 trimming)
-      url_suffix = nil
-      body       = text
-      if text =~ /([\r\n]+[^\n]*?https?:\/\/[^\s]+)\s*\z/
-        url_suffix = Regexp.last_match(0)
-        body       = text.sub(/([\r\n]+[^\n]*?https?:\/\/[^\s]+)\s*\z/, '')
-      end
+      body, url_suffix = TrailingUrl.split(text, max_label: 0)
 
       filter = filter_for(source_config[:id], replacements)
       result = filter.apply_replacements(body)

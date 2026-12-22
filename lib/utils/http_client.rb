@@ -3,6 +3,8 @@
 require 'net/http'
 require 'uri'
 require 'json'
+require 'open3'
+require 'tempfile'
 require_relative '../errors'
 
 # Shared HTTP client with standard retry, timeout and User-Agent handling
@@ -53,6 +55,9 @@ module HttpClient
   # Standard User-Agent strings
   DEFAULT_UA  = 'Zpravobot/1.0 (+https://zpravobot.news)'
   GOOGLEBOT_UA = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'
+  # Nitter shows a video only as an "enable playback" button unless asked. With these
+  # preferences (proxy off) the page carries the direct video.twimg.com mp4.
+  NITTER_VIDEO_COOKIE = 'hlsPlayback=on; mp4Playback=on; proxyVideos='
 
   # Default timeouts (seconds)
   DEFAULT_OPEN_TIMEOUT = 10
@@ -80,6 +85,12 @@ module HttpClient
 
   # Errors indicating a cached connection went stale (server closed it)
   STALE_CONNECTION_ERRORS = [Errno::EPIPE, IOError, Errno::ECONNRESET].freeze
+
+  # Hosts (incl. subdomains) whose CDN answers Ruby's Net::HTTP with 403 while
+  # curl with the same User-Agent gets 200 (Cloudflare judges the TLS client,
+  # headers do not help). download() fetches from them through the curl binary.
+  CURL_DOWNLOAD_HOSTS = %w[denik.cz].freeze
+  CURL_EXIT_FILESIZE_EXCEEDED = 63
 
   # Vyhozen, když pool je vyčerpán a čekající vlákno přesáhlo CHECKOUT_TIMEOUT.
   class PoolTimeoutError < StandardError; end
@@ -337,6 +348,18 @@ module HttpClient
     uri = url.is_a?(URI) ? url : URI(url)
     redirect_count = 0
 
+    if curl_download_host?(uri)
+      response = curl_download(uri, max_redirects: max_redirects, max_size: max_size, headers: headers,
+                               open_timeout: open_timeout, read_timeout: read_timeout, user_agent: user_agent)
+      return response if response.nil? || response == :too_large
+
+      unless response.is_a?(Net::HTTPSuccess)
+        on_failure&.call(response)
+        return nil
+      end
+      return response
+    end
+
     loop do
       # Use streaming GET when max_size is set — avoids loading entire body
       # into memory just to check its size (critical for large video files).
@@ -364,6 +387,55 @@ module HttpClient
 
       return response
     end
+  end
+
+  # @param uri [URI]
+  # @return [Boolean] true when download() must go through curl (CURL_DOWNLOAD_HOSTS)
+  def curl_download_host?(uri)
+    host = uri.host.to_s.downcase
+    CURL_DOWNLOAD_HOSTS.any? { |h| host == h || host.end_with?(".#{h}") }
+  end
+
+  # Path to the curl binary (method so tests can substitute a fake)
+  def curl_bin
+    'curl'
+  end
+
+  # GET through the curl binary. Follows redirects itself.
+  #
+  # @return [Net::HTTPResponse, :too_large, nil] response with body and
+  #   Content-Type (any status), :too_large over max_size, nil when curl fails
+  def curl_download(uri, max_redirects:, max_size:, headers:, open_timeout:, read_timeout:, user_agent:)
+    Tempfile.create('zbnw-curl') do |body_file|
+      body_file.binmode
+      args = [curl_bin, '-sS', '--location', '--max-redirs', max_redirects.to_s,
+              '--proto', '=http,https',
+              '--connect-timeout', open_timeout.to_s,
+              '--max-time', (open_timeout + read_timeout).to_s,
+              '-A', user_agent, '-o', body_file.path,
+              '-w', '%{http_code}\n%{content_type}']
+      args += ['--max-filesize', max_size.to_s] if max_size
+      headers.each { |k, v| args += ['-H', "#{k}: #{v}"] }
+      args << uri.to_s
+
+      out, _err, status = Open3.capture3(*args)
+      return :too_large if status.exitstatus == CURL_EXIT_FILESIZE_EXCEEDED
+      return nil unless status.success?
+
+      code, content_type = out.split("\n", 2)
+      klass = Net::HTTPResponse::CODE_TO_OBJ[code] || Net::HTTPUnknownResponse
+      response = klass.new('1.1', code, '')
+      response['content-type'] = content_type unless content_type.to_s.empty?
+
+      body = File.binread(body_file.path)
+      return :too_large if max_size && body.bytesize > max_size
+
+      response.instance_variable_set(:@body, body)
+      response.instance_variable_set(:@read, true)
+      response
+    end
+  rescue SystemCallError
+    nil
   end
 
   # Streaming GET — reads body in chunks, returns :too_large if limit exceeded.

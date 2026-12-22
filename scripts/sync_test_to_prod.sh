@@ -10,13 +10,15 @@
 # ============================================================
 
 set -e
+set -o pipefail  # bez něj by chybu rsync zakryl konec roury
 
 # Cesty
-TEST_DIR="/app/data/zbnw-ng-test"
-PROD_DIR="/app/data/zbnw-ng"
+TEST_DIR="${SYNC_TEST_DIR:-/app/data/zbnw-ng-test}"
+PROD_DIR="${SYNC_PROD_DIR:-/app/data/zbnw-ng}"
+LOCK_WAIT="${SYNC_LOCK_WAIT:-600}"  # s, jak dlouho čekat na doběhnutí runneru
 
 # Soubory k vynechání
-EXCLUDE_RB="ifttt_webhook.rb"  # Má dual-env konfiguraci v produkci
+EXCLUDE_RB=""  # webhook_server.rb (dřív ifttt_webhook.rb) se od 25. 9. 2026 synchronizuje; po změně restart: kill + ./cron_webhook.sh
 EXCLUDE_SH="env.sh"            # Prostředí-specifická konfigurace
 
 # Barvy
@@ -32,6 +34,26 @@ if [ "$1" == "--dry-run" ]; then
     echo -e "${YELLOW}=== DRY RUN MODE ===${NC}"
     echo ""
 fi
+
+# Runner (hlavní i twitterový) nesmí běžet, když se mu pod rukama mění soubory.
+# Skript drží jejich zámky až do konce, takže se mezitím ani nespustí.
+# Podle procesů to poznat nejde: cron běží v jiném kontejneru, pgrep ho nevidí.
+if [ "$DRY_RUN" == false ]; then
+    command -v flock >/dev/null || { echo "Chybí flock, nesynchronizuji." >&2; exit 1; }
+    mkdir -p "$PROD_DIR/tmp"
+    exec 8<>"$PROD_DIR/tmp/run_zbnw.lock" 9<>"$PROD_DIR/tmp/run_zbnw_twitter.lock"
+    echo "Čekám, až doběhne runner (nejvýš $LOCK_WAIT s na každý zámek)..."
+    if ! flock -w "$LOCK_WAIT" 8 || ! flock -w "$LOCK_WAIT" 9; then
+        echo "Runner pořád běží, nic se nezkopírovalo." >&2
+        exit 1
+    fi
+fi
+
+# Při první chybě skript skončí (set -e); ať je jasné, v jakém stavu to zůstalo
+report_failure() {
+    [ "$1" -eq 0 ] || echo "!!! Synchronizace SELHALA. V $PROD_DIR může být směs staré a nové verze, odstraňte příčinu a spusťte skript znovu." >&2
+}
+trap 'report_failure $?' EXIT
 
 # Funkce pro kopírování s logem
 copy_file() {
@@ -69,15 +91,19 @@ for f in "$TEST_DIR"/bin/*.rb; do
 done
 echo ""
 
-# 2. lib/**/*.rb (rekurzivně)
-echo -e "${CYAN}=== lib/**/*.rb ===${NC}"
+# 2. lib/**/*.rb + frontend šablony katalogu (lib/catalog/templates/*)
+#    POZOR: katalog má v lib/ i ne-rb assety (app.js, app.css, index.html.erb,
+#    *.png, *.jpg) — bez nich se na prod přenese jen Ruby a web zůstane starý
+#    (+ build failne na chybějících obrázcích).
+echo -e "${CYAN}=== lib/**/*.rb + lib/catalog/templates/* ===${NC}"
 if [ "$DRY_RUN" == true ]; then
-    echo -e "  ${YELLOW}[DRY]${NC} rsync lib/ ($(find "$TEST_DIR/lib" -name "*.rb" | wc -l) souborů)"
+    echo -e "  ${YELLOW}[DRY]${NC} rsync lib/ ($(find "$TEST_DIR/lib" -name "*.rb" | wc -l) .rb + templates)"
 else
-    rsync -av --include='*.rb' --include='*/' --exclude='*' \
-        "$TEST_DIR/lib/" "$PROD_DIR/lib/" | grep -E "\.rb$" | while read line; do
+    rsync -av --include='*/' --include='*.rb' --include='*.erb' --include='*.js' \
+        --include='*.css' --include='*.jpg' --include='*.png' --exclude='*' \
+        "$TEST_DIR/lib/" "$PROD_DIR/lib/" | { grep -E "\.(rb|erb|js|css|jpg|png)$" || true; } | while read line; do
         echo -e "  ${GREEN}✔${NC} lib/$line"
-    done || true
+    done
     echo -e "  ${GREEN}✔${NC} lib/ synced"
 fi
 echo ""
@@ -115,9 +141,9 @@ mkdir -p "$PROD_DIR/docs"
 if [ "$DRY_RUN" == true ]; then
     echo -e "  ${YELLOW}[DRY]${NC} rsync docs/ ($(find "$TEST_DIR/docs" -type f 2>/dev/null | wc -l) souborů)"
 else
-    rsync -av --delete "$TEST_DIR/docs/" "$PROD_DIR/docs/" | grep -v '/$' | grep -v '^$' | while read line; do
+    rsync -av --delete "$TEST_DIR/docs/" "$PROD_DIR/docs/" | { grep -vE '/$|^$' || true; } | while read line; do
         echo -e "  ${GREEN}✔${NC} docs/$line"
-    done || true
+    done
     echo -e "  ${GREEN}✔${NC} docs/ synced"
 fi
 echo ""
@@ -128,9 +154,9 @@ mkdir -p "$PROD_DIR/test"
 if [ "$DRY_RUN" == true ]; then
     echo -e "  ${YELLOW}[DRY]${NC} rsync test/ ($(find "$TEST_DIR/test" -type f 2>/dev/null | wc -l) souborů)"
 else
-    rsync -av --delete "$TEST_DIR/test/" "$PROD_DIR/test/" | grep -v '/$' | grep -v '^$' | while read line; do
+    rsync -av --delete "$TEST_DIR/test/" "$PROD_DIR/test/" | { grep -vE '/$|^$' || true; } | while read line; do
         echo -e "  ${GREEN}✔${NC} test/$line"
-    done || true
+    done
     echo -e "  ${GREEN}✔${NC} test/ synced"
 fi
 echo ""
@@ -172,6 +198,15 @@ if [ -f "$TEST_DIR/config/broadcast.yml" ]; then
     copy_file "$TEST_DIR/config/broadcast.yml" "$PROD_DIR/config/" "config/broadcast.yml"
 else
     echo -e "  ${YELLOW}⭐${NC} config/broadcast.yml (neexistuje)"
+fi
+echo ""
+
+# 11. config/health_monitor.yml
+echo -e "${CYAN}=== config/health_monitor.yml ===${NC}"
+if [ -f "$TEST_DIR/config/health_monitor.yml" ]; then
+    copy_file "$TEST_DIR/config/health_monitor.yml" "$PROD_DIR/config/" "config/health_monitor.yml"
+else
+    echo -e "  ${YELLOW}⭐${NC} config/health_monitor.yml (neexistuje)"
 fi
 echo ""
 

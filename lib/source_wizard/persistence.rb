@@ -101,6 +101,7 @@ class SourceGenerator
         SQL
         [source_id, init_time]
       )
+      log_start(conn, source_id, init_time)
 
       puts "  ✅ DB: source_state inicializován (last_check: #{init_time.strftime('%Y-%m-%d %H:%M')})"
     rescue PG::Error => e
@@ -112,23 +113,7 @@ class SourceGenerator
   end
 
   def get_db_connection
-    if ENV['CLOUDRON_POSTGRESQL_URL']
-      PG.connect(ENV['CLOUDRON_POSTGRESQL_URL'])
-    elsif ENV['DATABASE_URL']
-      PG.connect(ENV['DATABASE_URL'])
-    else
-      begin
-        PG.connect(
-          host: ENV.fetch('ZPRAVOBOT_DB_HOST', 'localhost'),
-          port: ENV.fetch('ZPRAVOBOT_DB_PORT', 5432).to_i,
-          dbname: ENV.fetch('ZPRAVOBOT_DB_NAME', 'zpravobot'),
-          user: ENV.fetch('ZPRAVOBOT_DB_USER', 'zpravobot_app'),
-          password: ENV['ZPRAVOBOT_DB_PASSWORD']
-        )
-      rescue PG::Error
-        nil
-      end
-    end
+    DatabaseHelpers.connect
   rescue PG::Error
     nil
   end

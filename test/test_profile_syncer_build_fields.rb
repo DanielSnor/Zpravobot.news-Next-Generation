@@ -327,16 +327,51 @@ test 'valid website passed through to web: field',
 # javascript: URI injected as website
 fields = twitter_syncer.send(:build_fields, 'ct24zive', EMPTY_FIELDS,
   { website: 'javascript:alert(1)' })
-test 'javascript: website → web: field becomes ""',
-  '""',
+test 'javascript: website → web: field becomes —',
+  '—',
   fields[1][:value]
 
 # HTML in website
 fields = twitter_syncer.send(:build_fields, 'ct24zive', EMPTY_FIELDS,
   { website: '<script>alert(1)</script>' })
-test 'HTML-only website → sanitized to "" fallback',
-  '""',
+test 'HTML-only website → sanitized to — fallback',
+  '—',
   fields[1][:value]
+
+# ==============================================================================
+# build_fields — missing web value is an em dash, never empty quotes
+# (Daniel 2026-12-08: "když některá z hodnot chybí, nedávej tam uvozovky, ale —")
+# ==============================================================================
+
+puts
+puts 'build_fields — missing web value → —'
+
+fields = twitter_syncer.send(:build_fields, 'hrzinap', EMPTY_FIELDS)
+test 'no website, no current fields → web: —', '—', fields[1][:value]
+
+fields = twitter_syncer.send(:build_fields, 'hrzinap', EMPTY_FIELDS, { website: '' })
+test 'empty website string → web: —', '—', fields[1][:value]
+
+# Legacy placeholders already on Mastodon must be replaced, not preserved
+['""', '-', '--', '— ', '  ', ''].each do |legacy|
+  current = [{ name: 'web:', value: legacy }]
+  fields = twitter_syncer.send(:build_fields, 'hrzinap', current)
+  test "current web: #{legacy.inspect} → —", '—', fields[1][:value]
+end
+
+# A real current website is kept (trailing slash dropped, as before)
+current = [{ name: 'web:', value: 'https://example.cz/' }]
+fields = twitter_syncer.send(:build_fields, 'hrzinap', current)
+test 'current real website is kept', 'https://example.cz', fields[1][:value]
+
+# Website from the platform wins over the current value
+fields = twitter_syncer.send(:build_fields, 'hrzinap', [{ name: 'web:', value: '""' }],
+  { website: 'https://fel.cvut.cz' })
+test 'platform website replaces legacy ""', 'https://fel.cvut.cz', fields[1][:value]
+
+# No field value anywhere is empty quotes
+fields = twitter_syncer.send(:build_fields, 'hrzinap', EMPTY_FIELDS)
+test 'no field value is ""', false, fields.any? { |f| f[:value] == '""' }
 
 # Platform URL (field 0) always http/https
 fields = twitter_syncer.send(:build_fields, 'ct24zive', EMPTY_FIELDS)

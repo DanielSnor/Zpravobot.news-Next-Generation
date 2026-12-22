@@ -4,7 +4,8 @@ module TestRunner
   class OutputParser
     # Parses test stdout/stderr and returns a result hash:
     #   { status: :pass/:fail/:error/:skip, pass_count: N, fail_count: N, detail: "..." }
-    def parse(stdout, stderr, exit_code, exit_code_reliable: false)
+    # @param exit_code [Integer, nil] nil = killed by a signal
+    def parse(stdout, stderr, exit_code)
       # Normalize to valid UTF-8 — Open3 captures as binary, tests emit Unicode (✓ ✗ ✅ ❌)
       stdout = safe_encode(stdout)
       stderr = safe_encode(stderr)
@@ -16,14 +17,8 @@ module TestRunner
         detail: nil
       }
 
-      # 1. Check for crash/load errors first
-      if load_error?(stdout, stderr)
-        result[:status] = :skip
-        result[:detail] = "LoadError: missing dependency"
-        return result
-      end
-
-      if crash?(stderr)
+      # 1. Check for crash first
+      if exit_code != 0 && crash?(stderr)
         result[:status] = :error
         result[:detail] = extract_error_summary(stderr)
         return result
@@ -42,15 +37,17 @@ module TestRunner
       end
 
       # 4. Determine final status
-      result[:status] = determine_status(
-        result[:pass_count],
-        result[:fail_count],
-        exit_code,
-        exit_code_reliable
-      )
+      # A test that ended well may say that it skipped itself for a missing dependency
+      if exit_code == 0 && result[:fail_count].zero? && skipped_itself?(stdout, stderr, result[:pass_count])
+        result[:status] = :skip
+        result[:detail] = 'missing dependency'
+        return result
+      end
+
+      result[:status] = determine_status(result[:pass_count], result[:fail_count], exit_code)
 
       # 5. Build detail message
-      result[:detail] = build_detail(result, exit_code, exit_code_reliable)
+      result[:detail] = build_detail(result, exit_code)
 
       result
     end
@@ -126,35 +123,24 @@ module TestRunner
     end
 
     # ---- Status determination ----
-    def determine_status(pass_count, fail_count, exit_code, exit_code_reliable)
-      if fail_count > 0
-        :fail
-      elsif exit_code_reliable && exit_code && exit_code != 0
-        :fail
-      elsif !exit_code_reliable && exit_code && exit_code != 0 && pass_count == 0
-        # Unreliable exit code, but also no pass indicators -- likely a real error
-        :error
-      elsif pass_count > 0
-        :pass
-      elsif exit_code.nil? || exit_code == 0
-        # No assertions detected, but exited cleanly
-        :pass
-      else
-        :error
-      end
+    def determine_status(pass_count, fail_count, exit_code)
+      return :fail if fail_count > 0
+      return :pass if exit_code == 0
+
+      exit_code && pass_count > 0 ? :fail : :error
     end
 
     # ---- Detail message ----
-    def build_detail(result, exit_code, exit_code_reliable)
+    def build_detail(result, exit_code)
       case result[:status]
       when :fail
         if result[:fail_count] > 0
           "#{result[:fail_count]} assertion(s) failed"
-        elsif exit_code_reliable && exit_code && exit_code != 0
+        else
           "exit code #{exit_code}"
         end
       when :error
-        "exit code #{exit_code}, no assertions detected"
+        exit_code ? "exit code #{exit_code}, no assertions detected" : 'killed by a signal'
       when :pass
         if result[:pass_count] == 0
           "no assertions (visual/diagnostic)"
@@ -185,11 +171,11 @@ module TestRunner
         (stderr =~ /Error/ && stderr.include?("from "))
     end
 
-    def load_error?(stdout, stderr)
+    def skipped_itself?(stdout, stderr, pass_count)
       combined = "#{stdout}\n#{stderr}"
-      combined.include?("LoadError") ||
-        combined.include?("cannot load such file") ||
-        combined =~ /Skipping\s+\w+.*\.rb/i
+      return true if combined.match?(/Skipping\s+\w+.*\.rb/i)
+
+      pass_count.zero? && combined.match?(/LoadError|cannot load such file/)
     end
 
     def extract_error_summary(stderr)

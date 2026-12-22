@@ -29,7 +29,7 @@ class Post
   # Thread context is mutable (can be loaded lazily)
   attr_accessor :thread_context
 
-  # Poll support (Twitter polls via Nitter / Syndication API)
+  # Poll support (Twitter polls via Nitter)
   attr_accessor :poll_data
 
   def initialize(

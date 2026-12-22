@@ -31,7 +31,6 @@ Normální provoz zajišťuje scheduler automaticky — CLI je pro výjimečné 
 | `create_source.rb` | `bin/` | Interaktivní průvodce vytvořením zdroje |
 | `manage_source.rb` | `bin/` | Správa životního cyklu zdrojů (pause/resume/retire) |
 | `force_update_source.rb` | `bin/` | Reset source state (vynutí zpracování při příštím běhu) |
-| `retry_failed_queue.rb` | `bin/` | Ruční opakování selhavších IFTTT webhooků |
 | `health_monitor.rb` | `bin/` | Monitoring infrastruktury (Údržbot) |
 | `command_listener.rb` | `bin/` | Interaktivní příkazy přes Mastodon mentions (Údržbot) |
 | `broadcast.rb` | `bin/` | Hromadná zpráva na Mastodon účty (Tlambot) |
@@ -41,6 +40,8 @@ Normální provoz zajišťuje scheduler automaticky — CLI je pro výjimečné 
 | `instance_status.rb` | `bin/` | One-shot JSON snapshot stavu instance |
 | `zpravobot_stats.rb` | `bin/` | Týdenní digest #ZpravobotTOP10 |
 | `trending_post.rb` | `bin/` | Automatické quote posty pro trendy |
+| `build_catalog.rb` | `bin/` | Generování + upload katalogu zdrojů na Surfer |
+| `catalog_dump.rb` | `bin/` | Kontrolní výpis agregovaných dat katalogu |
 | `analyze_domain_fixes.rb` | `scripts/` | Analýza a doplnění `url_domain_fixes` dle Mastodon profilů |
 
 ---
@@ -116,19 +117,6 @@ ruby bin/force_update_source.rb ct24_twitter
 
 ---
 
-## IFTTT queue
-
-### `retry_failed_queue.rb` — ruční retry
-
-Přesune soubory z `queue/ifttt/failed/` zpět do `pending/` pro zpracování.
-Soubory s prefixem `DEAD_` jsou přeskočeny (trvalý archiv).
-
-```bash
-ruby bin/retry_failed_queue.rb
-```
-
----
-
 ## Testování (`run_tests.rb`)
 
 Centrální test runner s reportem v Markdown.
@@ -183,6 +171,12 @@ ruby bin/instance_status.rb
 
 Bluesky posty z některých zdrojů obsahují holé domény bez protokolu (`denikn.cz/clanek`).
 `url_domain_fixes` v source YAML říká systému, pro které domény doplnit `https://`.
+
+Od prosince 2026 doplňuje `https://` engine sám (`UrlProcessor#link_bare_addresses`):
+k adresám s `www.`, s cestou (`bit.ly/abc`) a k doménám malými písmeny se známou
+koncovkou (`tnlive.sk`). Názvy jako Seznam.cz nechává být. Post, který už má odkaz
+na článek, se nemění, protože Mastodon dělá náhled z první adresy v textu.
+Seznam `url_domain_fixes` je potřeba jen pro výjimky z těchto pravidel; platí vždy.
 
 `analyze_domain_fixes.rb` tuto konfiguraci automatizuje — stáhne Mastodon profily zdrojů
 a navrhne/aplikuje `url_domain_fixes` dle `web:` pole nebo bio.
@@ -298,6 +292,34 @@ ruby bin/trending_post.rb
 # Náhled bez publikace
 ruby bin/trending_post.rb --dry-run
 ```
+
+---
+
+## Katalog zdrojů (`build_catalog.rb`, `catalog_dump.rb`)
+
+Generuje statický web [katalog.zpravobot.news](https://katalog.zpravobot.news) a nahrává ho na Surfer. Spouštěno automaticky každou neděli ve 20:30 (po `zpravobot_stats.rb`). Plný popis architektury a deploye viz [`catalog.md`](catalog.md).
+
+```bash
+# Build + upload na produkci
+ruby bin/build_catalog.rb
+
+# Build + upload na test instanci
+ruby bin/build_catalog.rb --upload-test
+
+# Jen lokální build (náhled, bez tokenu)
+ruby bin/build_catalog.rb --no-upload && cd tmp/catalog && python3 -m http.server
+
+# Kontrola agregovaných dat před generací
+ruby bin/catalog_dump.rb --count
+```
+
+| Přepínač (`build_catalog.rb`) | Default | Popis |
+|---|---|---|
+| `--no-upload` | upload zapnut | Jen build do `tmp/catalog` |
+| `--upload-test` | prod | Upload na katalog-test (test token) |
+| `--no-stubs` | stuby zapnuty | Bez per-účet sdílecích stubů |
+| `--output DIR` | `tmp/catalog` | Build adresář |
+| `--test` | `false` | Schéma `zpravobot_test` |
 
 ---
 

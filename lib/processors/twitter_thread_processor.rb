@@ -12,36 +12,43 @@
 require 'net/http'
 require 'uri'
 require_relative '../utils/http_client'
-require_relative '../formatters/universal_formatter'
+require_relative '../errors'
 require_relative '../support/loggable'
 
 module Processors
   class TwitterThreadProcessor
     include Support::Loggable
     MAX_CHAIN_DEPTH = 10
+    # Chybějící díl vlákna se doplní, jen když je takhle mladý. Starší nevyšel
+    # z dobrého důvodu (účet na něj navázal po měsících, bot tehdy nebyl).
+    MAX_MISSING_AGE = 24 * 3600
+    TWITTER_EPOCH_MS = 1_288_834_974_657
+    SNOWFLAKE_MIN_LENGTH = 15
     RETRY_ATTEMPTS = 3
     RETRY_DELAYS = [1, 2, 4].freeze  # seconds
     HTTP_TIMEOUT = 10
     
-    attr_reader :state_manager, :twitter_adapter, :publisher, :nitter_instance, :url_domain
+    attr_reader :state_manager, :twitter_adapter, :nitter_instance
 
     # @param state_manager [State::StateManager] Database state manager
     # @param twitter_adapter [Adapters::TwitterAdapter] For fetching single posts
-    # @param publisher [Publishers::MastodonPublisher] For publishing missing tweets
     # @param nitter_instance [String] Nitter base URL
-    # @param url_domain [String] Domain for rewriting Twitter URLs (default from config)
-    def initialize(state_manager:, twitter_adapter:, publisher:, nitter_instance:, url_domain: nil)
+    # @param dry_run [Boolean] Chybějící tweety vlákna jen zalogovat, nepublikovat
+    #   (testovací prostředí míří na tytéž Mastodon účty jako produkce)
+    # @param publish_post [#call] (post, in_reply_to_id) → PostProcessor::Result. A missing
+    #   tweet goes the same way as any other: filter, text, media, visibility, edit detection.
+    def initialize(state_manager:, twitter_adapter:, publish_post:, nitter_instance:, dry_run: false)
       @state_manager = state_manager
       @twitter_adapter = twitter_adapter
-      @publisher = publisher
+      @publish_post = publish_post
+      @dry_run = dry_run
       @nitter_instance = nitter_instance.chomp('/')
-      @url_domain = (url_domain || Formatters::TWITTER_URL_DOMAIN).to_s.sub(%r{^https?://}, '').chomp('/')
     end
     
     # Process a tweet that might be part of a thread
     #
     # @param source_id [String] Source identifier (e.g., 'andrewofpolesia_twitter')
-    # @param post_id [String] Tweet ID from IFTTT
+    # @param post_id [String] Tweet ID
     # @param handle [String] Twitter handle
     # @return [Hash] { in_reply_to_id: String|nil, html: String|nil, is_thread: Boolean }
     def process(source_id, post_id, handle)
@@ -173,18 +180,32 @@ module Processors
           break
         end
         
+        if too_old?(tweet[:id])
+          log_info("[#{source_id}] 🧵 Chain tweet #{tweet[:id]} is too old to be published now")
+          next
+        end
+
+        if @dry_run
+          log_info("[#{source_id}] 🧵 DRY RUN - would publish missing chain tweet: #{tweet[:id]}")
+          next
+        end
+
         # Need to publish this missing tweet
         log_info("[#{source_id}] 🧵 Publishing missing chain tweet: #{tweet[:id]}")
         
         begin
           mastodon_id = publish_chain_tweet(source_id, handle, tweet[:id], last_mastodon_id)
           
-          if mastodon_id
+          if mastodon_id == :filtered
+            next
+          elsif mastodon_id
             last_mastodon_id = mastodon_id
             log_info("[#{source_id}] 🧵 Published chain tweet #{tweet[:id]} → #{mastodon_id}")
           else
             log_warn("[#{source_id}] 🧵 Failed to publish chain tweet #{tweet[:id]}, continuing...")
           end
+        rescue Zpravobot::AccountRateLimitedError
+          raise
         rescue StandardError => e
           log_error("[#{source_id}] 🧵 Error publishing chain tweet #{tweet[:id]}: #{sanitize_encoding(e.message)}")
           # Continue with chain even if one tweet fails
@@ -197,13 +218,22 @@ module Processors
       last_mastodon_id
     end
     
+    # Čas vzniku tweetu je v jeho ID; ID jiného tvaru stáří neprozradí
+    def too_old?(tweet_id)
+      return false if tweet_id.to_s.length < SNOWFLAKE_MIN_LENGTH
+
+      created_at = ((tweet_id.to_i >> 22) + TWITTER_EPOCH_MS) / 1000
+      Time.now.to_i - created_at > MAX_MISSING_AGE
+    end
+
     # Publish a single tweet from the chain
     #
     # @param source_id [String] Source identifier
     # @param handle [String] Twitter handle  
     # @param tweet_id [String] Tweet ID to publish
     # @param in_reply_to_id [String, nil] Mastodon status ID to reply to
-    # @return [String, nil] New Mastodon status ID or nil on failure
+    # @return [String, Symbol, nil] New Mastodon status ID, :filtered when the source
+    #   filter rejects the tweet, or nil on failure
     def publish_chain_tweet(source_id, handle, tweet_id, in_reply_to_id)
       # Fetch full tweet data from Nitter
       post = twitter_adapter.fetch_single_post(tweet_id)
@@ -212,33 +242,22 @@ module Processors
         log_warn("[#{source_id}] 🧵 Could not fetch tweet #{tweet_id} from Nitter")
         return nil
       end
-      
-      # Format the post (simplified - caller should provide formatter if needed)
-      # For now, we use basic formatting
-      text = format_chain_tweet(post)
-      
-      # Upload media if present
-      media_ids = upload_media(post.media) if post.media && !post.media.empty?
-      media_ids ||= []
-      
-      # Publish to Mastodon
-      result = publisher.publish(
-        text,
-        media_ids: media_ids,
-        in_reply_to_id: in_reply_to_id
-      )
-      
-      mastodon_id = result['id']
-      
-      # Record in database
-      state_manager.mark_published(
-        source_id,
-        tweet_id,
-        post_url: post.url,
-        mastodon_status_id: mastodon_id
-      )
-      
-      mastodon_id
+
+      result = @publish_post.call(post, in_reply_to_id)
+      if result.rate_limited?
+        raise Zpravobot::AccountRateLimitedError.new('Rate limited while publishing a thread', retry_after: 60)
+      end
+      return result.mastodon_id if result.mastodon_id # also an edited tweet that is already out
+
+      if result.skipped?
+        log_info("[#{source_id}] 🧵 Chain tweet #{tweet_id} not published: #{result.skipped_reason}")
+        return :filtered
+      end
+
+      log_warn("[#{source_id}] 🧵 Chain tweet #{tweet_id} failed: #{result.error}")
+      nil
+    rescue Zpravobot::AccountRateLimitedError
+      raise
     rescue StandardError => e
       log_error("[#{source_id}] 🧵 publish_chain_tweet failed: #{sanitize_encoding(e.message)}")
       nil
@@ -252,43 +271,6 @@ module Processors
       str.encode('UTF-8', str.encoding, invalid: :replace, undef: :replace, replace: '?')
     end
 
-    # Basic formatting for chain tweets
-    # Full formatting is handled by the main adapter
-    #
-    # @param post [Post] Post object
-    # @return [String] Formatted text
-    def format_chain_tweet(post)
-      text = sanitize_encoding(post.text || '')
-
-      # Add source URL at the end
-      url = post.url&.gsub(/twitter\.com|x\.com/, @url_domain)
-      
-      if url && !text.include?(url)
-        text = "#{text}\n\n#{url}"
-      end
-      
-      text.strip
-    end
-    
-    # Upload media attachments
-    #
-    # @param media [Array<Media>] Media objects
-    # @return [Array<String>] Media IDs
-    def upload_media(media)
-      # Skip non-uploadable types
-      uploadable = media.reject { |m| m.type == 'link_card' }
-      uploadable = uploadable.reject { |m| m.type == 'video_thumbnail' && media.any? { |o| o.type == 'video' } }
-      uploadable = uploadable.select(&:url)
-
-      return [] if uploadable.empty?
-
-      media_items = uploadable.map do |m|
-        { url: m.url, description: m.alt_text }
-      end
-
-      publisher.upload_media_parallel(media_items)
-    end
-    
     # Fetch Nitter HTML with retry logic
     #
     # @param handle [String] Twitter handle
@@ -304,6 +286,7 @@ module Processors
           log_debug("Fetching #{url} (attempt #{attempt + 1}/#{RETRY_ATTEMPTS})")
 
           response = HttpClient.get(url,
+            headers: { 'Cookie' => HttpClient::NITTER_VIDEO_COOKIE },
             open_timeout: HTTP_TIMEOUT,
             read_timeout: HTTP_TIMEOUT)
 

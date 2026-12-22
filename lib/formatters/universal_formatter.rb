@@ -20,12 +20,14 @@
 
 require_relative '../utils/hash_helpers'
 require_relative '../utils/format_helpers'
+require_relative '../utils/url_parts'
+require_relative 'quote_block'
 
 module Formatters
   # Default Twitter URL domain and rewrite domains
   # Sourced from config/global.yml twitter section; these are compile-time fallbacks
-  TWITTER_URL_DOMAIN = 'xcancel.com'
-  TWITTER_REWRITE_DOMAINS = %w[twitter.com x.com nitter.net].freeze
+  TWITTER_URL_DOMAIN = 'x.com'
+  TWITTER_REWRITE_DOMAINS = %w[twitter.com x.com xn.zpravobot.news xcancel.com nitter.net].freeze
 
   class UniversalFormatter
     # Default configuration (can be overridden per-source)
@@ -65,12 +67,12 @@ module Formatters
       
       # === Content ===
       max_length: 500,
-      include_quoted_text: false,
-      quoted_text_max_chars: 80,
+      include_quoted_text: false,       # Citovaný tweet vypsat pod komentář (viz QuoteBlock)
       
       # === RSS/YouTube specific ===
       show_title_as_content: false,
       combine_title_and_content: false,
+      title_as_fallback: false,         # Bez textu vypsat titulek (RSS články)
       title_separator: ' — ',
       
       # === Source ===
@@ -84,13 +86,14 @@ module Formatters
     # Platform-specific defaults
     #
     # truncation_indicator gating: PostProcessor#mark_source_truncation reads this
-    # to decide whether to detect source-side truncation (Syndication ~280, IFTTT 257)
+    # to decide whether to detect source-side truncation (~280 chars)
     # and append `…`. ON for Twitter (sources truncate); OFF for Bluesky/RSS/YouTube
     # (sources deliver full content). Threshold matches the upstream cut point.
     PLATFORM_DEFAULTS = {
       twitter: {
         prefix_repost: '𝕏🔁',
         prefix_quote: '𝕏💬',
+        include_quoted_text: true,
         prefix_post_text: "\n",
         prefix_post_url: "\n",
         url_domain: TWITTER_URL_DOMAIN,
@@ -189,6 +192,9 @@ module Formatters
       text = rewrite_urls(text, config)
       text = move_url_to_end(text) if config[:move_url_to_end]
 
+      # Článek bez perexu: aspoň titulek, jinak by vyšel jen holý odkaz
+      text = post.title.to_s.strip if config[:title_as_fallback] && text.to_s.strip.empty? && !generic_title?(post.title)
+
       # Poll handling: append poll block to text before composing output
       if post.poll_data
         text += format_poll(post.poll_data)
@@ -255,6 +261,8 @@ module Formatters
         parts << "#{config[:prefix_post_text]}#{text}"
       end
       
+      parts << quoted_block(post, config)
+
       # Video handling
       if post.has_video
         return format_video_with_header(parts, post, config)
@@ -264,6 +272,22 @@ module Formatters
       compose_output(parts, link_url, config, post: post, source_url: post.url)
     end
 
+    # The quoted tweet in full, under its author's name (see QuoteBlock)
+    # @return [String, nil] Block starting with a newline, or nil if there is nothing to quote
+    def quoted_block(post, config)
+      return nil unless config[:include_quoted_text] && post.quoted_post.respond_to?(:[])
+
+      text = (post.quoted_post[:text] || post.quoted_post['text']).to_s.strip
+      return nil if text.empty?
+
+      author = extract_quoted_author(post.quoted_post)
+      text = format_mentions(text, config, skip: author)
+      text = rewrite_urls(text, config)
+      mention = format_single_mention(author, config[:mentions] || {}) unless author == 'unknown'
+      name = post.quoted_post[:author_name] || post.quoted_post['author_name']
+      "\n#{QuoteBlock.build(text, name: name, mention: mention)}"
+    end
+
     # Quote (s headerem)
     # Format: {header}\n{prefix_post_text}{text}\n{url_prefix}{post_url}
     def format_quote(post, config)
@@ -271,14 +295,21 @@ module Formatters
       
       quoted_author = extract_quoted_author(post.quoted_post)
       
-      # Header: "Source 𝕏💬 https://xcancel.com/quoted_author:"
+      # Header: "Source 𝕏💬 @quoted_author:", or "Source 𝕏💬:" when the quotation
+      # below names its author itself
+      is_self = self_quote?(post, quoted_author)
+      quote = quoted_block(post, config)
+      # A feed brings posts of many authors, its own name would not say whose this one is
+      source = author_label(post.author) if config[:show_author_header] && post.author&.username
+      source ||= config[:source_name] || post.author&.username || 'unknown'
       header = build_header(
-        source: config[:source_name] || post.author&.username || 'unknown',
+        source: source,
         prefix: config[:prefix_quote],
         target: quoted_author,
-        is_self: self_quote?(post, quoted_author),
+        is_self: is_self,
         config: config
       )
+      header = "#{source} #{config[:prefix_quote]}:" if quote && !is_self
       parts << header
       
       # Comment text s prefix_post_text
@@ -290,6 +321,8 @@ module Formatters
         parts << "#{config[:prefix_post_text]}#{text}"
       end
       
+      parts << quote
+
       # Video handling — pouze pro Tier 3 (force_read_more).
       # Pro Tier 1.5/2 video je příloha, ale post URL přidáváme vždy přes compose_output níže
       # (quote tweet = odkaz na kontext je důležitý i bez videa v textu).
@@ -450,26 +483,34 @@ module Formatters
     end
 
     # Build author header for feed sources (regular posts)
-    # Format: "{display_name} (@{handle}) {platform_emoji}:"
+    # Format: "{display_name} ({profile link or @handle}) {platform_emoji}:"
     # @param author [Author] Post author
     # @param config [Hash] Configuration
     # @return [String, nil] Header line or nil
     def build_author_header(author, config)
-      display_name = author.display_name || author.username
-      handle = author.username
-      return nil unless handle
+      return nil unless author.username
 
       platform_emoji = config[:platform_emoji] || ''
 
       emoji_part = platform_emoji.empty? ? '' : " #{platform_emoji}"
-      "#{display_name} (@#{handle})#{emoji_part}:"
+      "#{author_label(author)}#{emoji_part}:"
+    end
+
+    # The author's name with a link to the profile. Mastodon only links whole addresses,
+    # and it shows this one as the bare handle: *.bsky.social leads to the profile.
+    # Handles on other domains lead to the author's own site, so they get the full address.
+    def author_label(author)
+      handle = author.username
+      link = handle.end_with?('.bsky.social') ? "https://#{handle}" : author.url.to_s
+      link = "@#{handle}" if link.empty? || handle.end_with?('.invalid')
+      "#{author.display_name || handle} (#{link})"
     end
 
     def build_thread_indicator(post, config)
       return nil unless config.dig(:thread_handling, :show_indicator) != false
 
       # Pouze prefix emoji, bez pozice/total
-      # U IFTTT webhooků nevíme kolik postů thread bude mít
+      # Počet postů vlákna předem neznáme
       config[:prefix_thread]
     end
 
@@ -565,7 +606,7 @@ module Formatters
     def move_url_to_end(text)
       return text if text.nil? || text.empty?
       
-      if text =~ /^(https?:\/\/\S+)\s+(.+)$/m
+      if text =~ /\A(https?:\/\/\S+)\s+(.+)\z/m
         "#{$2.strip}\n\n#{$1}"
       else
         text
@@ -647,8 +688,8 @@ module Formatters
       normalized = url.downcase
       # Remove trailing punctuation (., !, ?, etc.)
       normalized = normalized.sub(/[.,;:!?…]+$/, '')
-      # Remove query params
-      normalized = normalized.sub(/\?.*$/, '')
+      # Remove query params, except those that say which page it is
+      normalized = normalized.sub(/\?.*$/, '') + Utils::UrlParts.page_query(normalized)
       # Remove protocol
       normalized = normalized.sub(%r{^https?://}, '')
       # Remove www. prefix
@@ -807,6 +848,11 @@ module Formatters
     # ===========================================
     # Helpers
     # ===========================================
+
+    # Titulky, které rss.app a Truth Social vyrobí k postu bez textu
+    def generic_title?(title)
+      title.to_s.match?(/\sPosted\s*\z|\A\w+ post from /)
+    end
 
     def needs_title_handling?(post, config)
       return false unless post.title

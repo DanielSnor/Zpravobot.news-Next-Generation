@@ -6,15 +6,16 @@ require_relative 'checks/log_analysis_check'
 require_relative 'checks/webhook_check'
 require_relative 'checks/nitter_check'
 require_relative 'checks/nitter_accounts_check'
-require_relative 'checks/queue_check'
 require_relative 'checks/processing_check'
 require_relative 'checks/mastodon_check'
 require_relative 'checks/problematic_sources_check'
 require_relative 'checks/runner_health_check'
 require_relative 'checks/recurring_warnings_check'
-require_relative 'checks/ifttt_activity_check'
+require_relative 'source_watch'
 
 class HealthMonitor
+  # IFTTT checks (activity, queue) are gone: Twitter runs via Nitter polling.
+  # The webhook server stays for the tlambot broadcast, so WebhookCheck stays.
   def initialize(config)
     @config = config
     @checks = [
@@ -22,10 +23,8 @@ class HealthMonitor
       HealthChecks::LogAnalysisCheck.new(config),
       HealthChecks::RecurringWarningsCheck.new(config),
       HealthChecks::WebhookCheck.new(config),
-      HealthChecks::IftttActivityCheck.new(config),
       HealthChecks::NitterCheck.new(config),
       HealthChecks::NitterAccountsCheck.new(config),
-      HealthChecks::QueueCheck.new(config),
       HealthChecks::ProcessingCheck.new(config),
       HealthChecks::MastodonCheck.new(config),
       HealthChecks::ProblematicSourcesCheck.new(config),
@@ -231,34 +230,41 @@ class HealthMonitor
     end
   end
 
-  def format_heartbeat(results)
-    lines = []
-    lines << "\u{1F527} \u00dadr\u017ebot hl\u00e1s\u00ed [#{Time.now.strftime('%Y-%m-%d %H:%M')}]"
-    lines << ""
-    lines << "\u2705 V\u0161echny syst\u00e9my b\u011b\u017e\u00ed norm\u00e1ln\u011b."
-    lines << ""
-
-    results.each do |result|
-      next unless result.ok?
-      next if result.name == 'Problematic Sources'
-      lines << "\u2022 #{result.name}: #{result.message}"
-    end
+  # Ranní souhrn: stav, co přes den samo odeznělo a které zdroje ztichly
+  # @param episodes [Array<Hash>] AlertStateManager#quiet_episodes
+  # @param silent [Array<Hash>] SourceWatch#silent (jen nově ztichlé)
+  # @param silent_total [Integer] kolik zdrojů mlčí celkem
+  def format_heartbeat(results, episodes: [], silent: [], silent_total: 0)
+    ok, problems = results.partition(&:ok?)
+    lines = ["\u{1F527} Údržbot hlásí [#{Time.now.strftime('%Y-%m-%d %H:%M')}]", '']
+    lines << (problems.empty? ? '✅ Všechny systémy běží normálně.' : '⚠️ Něco není v pořádku:')
+    problems.each { |r| lines << "#{r.icon} #{r.name}: #{r.message}" }
+    lines << ''
+    ok.each { |r| lines << "• #{r.name}: #{r.message}" unless r.name == 'Problematic Sources' }
 
     problematic = results.find { |r| r.name == 'Problematic Sources' }
-    if problematic && problematic.details.is_a?(Array) && problematic.details.any?
-      lines << ""
-      lines << "\u{1F4CB} Zdroje vy\u017eaduj\u00edc\u00ed pozornost:"
-      problematic.details.first(10).each do |source|
-        lines << "   \u2022 #{source}"
-      end
-      lines << ""
-      lines << "\u{1F4CE} V\u0161echny: psql \"$CLOUDRON_POSTGRESQL_URL\" -c \"SET search_path TO #{@config[:database][:schema]}; SELECT * FROM source_state WHERE error_count > 0 OR last_success < NOW() - '24h'::interval\""
+    if problematic&.details.is_a?(Array) && problematic.details.any?
+      lines << '' << "\u{1F4CB} Zdroje s chybami:"
+      problematic.details.first(10).each { |source| lines << "   • #{source}" }
     end
 
-    lines << ""
-    lines << "#\u00fadr\u017ebot #zpravobot"
+    if episodes.any?
+      lines << '' << "\u{1F319} Za 24 hodin samo odeznělo:"
+      episodes.each { |e| lines << "   • #{e[:name]}: #{e[:count]}×, nejdéle #{format_duration_human(e[:longest_minutes])}" }
+    end
 
-    lines.join("\n")
+    if silent.any?
+      lines << '' << "\u{1F507} Nově ztichlé zdroje:"
+      silent.each { |s| lines << "   • #{SourceWatch.describe_silent(s)}" }
+    end
+    lines << "Ztichlých celkem: #{silent_total} (příkaz: ticho)" if silent_total > silent.size
+
+    shorten(lines << '' << '#údržbot #zpravobot')
+  end
+
+  def shorten(lines)
+    content = lines.join("\n")
+    content.length > 2400 ? "#{content[0..2350]}\n\n[...zkráceno]\n#údržbot #zpravobot" : content
   end
 
   def post_to_mastodon(content, visibility: 'private')

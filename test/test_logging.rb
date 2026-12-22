@@ -136,6 +136,33 @@ test_no_error("MultiLogger handles error") do
 end
 
 # =============================================================================
+# stdout redirected into the log file (cron_zbnw.sh >> runner_YYYYMMDD.log)
+# =============================================================================
+section("stdout redirected into the log file")
+
+# Child process: Logging.setup with stdout pointing where `out` says, one line logged.
+run_child = lambda do |name, out|
+  child = <<~RUBY
+    require 'logging'
+    Logging.setup(name: #{name.inspect}, dir: #{test_dir.inspect})
+    Logging.info('marker-line')
+  RUBY
+  pid = Process.spawn(RbConfig.ruby, '-I', File.expand_path('../lib', __dir__), '-e', child,
+                      out: out, err: IO::NULL)
+  Process.wait(pid)
+end
+daily = ->(name) { File.join(test_dir, "#{name}_#{Date.today.strftime('%Y%m%d')}.log") }
+count_marker = ->(path) { File.exist?(path) ? File.read(path).scan('marker-line').size : 0 }
+
+run_child.call('dup_same', [daily.call('dup_same'), 'a'])
+test("stdout into the same daily file: each line written once", 1, count_marker.call(daily.call('dup_same')))
+
+other = File.join(test_dir, 'cron_wrapper.log')
+run_child.call('dup_other', [other, 'a'])
+test("stdout into another file: line still echoed there", 1, count_marker.call(other))
+test("stdout into another file: daily file has the line too", 1, count_marker.call(daily.call('dup_other')))
+
+# =============================================================================
 # DEFAULT_KEEP_DAYS constant
 # =============================================================================
 section("Constants")

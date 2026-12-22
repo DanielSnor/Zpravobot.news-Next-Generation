@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative '../utils/url_parts'
+
 module Processors
   # URL Processor for cleaning and normalizing URLs in content
   #
@@ -55,8 +57,14 @@ module Processors
 	# Matches: "https://domain/path…" or "https://domain/.../page..."
 	TRUNCATED_URL_REGEX = %r{https?://[^\s]*#{ELLIPSIS_PATTERN}[^\s]*}i.freeze
 
-	# URL without protocol but with ellipsis (e.g., "www.example.c…" or "www.example.c...")
-	TRUNCATED_URL_NO_PROTO_REGEX = /(?:www\.)?[a-zA-Z0-9][a-zA-Z0-9-]*\.[a-zA-Z0-9][^\s]*#{ELLIPSIS_PATTERN}[^\s]*/i.freeze
+	# URL without protocol but with ellipsis (e.g., "www.example.c…" or "example.com/pa...").
+	# It needs "www." or a path: "ve 20.15…", "verze 2.0…" and "@ucet@twitter.com…" are text.
+	TRUNCATED_URL_NO_PROTO_REGEX = %r{
+	  (?<![\p{L}\p{N}@._/-])(?:
+		www\.[^\s]*?#{ELLIPSIS_PATTERN} |
+		(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}/[^\s]*?#{ELLIPSIS_PATTERN}
+	  )[^\s]*
+	}ix.freeze
 
 	# Protocol fragment patterns (partial URLs like "http…" or "https...")
 	PROTOCOL_FRAGMENT_REGEX = /\bhttps?(?:\u2026|\.{2,})/i.freeze
@@ -87,6 +95,29 @@ module Processors
 	# Example: "1158226-trump-chce-od-krajin-miliar…"
 	ORPHAN_SLUG_FRAGMENT_REGEX = /(?<=\s|^)\d+(?:-[a-zA-Z0-9]+){2,}[a-zA-Z0-9-]*#{ELLIPSIS_PATTERN}/i.freeze
 
+	# ==========================================================================
+	# ADDRESSES WITHOUT https:// (Mastodon makes links only of those with it)
+	# ==========================================================================
+	# TLDs a bare name is trusted with ("tnlive.sk"), and those that need a path
+	# ("bit.ly/abc") because they are also words or abbreviations.
+	BARE_TLDS = 'cz|sk|com|org|net|eu|tv|info|news|online|shop|app|io'
+	PATH_TLDS = "#{BARE_TLDS}|ai|at|be|ch|co|de|es|fm|fr|gg|gl|is|it|li|link|live|ly|me|media|nl|pl|ru|sh|store|to|ua|uk|us"
+	BARE_HOST = '(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+'
+	BARE_START = '(?<![\p{L}\p{N}@$#&=._/-])'
+	BARE_END = '(?![\p{L}\p{N}@_-]|\.[\p{L}\p{N}]|/\S)'
+
+	# "www.x.cz", "x.cz/page" in any case; "x.cz" only in lower case, "Seznam.cz" is a name
+	BARE_ADDRESS_REGEX = %r{
+	  #{BARE_START}(?:
+		(?i:www\.#{BARE_HOST}[a-z]{2,}(?:/[^\s…]*+(?!…))?#{BARE_END}) |
+		(?i:#{BARE_HOST}(?:#{PATH_TLDS})/[\p{L}\p{N}][^\s…]*+)(?!…) |
+		(?=[a-z0-9.-]*[a-z][a-z0-9-]*\.[a-z]+#{BARE_END})#{BARE_HOST}(?:#{BARE_TLDS})/?#{BARE_END}
+	  )
+	}x.freeze
+
+	# Links that say nothing in a preview, so another address may come before them
+	NO_PREVIEW_REGEX = %r{\Ahttps?://(?:[a-z0-9-]+\.)*(?:facebook|instagram|threads|twitter|x)\.(?:com|net)(?:[/?]|\z)}i.freeze
+
 	def initialize(no_trim_domains: nil, config: nil, domain_rewrites: nil)
 	  @no_trim_domains = no_trim_domains || load_from_config(config) || DEFAULT_NO_TRIM_DOMAINS
 	  @no_trim_domains = @no_trim_domains.map(&:downcase)
@@ -105,7 +136,9 @@ module Processors
 	  #    This converts "..." to "…" for consistent processing
 	  result = normalize_ellipsis(result)
 
-	  # 1. Remove truncated URLs (must be before URL encoding)
+	  result = separate_glued_urls(result)
+
+	  # 1. Remove truncated URLs
 	  result = remove_truncated_urls(result) if has_truncated_url?(result)
 
 	  # 2. Process remaining URLs (trim query params)
@@ -121,10 +154,10 @@ module Processors
 	  result = result.gsub(/\u2026+/, '…')
 
 	  # 6. Clean up whitespace before ellipsis (e.g., "text  …" -> "text …")
-	  result = result.gsub(/\s+…/, ' …')
+	  result = result.gsub(/[ \t]+…/, ' …')
 
 	  # 7. Clean up trailing ellipsis with only whitespace before it
-	  result = result.sub(/\s{2,}…\s*$/, ' …')
+	  result = result.sub(/[ \t]{2,}…\s*$/, ' …')
 
 	  result.strip
 	end
@@ -144,15 +177,7 @@ module Processors
 	  # Rewrite alternative frontend domains (e.g., piped.video → youtube.com)
 	  url = rewrite_domain(url)
 
-	  # Check if domain should skip trimming
-	  if should_preserve_query?(url)
-		# Just encode ampersands for these domains
-		encode_ampersands(url)
-	  else
-		# Remove query params and encode
-		trimmed = trim_query_params(url)
-		encode_ampersands(trimmed)
-	  end
+	  should_preserve_query?(url) ? url : trim_query_params(url)
 	end
 
 	# Check if text contains truncated URLs or orphan URL fragments
@@ -208,7 +233,8 @@ module Processors
 	  result = result.gsub(/\u2026+/, '…')
 
 	  # Clean up double spaces that may result from URL removal
-	  result = result.gsub(/\s+/, ' ')
+	  result = result.gsub(/[ \t]+/, ' ')
+	  result = result.gsub(/ ?\n ?/, "\n")
 
 	  result.strip
 	end
@@ -220,19 +246,20 @@ module Processors
 	  return false if text.nil? || text.empty?
 
 	  # URL ending with dot: "https://www.instagram."
-	  return true if text.match?(%r{https?://[^\s]*\.$})
+	  text = text.rstrip
+	  return true if text.match?(%r{https?://[^\s]*\.\z})
 
 	  # Very short domain: "https://www" or "https://in"
-	  return true if text.match?(%r{https?://[a-zA-Z]{1,4}$})
+	  return true if text.match?(%r{https?://[a-zA-Z]{1,4}\z})
 
 	  # Incomplete TLD (1-2 chars): "https://instagram.c"
-	  return true if text.match?(%r{https?://[a-zA-Z0-9-]+\.[a-zA-Z]{1,2}$})
+	  return true if text.match?(%r{https?://[a-zA-Z0-9-]+\.[a-zA-Z]{1,2}\z})
 
 	  # Incomplete after www: "https://www.inst"
-	  return true if text.match?(%r{https?://www\.[a-zA-Z0-9-]{1,10}$})
+	  return true if text.match?(%r{https?://www\.[a-zA-Z0-9-]{1,10}\z})
 
 	  # Short path segment: "https://domain.com/ab"
-	  return true if text.match?(%r{https?://[^\s]+/[a-zA-Z]{1,2}$})
+	  return true if text.match?(%r{https?://[^\s]+/[a-zA-Z]{1,2}\z})
 
 	  # Protocol fragments: "http…" "https…" "http..." "https..."
 	  return true if text.match?(PROTOCOL_FRAGMENT_REGEX)
@@ -249,7 +276,7 @@ module Processors
 	  result = text.dup
 
 	  # Remove protocol fragments with ellipsis first
-	  result = result.gsub(PROTOCOL_FRAGMENT_REGEX, '')
+	  result = result.gsub(PROTOCOL_FRAGMENT_REGEX, '').rstrip
 
 	  # Find last URL protocol
 	  http_index = result.rindex('http://')
@@ -265,6 +292,9 @@ module Processors
 
 	  # Extract potential URL
 	  potential_url = result[url_start_index..]
+
+	  # Text goes on after the URL, so nothing cut it
+	  return result.strip if potential_url.match?(/\s/)
 
 	  # Strip trailing sentence punctuation before completeness check —
 	  # apply_domain_fixes may produce "https://foo.cz." where the dot is a sentence terminator, not part of the URL
@@ -291,7 +321,7 @@ module Processors
 	
 	  # Find URL at the very end of text (with optional preceding newlines)
 	  # This ensures we're working with the actual trailing URL, not using rindex
-	  trailing_match = text.match(/([\r\n]+)(https?:\/\/[^\s]+)\s*$/)
+	  trailing_match = text.match(/([\r\n]+)(https?:\/\/[^\s]+)\s*\z/)
 	  return text unless trailing_match
 	  
 	  trailing_newlines = trailing_match[1]
@@ -352,7 +382,7 @@ module Processors
 		# Match domain + any subdomains (e.g., "chmi.cz" matches "vystrahy-cr.chmi.cz")
 		# Negative lookbehind excludes: alphanumeric, slash, colon, at sign
 		subdomain_pattern = '(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)*'
-		pattern = /(?<![a-zA-Z0-9\/\/:@])(#{subdomain_pattern}#{Regexp.escape(domain)})(\/[^\s]*|(?=[\s,;:.!?\)\]"]|$))/i
+		pattern = /(?<![a-zA-Z0-9\/\/:@._-])(#{subdomain_pattern}#{Regexp.escape(domain)})(\/[^\s]*|(?=[\s,;:.!?\)\]"]|$))/i
 		result = result.gsub(pattern) do |_match|
 		  matched_domain = Regexp.last_match(1)
 		  path = Regexp.last_match(2) || ''
@@ -366,6 +396,22 @@ module Processors
 	  end
 	  
 	  result
+	end
+
+	# Prepend https:// to addresses written without it.
+	# Mastodon previews the first link of a post, so a post that already has a link
+	# worth a preview (an article) stays as it is.
+	# @param text [String]
+	# @return [String]
+	def link_bare_addresses(text)
+	  return text if text.nil? || text.empty?
+
+	  return text if text.scan(URL_REGEX).any? { |url| !url.match?(NO_PREVIEW_REGEX) }
+
+	  # Existing links are matched first and stay untouched
+	  text.gsub(/#{URL_REGEX}|#{BARE_ADDRESS_REGEX}/) do |match|
+		match.match?(%r{\Ahttps?://}i) ? match : "https://#{match}"
+	  end
 	end
 
 	private
@@ -408,18 +454,32 @@ module Processors
 	  url[0...query_index]
 	end
 
-	# Encode ampersands in URL for safe use
-	def encode_ampersands(url)
-	  return '' if url.nil? || url.empty?
-
-	  url.gsub('&', '%26')
-	end
-
 	# Process all URLs in text
 	def process_urls_in_text(text)
-	  text.gsub(URL_REGEX) do |url|
-		process_url(url)
+	  text.gsub(URL_REGEX) do |match|
+		url, punctuation = split_punctuation(match)
+		processed = process_url(url)
+		processed.empty? ? '' : "#{processed}#{punctuation}"
 	  end
+	end
+
+	# "(https://a.cz/x?utm_source=y)," - the bracket and the comma are not the address,
+	# trimming the query must not take them away. Brackets opened in the address stay.
+	def split_punctuation(match)
+	  url = match.dup
+	  loop do
+		last = url[-1]
+		closes = ')]'.include?(last) && url.count(last) > url.count(last == ')' ? '(' : '[')
+		break unless closes || '.,;:!"\'”“»'.include?(last)
+
+		url = url[0...-1]
+	  end
+	  [url, match[url.length..]]
+	end
+
+	# "…konec věty.https://a.cz" → a space before the address
+	def separate_glued_urls(text)
+	  text.gsub(%r{(?<!\S)(\S*?[\p{L}\p{N}.!?…)"”“])(?=https?://)}) { $1.include?('://') ? $1 : "#{$1} " }
 	end
 
 	# Normalize URL for comparison (deduplication)
@@ -429,10 +489,11 @@ module Processors
 	  normalized = url.downcase
 	  # Remove trailing punctuation
 	  normalized = normalized.sub(/[.,;:!?]+$/, '')
-	  # Remove query params
+	  # Remove query params, except those that say which page it is
+	  page_query = Utils::UrlParts.page_query(normalized)
 	  normalized = trim_query_params(normalized)
 	  # Remove trailing slash
-	  normalized = normalized.sub(%r{/+$}, '')
+	  normalized = normalized.sub(%r{/+$}, '') + page_query
 	  # Remove protocol for comparison
 	  normalized = normalized.sub(%r{^https?://}, '')
 	  normalized

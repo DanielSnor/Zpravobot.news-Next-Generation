@@ -7,8 +7,8 @@
 
 $LOAD_PATH.unshift File.expand_path('../lib', __dir__)
 require_relative '../lib/adapters/twitter_adapter'
-require_relative '../lib/adapters/twitter_nitter_adapter'
 require_relative '../lib/adapters/bluesky_adapter'
+require_relative '../lib/utils/tco_expander'
 require_relative '../lib/adapters/rss_adapter'
 require_relative '../lib/adapters/youtube_adapter'
 
@@ -127,7 +127,7 @@ test("fix_media_url: nil returns nil", nil, tw_media.send(:fix_media_url, nil))
 # =============================================================================
 # TWITTER NITTER ADAPTER
 # =============================================================================
-section("Utils::TcoExpander: ellipsis stripping (used by TwitterNitterAdapter)")
+section("Utils::TcoExpander: ellipsis stripping")
 
 # Stub HttpClient.head to capture what URL it receives and return a redirect
 original_head = HttpClient.method(:head)

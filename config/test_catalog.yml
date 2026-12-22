@@ -5,10 +5,10 @@
 # Categories: unit, network, e2e, db
 #
 # Tags: offline, bluesky, twitter, rss, youtube, facebook,
-#       nitter, syndication, mastodon, interactive, visual,
+#       nitter, mastodon, interactive, visual,
 #       diagnostic, publish, processor, formatter, config, ifttt
 #
-# exit_code_reliable: true if the test correctly exits 1 on failure
+# A test must exit non-zero on failure; exit 0 with a failed assertion in the output also counts as failed.
 # interactive: true if the test reads from stdin (excluded by default)
 # args: optional CLI arguments to pass to the test
 # timeout: optional per-test timeout override (seconds)
@@ -30,168 +30,168 @@ tests:
     file: test/test_content_processor.rb
     category: unit
     tags: [offline, processor]
-    exit_code_reliable: true
     description: "ContentProcessor trimming and boundary detection"
 
   test_html_cleaner:
     file: test/test_html_cleaner.rb
     category: unit
     tags: [offline, processor]
-    exit_code_reliable: true
     description: "HTML entity decoding and tag stripping"
+
+  test_catalog_aggregator:
+    file: test/test_catalog_aggregator.rb
+    category: unit
+    tags: [offline, config]
+    description: "Catalog DataAggregator: zdroj-merge, filtrování, fallbacky"
+
+  test_catalog_posts_collector:
+    file: test/test_catalog_posts_collector.rb
+    category: unit
+    tags: [offline, config]
+    description: "Catalog PostsCollector: row→záznam mapping, sekce, skokani"
 
   test_url_processor:
     file: test/test_url_processor.rb
     category: unit
     tags: [offline, processor]
-    exit_code_reliable: true
     description: "URL param trimming, truncation detection, dedup"
 
   test_facebook_processor:
     file: test/test_facebook_processor.rb
     category: unit
     tags: [offline, processor, facebook]
-    exit_code_reliable: true
     description: "Facebook em-dash duplicate removal"
 
   test_instagram_processor:
     file: test/test_instagram_processor.rb
     category: unit
     tags: [offline, processor, instagram]
-    exit_code_reliable: true
     description: "InstagramProcessor: emoji splits, exclamation title, flag list, dash list, hashtag block, quote breaks, RSS.app artifacts"
 
   test_threads_processor:
     file: test/test_threads_processor.rb
     category: unit
     tags: [offline, processor, threads]
-    exit_code_reliable: true
     description: "ThreadsProcessor: emoji splits, exclamation title, hashtag block, quote breaks"
 
   test_social_processors_fixtures:
     file: test/test_social_processors_fixtures.rb
     category: unit
     tags: [offline, processor, facebook, instagram]
-    exit_code_reliable: true
     description: "Regression na real-world RSS.app feedech: smoke, idempotence, pevná očekávání pro klíčové vzorky (U+FFFD, @-mention bug, sponsored-by)"
 
   test_bio_formatting:
     file: test/test_bio_formatting.rb
     category: unit
     tags: [offline, syncer]
-    exit_code_reliable: true
     description: "Bio formatting: TcoExpander, enrich_mentions_config, format_bio_text (Twitter t.co + mention rewrite, Bluesky, mentions none)"
 
   test_fb_truncated_urls:
     file: test/test_fb_truncated_urls.rb
     category: unit
     tags: [offline, processor, facebook]
-    exit_code_reliable: true
     description: "Facebook truncated URL handling"
 
   test_edit_detection:
     file: test/test_edit_detection.rb
     category: unit
     tags: [offline, processor]
-    exit_code_reliable: true
     description: "Edit detection with mock state manager"
+
+  test_edit_detection_accounts:
+    file: test/test_edit_detection_accounts.rb
+    category: unit
+    tags: [offline, processor, config]
+    description: "Detekce úprav jen v rámci Mastodon účtu, filtr platí i pro úpravy"
+
+  test_edit_detection_links:
+    file: test/test_edit_detection_links.rb
+    category: unit
+    tags: [offline, processor]
+    description: "Posty s jiným odkazem, bez vlastního textu a krátké popisky po dlouhém postu se nepřepisují"
 
   test_video_tweet_text:
     file: test/test_video_tweet_text.rb
     category: unit
     tags: [offline, formatter, twitter]
-    exit_code_reliable: true
     description: "Video tweet text extraction patterns"
 
   test_content_filter:
     file: test/test_content_filter.rb
     category: unit
     tags: [offline, processor]
-    exit_code_reliable: false
     description: "Content filter: banned phrases, regex, OR/AND/NOT"
 
   test_post_processor:
     file: test/test_post_processor.rb
     category: unit
     tags: [offline, processor]
-    exit_code_reliable: false
     description: "PostProcessor pipeline with mocks"
 
   test_media_count_overflow:
     file: test/test_media_count_overflow.rb
     category: unit
     tags: [offline, processor, twitter, nitter]
-    exit_code_reliable: true
     description: "Media count overflow: parser dedup + upload guard (MAX_MEDIA_COUNT)"
 
   test_domain_suffix:
     file: test/test_domain_suffix.rb
     category: unit
     tags: [offline, formatter]
-    exit_code_reliable: false
     description: "Domain suffix matching in mentions"
-
-  test_domain_fixes:
-    file: test/test_domain_fixes.rb
-    category: unit
-    tags: [offline, processor]
-    exit_code_reliable: false
-    description: "URL domain fix rules (old vs new)"
-
-  test_url_domain_fixes:
-    file: test/test_url_domain_fixes.rb
-    category: unit
-    tags: [offline, processor]
-    exit_code_reliable: false
-    description: "URL domain fix integration"
 
   test_repost_quote_format:
     file: test/test_repost_quote_format.rb
     category: unit
     tags: [offline, formatter]
-    exit_code_reliable: true
     description: "Repost and quote tweet formatting"
 
   test_max_length_fix:
     file: test/test_max_length_fix.rb
     category: unit
     tags: [offline, formatter]
-    exit_code_reliable: true
     description: "Max length enforcement in formatters"
 
-  test_truncation:
-    file: test/test_truncation.rb
+  test_truncation_detector:
+    file: test/test_truncation_detector.rb
     category: unit
-    tags: [offline, formatter, twitter]
-    exit_code_reliable: false
-    description: "Smart truncation for 500-char limit"
+    tags: [offline, processor]
+    description: "TruncationDetector: rozpoznání uťatého textu (note_tweet, indikátory)"
+
+  test_truncation_indicator_integration:
+    file: test/test_truncation_indicator_integration.rb
+    category: unit
+    tags: [offline, processor, formatter]
+    description: "Unifikovaná indikace uťatého textu skrz PostProcessor + UniversalFormatter"
+
+  test_nitter_text_integrity:
+    file: test/test_nitter_text_integrity.rb
+    category: unit
+    tags: [offline, processor, adapter]
+    description: "Dlouhý tweet z Nitteru si nechá odstavce i odkaz (parser, indikátor uťatí, úklid URL)"
+
+  test_quoted_tweet:
+    file: test/test_quoted_tweet.rb
+    category: unit
+    tags: [offline, adapter, formatter]
+    description: "Citovaný tweet vypsaný celý, s úplnými odkazy, zkracuje se jako první"
+
+  test_nitter_video:
+    file: test/test_nitter_video.rb
+    category: unit
+    tags: [offline, adapter, processor]
+    description: "Video z vlastního Nitteru: cookie pro přehrávání, jen vlastní video, náhled při neúspěchu"
 
   test_ifttt_parity:
     file: test/test_ifttt_parity.rb
     category: unit
     tags: [offline, formatter, twitter, bluesky, ifttt]
-    exit_code_reliable: false
     description: "IFTTT parity: self-reference, URL replace, domain fixes"
-
-  test_facets:
-    file: test/test_facets.rb
-    category: unit
-    tags: [offline, bluesky]
-    exit_code_reliable: false
-    description: "Bluesky facet resolution"
-
-  test_facet_expansion:
-    file: test/test_facet_expansion.rb
-    category: unit
-    tags: [offline, bluesky]
-    exit_code_reliable: false
-    description: "Bluesky facet link expansion"
 
   test_formatter_mentions:
     file: test/test_formatter_mentions.rb
     category: unit
     tags: [offline, formatter]
-    exit_code_reliable: false
     description: "Mention formatting across platforms"
 
   # test_mention_formatter removed - MentionFormatter was refactored into UniversalFormatter
@@ -200,112 +200,90 @@ tests:
     file: test/test_tier3_force_read_more.rb
     category: unit
     tags: [offline, twitter, formatter]
-    exit_code_reliable: false
     description: "Tier 3 force-read-more handling"
-
-  test_ifttt_hybrid:
-    file: test/test_ifttt_hybrid.rb
-    category: unit
-    tags: [offline, twitter, ifttt]
-    exit_code_reliable: false
-    description: "IFTTT hybrid adapter tier classification"
 
   test_config_loader:
     file: test/test_config_loader.rb
     category: unit
     tags: [offline, config]
-    exit_code_reliable: false
     description: "ConfigLoader source enumeration and merging"
 
   test_run_stats:
     file: test/test_run_stats.rb
     category: unit
     tags: [offline, stats]
-    exit_code_reliable: true
     description: "Stats::RunStats increment/fetch/to_h (REFACTOR-1)"
 
   test_source_config_to_processor_hash:
     file: test/test_source_config_to_processor_hash.rb
     category: unit
     tags: [offline, config]
-    exit_code_reliable: true
     description: "SourceConfig#to_processor_hash field propagation (REFACTOR-2)"
 
   test_post_model:
     file: test/test_post_model.rb
     category: unit
     tags: [offline, model]
-    exit_code_reliable: true
     description: "Post model attribute defaults and methods (MODEL-1)"
 
   test_yaml_quote:
     file: test/test_yaml_quote.rb
     category: unit
     tags: [offline, config]
-    exit_code_reliable: true
     description: "yaml_quote: safe YAML quoting for special chars, quotes, unicode"
 
   test_base_adapter:
     file: test/test_base_adapter.rb
     category: unit
     tags: [offline, adapter]
-    exit_code_reliable: true
     description: "BaseAdapter abstract contract, config, subclass behavior"
 
   test_models:
     file: test/test_models.rb
     category: unit
     tags: [offline, model]
-    exit_code_reliable: true
     description: "Post, Author, Media models: constructors, type checks, serialization"
 
   test_http_client_unit:
     file: test/test_http_client_unit.rb
     category: unit
     tags: [offline, util]
-    exit_code_reliable: true
     description: "HttpClient: build_http, constants, SSL detection (no network)"
 
   test_format_helpers:
     file: test/test_format_helpers.rb
     category: unit
     tags: [offline, util]
-    exit_code_reliable: true
     description: "FormatHelpers: clean_text normalization, format_bytes"
 
   test_hash_helpers:
     file: test/test_hash_helpers.rb
     category: unit
     tags: [offline, util]
-    exit_code_reliable: true
     description: "HashHelpers: symbolize_keys, deep_merge, deep_merge_all"
 
   test_punycode:
     file: test/test_punycode.rb
     category: unit
     tags: [offline, util]
-    exit_code_reliable: true
     description: "PunycodeDecoder: IDN domain decoding (punycode → Unicode)"
 
   test_universal_formatter_unit:
     file: test/test_universal_formatter_unit.rb
     category: unit
     tags: [offline, formatter]
-    exit_code_reliable: true
     description: "UniversalFormatter: all post types, URL rewrite, mentions, dedup, tier 3"
 
   test_adapters_unit:
     file: test/test_adapters_unit.rb
     category: unit
     tags: [offline, adapter, twitter, bluesky, rss, youtube]
-    exit_code_reliable: true
     description: "Adapter internals: config validation, URL fixing, parsing helpers (no network)"
 
   test_error_handling:
     file: test/test_error_handling.rb
     category: unit
     tags: [offline, processor, formatter, model]
-    exit_code_reliable: true
     description: "Error handling: nil/empty inputs, invalid regex, malformed HTML, edge cases"
 
   # =====================================================
@@ -316,127 +294,182 @@ tests:
     file: test/test_threading_support.rb
     category: unit
     tags: [offline, processor]
-    exit_code_reliable: true
     description: "ThreadingSupport: cache, DB fallback, author extraction, thread detection"
 
   test_check_result:
     file: test/test_check_result.rb
     category: unit
     tags: [offline, health]
-    exit_code_reliable: true
     description: "CheckResult: constructor, level checks, icon, to_h, LEVELS constant"
 
   test_alert_state_manager:
     file: test/test_alert_state_manager.rb
     category: unit
     tags: [offline, health]
-    exit_code_reliable: true
     description: "AlertStateManager: state persistence, analyze, update_state, day/night intervals"
 
   test_runner_health_check:
     file: test/test_runner_health_check.rb
     category: unit
     tags: [offline, health]
-    exit_code_reliable: true
     description: "RunnerHealthCheck: crash detection, staleness, consecutive crashes, thresholds"
 
   test_source_wizard_helpers:
     file: test/test_source_wizard_helpers.rb
     category: unit
     tags: [offline, config]
-    exit_code_reliable: true
     description: "SourceGenerator: sanitize_handle, parse_categories, sanitize_id, extract_domain, yaml_quote"
 
   test_mastodon_publisher:
     file: test/test_mastodon_publisher.rb
     category: unit
     tags: [offline, mastodon, publisher]
-    exit_code_reliable: true
     description: "MastodonPublisher: constants, validation, parse_error, MIME delegáty, filename correction (no HTTP)"
 
   test_mime_detector:
     file: test/test_mime_detector.rb
     category: unit
     tags: [offline, utils, mime]
-    exit_code_reliable: true
     description: "Utils::MimeDetector: magic byte detection, extension fallback, filename extension correction"
 
   test_twitter_thread_processor:
     file: test/test_twitter_thread_processor.rb
     category: unit
     tags: [offline, twitter, processor]
-    exit_code_reliable: true
     description: "TwitterThreadProcessor: has_thread_chain?, extract_thread_chain, HTML parsing (no HTTP)"
 
   test_logging:
     file: test/test_logging.rb
     category: unit
     tags: [offline, util]
-    exit_code_reliable: true
     description: "Logging: format_message, log_path_for_date, setup, MultiLogger"
+
+  test_ifttt_shutdown:
+    file: test/test_ifttt_shutdown.rb
+    category: unit
+    tags: [offline, monitoring, webhook]
+    description: "IFTTT removed: no IFTTT health checks, webhook server broadcast-only (no IFTTT route/queue/token), runner polls every Twitter source"
+
+  test_hrubot_commenter:
+    file: test/test_hrubot_commenter.rb
+    category: unit
+    tags: [offline, trending]
+    description: "Hrubot on Sonnet 5.5: no temperature, thinking via between_tools, text block not content[0], refusal → nil"
 
   test_command_handlers:
     file: test/test_command_handlers.rb
     category: unit
     tags: [offline, monitoring]
-    exit_code_reliable: true
     description: "CommandHandlers: dispatch, help, constants, check validation"
 
   test_errors:
     file: test/test_errors.rb
     category: unit
     tags: [offline, model]
-    exit_code_reliable: true
     description: "Error hierarchy: Zpravobot::Error subclasses, message propagation, rescue matching"
 
   test_http_client_extended:
     file: test/test_http_client_extended.rb
     category: unit
     tags: [offline, util]
-    exit_code_reliable: true
     description: "HttpClient extended: post_json, put_json, delete, download, request_with_retry (no network)"
+
+  test_drozd_filter:
+    file: test/test_drozd_filter.rb
+    category: unit
+    tags: [offline, processor, config]
+    description: "Filtr @drozd: z @mzvcr jen tweety začínající DROZD, pokračování vlákna dědí"
 
   test_pipeline_steps:
     file: test/test_pipeline_steps.rb
     category: unit
     tags: [offline, processor]
-    exit_code_reliable: true
     description: "PipelineSteps: DeduplicationStep, EditDetectionStep, ContentFilterStep, UrlProcessingStep"
+
+
+  test_file_cleanup:
+    file: test/test_file_cleanup.rb
+    category: unit
+    tags: [offline, util]
+    description: "Cleanup: rotation of undated logs, pruning of expired profile image cache"
+
+  test_shared_connections:
+    file: test/test_shared_connections.rb
+    category: unit
+    tags: [offline, util]
+    description: "Shared database connection parameters and publisher of a source"
+
+  test_instance_status:
+    file: test/test_instance_status.rb
+    category: unit
+    tags: [offline, util]
+    description: "instance_status.rb reports sources paused only in the database"
+
+  test_dry_run_state:
+    file: test/test_dry_run_state.rb
+    category: unit
+    tags: [offline, orchestrator, state]
+    description: "--dry-run nic nezapisuje, ostrý běh po něm posty vydá"
+
+  test_broadcast_queue:
+    file: test/test_broadcast_queue.rb
+    category: unit
+    tags: [offline, broadcast]
+    description: "Fronta Tlambota: zámek, pokračování po přerušení, Idempotency-Key"
+
+  test_test_runner:
+    file: test/test_test_runner.rb
+    category: unit
+    tags: [offline, util]
+    description: "Runner testů: zaseknutý test, pád, přeskočení, schéma test_state_manager"
+
+  test_deploy_scripts:
+    file: test/test_deploy_scripts.rb
+    category: unit
+    tags: [offline, util]
+    description: "backup_prod.sh a sync_test_to_prod.sh po chybě nehlásí úspěch"
+
+  test_instance_limit:
+    file: test/test_instance_limit.rb
+    category: unit
+    tags: [offline, processor, config]
+    description: "Limit znaků cizí instance a dlouhý poslední odstavec s odkazem"
+
+  test_sync_lock:
+    file: test/test_sync_lock.rb
+    category: unit
+    tags: [offline, util]
+    description: "sync_test_to_prod.sh waits for the runner and holds its locks while copying"
+
+  test_activity_log_retention:
+    file: test/test_activity_log_retention.rb
+    category: unit
+    tags: [database]
+    description: "activity_log retention: runner deletes old fetch rows in batches, not in dry run"
 
   test_state_repositories:
     file: test/test_state_repositories.rb
     category: unit
     tags: [offline, database]
-    exit_code_reliable: true
     description: "State repositories: PublishedPostsRepository, SourceStateRepository, ActivityLogger, EditBufferManager"
 
   test_parallel_media_upload:
     file: test/test_parallel_media_upload.rb
     category: unit
     tags: [offline, mastodon, publisher]
-    exit_code_reliable: true
     description: "Parallel media upload: order preservation, partial failure, MAX_MEDIA_COUNT, threading"
 
   test_pipeline_integration:
     file: test/test_pipeline_integration.rb
     category: unit
     tags: [offline, processor, formatter, integration]
-    exit_code_reliable: true
     description: "Pipeline integration: full processing for Twitter, Bluesky, RSS, YouTube → @betabot"
 
   test_config_split:
     file: test/test_config_split.rb
     category: unit
     tags: [offline, config]
-    exit_code_reliable: true
     description: "ConfigMerger, CredentialsResolver, SourceFinder (Phase 14.1 extraction)"
-
-  test_webhook_split:
-    file: test/test_webhook_split.rb
-    category: unit
-    tags: [offline, ifttt, processor]
-    exit_code_reliable: true
-    description: "WebhookPayloadParser, WebhookEditHandler, WebhookThreadHandler, WebhookPublisher + BUG-7 bot_id lookup + BUG-2 nil guard"
 
   # =====================================================
   # PHASE 15 — Tests for remaining untested files
@@ -445,183 +478,199 @@ tests:
   test_twitter_tweet_processor:
     file: test/test_twitter_tweet_processor.rb
     category: unit
-    tags: [offline, twitter, processor, nitter, ifttt]
-    exit_code_reliable: true
-    description: "TwitterTweetProcessor: tier determination, Nitter retry, syndication fallback, threading, PostProcessor result propagation (TASK-10)"
+    tags: [offline, twitter, processor, nitter]
+    description: "TwitterTweetProcessor: Nitter retry, RSS fallback, threading, PostProcessor result propagation (TASK-10)"
 
   test_command_listener:
     file: test/test_command_listener.rb
     category: unit
     tags: [offline, monitoring]
-    exit_code_reliable: true
     description: "CommandListener: parse_command, authorization, rate limiting, split_response (no HTTP)"
 
-  test_ifttt_queue_processor:
-    file: test/test_ifttt_queue_processor.rb
+  test_nitter_polling:
+    file: test/test_nitter_polling.rb
     category: unit
-    tags: [offline, ifttt, processor]
-    exit_code_reliable: true
-    description: "IftttQueueProcessor: partition, extract helpers, detect authors, constants (no DB)"
+    tags: [offline, twitter, nitter, orchestrator]
+    description: "Nitter polling: with_replies + stránkování, seed, retweety, cizí odpovědi, rate limit (no DB/HTTP)"
 
   test_recurring_warnings_check:
     file: test/test_recurring_warnings_check.rb
     category: unit
     tags: [offline, health]
-    exit_code_reliable: true
     description: "RecurringWarningsCheck: warning detection, normalization, grouping, thresholds"
 
   test_broadcaster:
     file: test/test_broadcaster.rb
     category: unit
     tags: [offline, broadcast, mastodon]
-    exit_code_reliable: true
     description: "Broadcaster: account resolution, filtering, formatting, validation"
 
   test_tlambot:
     file: test/test_tlambot.rb
     category: unit
     tags: [offline, broadcast, mastodon, webhook]
-    exit_code_reliable: true
     description: "TlambotWebhookHandler: payload parsing, mention routing, text cleaning"
 
   test_repost_author_attribution:
     file: test/test_repost_author_attribution.rb
     category: unit
-    tags: [offline, twitter, ifttt, formatter, adapter]
-    exit_code_reliable: true
-    description: "Repost author attribution: RT author/reposted_by semantics across Tier 1/2/3, self_repost?, header formatting"
+    tags: [offline, twitter, formatter]
+    description: "Repost author attribution: RT author/reposted_by semantics, self_repost?, header formatting"
 
   test_twitter_profile_syncer:
     file: test/test_twitter_profile_syncer.rb
     category: unit
     tags: [offline, twitter, syncer]
-    exit_code_reliable: true
     description: "TwitterProfileSyncer: cache_key normalization (Nitter URL stability), resolve_nitter_url, parse_nitter_profile (TASK-1)"
 
   test_profile_syncer_build_fields:
     file: test/test_profile_syncer_build_fields.rb
     category: unit
     tags: [offline, twitter, bluesky, facebook, syncer]
-    exit_code_reliable: true
     description: "BaseProfileSyncer: build_managed_by_value, platform labels, multi-platform, localization, build_fields output (TASK-2)"
+
+  test_profile_sync_upload_skip:
+    file: test/test_profile_sync_upload_skip.rb
+    category: unit
+    tags: [offline, syncer]
+    description: "BaseProfileSyncer: avatar/banner se nahrává jen při změně bajtů (stabilní URL na Mastodonu)"
+
+  test_report_generator:
+    file: test/test_report_generator.rb
+    category: unit
+    tags: [offline, test_runner]
+    description: "TestRunner::ReportGenerator: report vznikne i bez UTF-8 locale"
+
+  test_media_skip_log_level:
+    file: test/test_media_skip_log_level.rb
+    category: unit
+    tags: [offline, publisher]
+    description: "MastodonPublisher: přeskočení příliš velké varianty videa se loguje jako info, ne warn"
 
   test_image_cache_manager:
     file: test/test_image_cache_manager.rb
     category: unit
     tags: [offline, syncer, cache]
-    exit_code_reliable: true
     description: "Syncers::ImageCacheManager: TTL, invalidation, content-type, clear_cache, cache_stats (TEST-1)"
 
   test_atomic_file:
     file: test/test_atomic_file.rb
     category: unit
     tags: [offline, utils]
-    exit_code_reliable: true
     description: "Utils::AtomicFile: tmp + fsync + rename, rollback, encoding support (RELIABILITY-1)"
 
   test_mastodon_profile_updater:
     file: test/test_mastodon_profile_updater.rb
     category: unit
     tags: [offline, syncer, mastodon]
-    exit_code_reliable: true
     description: "Syncers::MastodonProfileUpdater: fetch_fields, update urlencoded/multipart, error parsing (TEST-1)"
 
   test_profile_syncer_subclasses:
     file: test/test_profile_syncer_subclasses.rb
     category: unit
     tags: [offline, syncer]
-    exit_code_reliable: true
     description: "Bluesky/Facebook/Instagram/YouTube ProfileSyncer: template methods, parse_*_profile, fetch_platform_profile (TEST-1 Krok 3)"
 
   test_rss_profile_sync:
     file: test/test_rss_profile_sync.rb
     category: unit
     tags: [offline, rss, syncer]
-    exit_code_reliable: true
     description: "ProfileSyncRunner: sync_rss delegation to twitter/bluesky/facebook syncer, run_syncer, profile_sync_enabled? (TASK-3)"
+
+  test_lost_posts:
+    file: test/test_lost_posts.rb
+    category: unit
+    tags: [offline, orchestrator, processors]
+    description: "Posty a texty, které engine ztrácel: klidové okno, limit běhu, staré tweety, text kolem adres, titulek RSS, šablonové posty, Bluesky reposty a citace"
+
+  test_engine_details:
+    file: test/test_engine_details.rb
+    category: unit
+    tags: [offline, processor, rss, bluesky, twitter]
+    description: "Menší chyby enginu z prohlídky 12/2026: feedy, opožděné posty, vlákna, úpravy a média, evidence, adresy, krácení, filtry"
+
+  test_udrzbot_actions:
+    file: test/test_udrzbot_actions.rb
+    category: unit
+    tags: [offline, monitoring]
+    description: "Údržbot: přechodné problémy, vlny a ticho zdrojů, příkazy správce, návrhy"
+
+  test_operations_details:
+    file: test/test_operations_details.rb
+    category: unit
+    tags: [offline, config, diagnostic]
+    description: "Menší chyby provozu z prohlídky 12/2026: profily, správa zdrojů, webhook, broadcast, dohled, reporty, katalog"
 
   test_manage_source:
     file: test/test_manage_source.rb
     category: unit
     tags: [offline, config]
-    exit_code_reliable: true
     description: "SourceManager: pause/resume/retire YAML edit, file move, InitTimeHelpers, ProblematicSourcesCheck backward compat, mastodon_accounts.yml cleanup po retire (TASK-4)"
 
   test_local_mentions:
     file: test/test_local_mentions.rb
     category: unit
     tags: [offline, twitter, formatter, config]
-    exit_code_reliable: true
     description: "Local mention transformation: domain_suffix_with_local + local_or_domain_suffix in UniversalFormatter, ConfigLoader#twitter_handle_to_mastodon_map (TASK-7)"
 
   test_mentions_improvements:
     file: test/test_mentions_improvements.rb
     category: unit
     tags: [offline, twitter, formatter, processor]
-    exit_code_reliable: true
     description: "Mentions improvements: local_or_domain_suffix type, build_header integration, contains_mention?, Twitter PLATFORM_DEFAULTS"
 
   test_media_dedup:
     file: test/test_media_dedup.rb
     category: unit
     tags: [offline, processor, twitter]
-    exit_code_reliable: true
     description: "MediaDedup: SHA-256 video fingerprinting, duplicate detection, lifecycle, cleanup (Video Dedup Task)"
 
   test_thumbnail_phash:
     file: test/test_thumbnail_phash.rb
     category: unit
     tags: [offline, processor, twitter]
-    exit_code_reliable: true
     description: "ThumbnailPhash: parse_pixels, Hamming distance, similar? threshold, compute() s mockovaným Open3 (video dedup pHash)"
-
-  test_retry_failed_queue:
-    file: test/test_retry_failed_queue.rb
-    category: unit
-    tags: [offline, ifttt]
-    exit_code_reliable: true
-    description: "bin/retry_failed_queue.rb: permanent/too_old/max_retries klasifikace, DEAD_ rename, retry_count increment, dry-run"
 
   test_poll_extraction:
     file: test/test_poll_extraction.rb
     category: unit
     tags: [offline, twitter, poll, formatter]
-    exit_code_reliable: true
-    description: "Twitter poll extraction from Nitter HTML and Syndication API"
+    description: "Twitter poll extraction from Nitter HTML"
 
   test_ogp_fetcher:
     file: test/test_ogp_fetcher.rb
     category: unit
     tags: [offline, utils]
-    exit_code_reliable: true
     description: "OgpFetcher: og:image extrakce, retry logika, tiché selhání"
 
   test_source_report:
     file: test/test_source_report.rb
     category: unit
     tags: [offline, reporting, mastodon]
-    exit_code_reliable: true
     description: "SourceReporter: diff detekce, formátování postů (nové/smazané boty), split na vlákna, snapshot lifecycle (Phase 2)"
 
   test_zpravobot_stats:
     file: test/test_zpravobot_stats.rb
     category: unit
     tags: [offline, stats, formatter]
-    exit_code_reliable: true
     description: "ZpravobotStats: SkokanDetector (activity/followers, newcomer filter, edge cases), StatsPostFormatter (all 4 rotations, trend arrows, auto-truncation)"
+
+  test_stats_cron:
+    file: test/test_stats_cron.rb
+    category: unit
+    tags: [offline, stats, cron]
+    description: "cron_stats.sh saves the snapshot only (catalog needs it), never publishes the weekly post"
 
   test_trending_checker:
     file: test/test_trending_checker.rb
     category: unit
     tags: [offline, mastodon, trending]
-    exit_code_reliable: true
     description: "TrendingChecker: empty trends, already announced, new trends, MAX cap, state rotation, corrupted state, quote denied (422), dry run"
 
   test_friendly_follow:
     file: test/test_friendly_follow.rb
     category: unit
     tags: [offline, mastodon, ff]
-    exit_code_reliable: true
     description: "FriendlyFollow: rotace, výběr 3 účtů, inject nových, cycle reset, bio truncation, formátování, české dny/měsíce, state JSON, dry-run"
 
   # =====================================================
@@ -632,14 +681,12 @@ tests:
     file: test/test_universal_formatter.rb
     category: unit
     tags: [offline, formatter, visual]
-    exit_code_reliable: false
     description: "Visual: UniversalFormatter output for all platforms"
 
   test_bluesky_formatter:
     file: test/test_bluesky_formatter.rb
     category: network
     tags: [bluesky, formatter, visual]
-    exit_code_reliable: false
     description: "Visual: BlueskyFormatter output with live data"
 
   # =====================================================
@@ -650,28 +697,24 @@ tests:
     file: test/test_bluesky.rb
     category: network
     tags: [bluesky, api]
-    exit_code_reliable: false
     description: "Bluesky adapter against live profiles"
 
   test_bluesky_adapter:
     file: test/test_bluesky_adapter.rb
     category: network
     tags: [bluesky, api]
-    exit_code_reliable: true
     description: "BlueskyAdapter: profile and custom feed modes"
 
   test_bluesky_feed:
     file: test/test_bluesky_feed.rb
     category: network
     tags: [bluesky, api]
-    exit_code_reliable: true
     description: "Bluesky custom feed API"
 
   test_bluesky_threads:
     file: test/test_bluesky_threads.rb
     category: network
     tags: [bluesky, api]
-    exit_code_reliable: false
     args: ["--offline"]
     description: "Bluesky thread detection (offline mode available)"
 
@@ -679,92 +722,49 @@ tests:
     file: test/test_nitter.rb
     category: network
     tags: [twitter, nitter]
-    exit_code_reliable: false
     description: "Nitter instance connectivity and RSS"
 
   test_video_tweet_live:
     file: test/test_video_tweet_live.rb
     category: network
     tags: [twitter, nitter]
-    exit_code_reliable: true
     description: "Live video tweet fetch from Nitter"
-
-  test_syndication_api:
-    file: test/test_syndication_api.rb
-    category: network
-    tags: [twitter, syndication, diagnostic]
-    exit_code_reliable: false
-    description: "Twitter syndication API single tweet (needs tweet ID arg)"
-
-  test_syndication_batch:
-    file: test/test_syndication_batch.rb
-    category: network
-    tags: [twitter, syndication]
-    exit_code_reliable: false
-    description: "Twitter syndication API batch reliability"
-
-  test_syndication_video:
-    file: test/test_syndication_video.rb
-    category: network
-    tags: [twitter, syndication, visual]
-    exit_code_reliable: false
-    description: "Syndication API video tweet structure"
 
   test_tco_expand:
     file: test/test_tco_expand.rb
     category: network
     tags: [twitter]
-    exit_code_reliable: false
     description: "t.co URL expansion via redirect following"
 
   test_twitter_profile:
     file: test/test_twitter_profile.rb
     category: network
     tags: [twitter, nitter]
-    exit_code_reliable: false
     description: "Twitter profile parsing from Nitter HTML"
 
   test_thread_detection:
     file: test/test_thread_detection.rb
     category: network
     tags: [twitter, nitter]
-    exit_code_reliable: false
     description: "Twitter thread detection via Nitter"
 
   test_rss:
     file: test/test_rss.rb
     category: network
     tags: [rss]
-    exit_code_reliable: false
     description: "RSS adapter against live feeds"
 
   test_youtube:
     file: test/test_youtube.rb
     category: network
     tags: [youtube]
-    exit_code_reliable: false
     description: "YouTube adapter channel fetch"
 
   test_with_real_posts:
     file: test/test_with_real_posts.rb
     category: network
     tags: [bluesky, formatter, visual]
-    exit_code_reliable: false
     description: "Visual: formatter with real Bluesky posts"
-
-  test_zaletsi_expansion:
-    file: test/test_zaletsi_expansion.rb
-    category: network
-    tags: [bluesky, processor]
-    exit_code_reliable: false
-    description: "Zaletsi.cz URL expansion via Bluesky feed"
-
-  test_tier1_5:
-    file: test/test_tier1_5.rb
-    category: network
-    tags: [twitter, syndication]
-    exit_code_reliable: false
-    description: "Tier 1.5 syndication media fetcher"
 
   # =====================================================
   # DATABASE TESTS (need PostgreSQL)
@@ -774,14 +774,12 @@ tests:
     file: test/test_state_manager.rb
     category: db
     tags: [database, postgres]
-    exit_code_reliable: true
     description: "StateManager CRUD against PostgreSQL"
 
   test_orchestrator:
     file: test/test_orchestrator.rb
     category: db
     tags: [database, postgres]
-    exit_code_reliable: false
     description: "Orchestrator dry-run with database"
 
   # =====================================================
@@ -793,7 +791,6 @@ tests:
     category: e2e
     tags: [bluesky, mastodon, publish, interactive]
     interactive: true
-    exit_code_reliable: true
     description: "Bluesky -> Mastodon full pipeline"
 
   test_bluesky_media_e2e:
@@ -801,7 +798,6 @@ tests:
     category: e2e
     tags: [bluesky, mastodon, publish, interactive]
     interactive: true
-    exit_code_reliable: false
     description: "Bluesky -> Mastodon with media upload"
 
   test_publish_rss:
@@ -809,7 +805,6 @@ tests:
     category: e2e
     tags: [rss, mastodon, publish, interactive]
     interactive: true
-    exit_code_reliable: true
     description: "RSS -> Mastodon publish pipeline"
 
   test_publish_rss_with_media:
@@ -817,7 +812,6 @@ tests:
     category: e2e
     tags: [rss, mastodon, publish, interactive]
     interactive: true
-    exit_code_reliable: false
     description: "RSS -> Mastodon with media upload"
 
   test_youtube_publish:
@@ -825,7 +819,6 @@ tests:
     category: e2e
     tags: [youtube, mastodon, publish, interactive]
     interactive: true
-    exit_code_reliable: false
     description: "YouTube -> Mastodon publish pipeline"
 
   test_profile_sync:
@@ -833,5 +826,40 @@ tests:
     category: e2e
     tags: [bluesky, mastodon, publish, interactive]
     interactive: true
-    exit_code_reliable: false
     description: "Profile sync: source -> Mastodon"
+
+  test_source_enabled_default:
+    file: test/test_source_enabled_default.rb
+    category: unit
+    tags: [offline, config]
+    description: "Zdroj bez klíče enabled je zapnutý: loader, status i pause"
+
+  test_profile_sync_robustness:
+    file: test/test_profile_sync_robustness.rb
+    category: unit
+    tags: [offline, syncer]
+    description: "Profile sync: rychlost YouTube parseru, popis z Facebooku bez počtu sledujících, ukončení po SIGTERM"
+
+  test_text_from_link_card:
+    file: test/test_text_from_link_card.rb
+    category: unit
+    tags: [offline, processor]
+    description: "processing.text_from_link_card: titulek karty odkazu místo obecného textu postu"
+
+  test_account_lists:
+    file: test/test_account_lists.rb
+    category: unit
+    tags: [offline, accounts]
+    description: "Seznamy @zpravobot pro nového bota: jazyk a platforma se odvodí, téma se ověří (překlep zastaví založení)"
+
+  test_twitter_response_cache:
+    file: test/test_twitter_response_cache.rb
+    category: unit
+    tags: [offline, twitter, nitter]
+    description: "Nitter: stažená stránka se krátce drží v procesu, chyby ne, jiný účet zvlášť (no HTTP)"
+
+  test_twitter_source_grouping:
+    file: test/test_twitter_source_grouping.rb
+    category: unit
+    tags: [offline, twitter, orchestrator]
+    description: "Zdroje čtoucí týž účet na X: na řadě společně a hned za sebou, jiný Nitter ani platforma se nesdružují (no DB/HTTP)"

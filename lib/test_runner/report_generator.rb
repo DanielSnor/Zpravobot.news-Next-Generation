@@ -67,7 +67,7 @@ module TestRunner
         cat_results.each_with_index do |r, i|
           status_text = status_label(r.status)
           assertions = format_assertions(r)
-          detail = escape_md(r.detail || "")
+          detail = escape_md(utf8(r.detail))
           lines << "| #{i + 1} | `#{r.name}` | #{status_text} | #{format('%.1f', r.duration)}s | #{assertions} | #{detail} |"
         end
         lines << ""
@@ -86,26 +86,26 @@ module TestRunner
           lines << "- **Status:** #{r.status}"
           lines << "- **Exit code:** #{r.exit_code || 'N/A'}"
           lines << "- **Duration:** #{format('%.1f', r.duration)}s"
-          lines << "- **Detail:** #{r.detail}" if r.detail
+          lines << "- **Detail:** #{utf8(r.detail)}" if r.detail
           lines << ""
 
-          if r.stderr && !r.stderr.strip.empty?
+          stderr = utf8(r.stderr).strip
+          unless stderr.empty?
             lines << "**stderr:**"
             lines << "```"
-            stderr_lines = r.stderr.strip.split("\n")
+            stderr_lines = stderr.split("\n")
             lines << stderr_lines.first(20).join("\n")
             lines << "..." if stderr_lines.size > 20
             lines << "```"
             lines << ""
           end
 
-          if r.stdout && !r.stdout.strip.empty?
+          stdout = utf8(r.stdout).strip
+          unless stdout.empty?
             lines << "<details><summary>stdout (click to expand)</summary>"
             lines << ""
             lines << "```"
-            safe_stdout = r.stdout.dup.force_encoding('UTF-8')
-                            .encode('UTF-8', invalid: :replace, undef: :replace, replace: '')
-            stdout_lines = safe_stdout.strip.split("\n")
+            stdout_lines = stdout.split("\n")
             lines << stdout_lines.last(50).join("\n")
             lines << "```"
             lines << "</details>"
@@ -115,6 +115,12 @@ module TestRunner
       end
 
       lines.join("\n")
+    end
+
+    # Subprocess output is tagged with the locale's encoding (US-ASCII without
+    # a UTF-8 locale), but the bytes are UTF-8. Invalid bytes are dropped.
+    def utf8(text)
+      text.to_s.dup.force_encoding('UTF-8').scrub('')
     end
 
     def status_label(status)

@@ -2,6 +2,7 @@
 
 require 'yaml'
 require 'fileutils'
+require 'date'
 require 'time'
 require 'shellwords'
 
@@ -12,6 +13,7 @@ rescue LoadError
   PG_AVAILABLE = false unless defined?(PG_AVAILABLE)
 end
 
+require_relative '../utils/atomic_file'
 require_relative '../utils/database_helpers'
 require_relative '../support/ui_helpers'
 require_relative 'init_time_helpers'
@@ -22,9 +24,15 @@ class SourceManager
   include Support::UiHelpers
   include SourceWizard::InitTimeHelpers
 
-  def initialize(config_dir:, db_schema:)
+  # Tabulky, ze kterých retire maže (activity_log zůstává jako historie)
+  RETIRE_TABLES = %w[source_state published_posts media_fingerprints edit_detection_buffer twitter_seen_tweets].freeze
+  RUNNER_LOCKS = %w[run_zbnw.lock run_zbnw_twitter.lock].freeze
+
+  # @param lock_wait [Integer] Kolik sekund čekat na doběhnutí každého runneru
+  def initialize(config_dir:, db_schema:, lock_wait: 600)
     @config_dir = config_dir
     @db_schema = db_schema
+    @lock_wait = lock_wait
   end
 
   # Dočasně pozastaví zdroj.
@@ -55,17 +63,23 @@ class SourceManager
 
   # Reaktivuje pozastavený zdroj.
   # YAML: enabled: true, odstraní pause komentáře
-  # DB: disabled_at = NULL, error_count = 0, last_check = init_time
+  # DB: disabled_at = NULL, error_count = 0, last_check = last_success = init_time
+  # @param init_time [Time, nil] Od kdy zpracovávat; bez něj se zeptá
   # @return [Boolean]
-  def resume(source_id)
+  def resume(source_id, init_time: nil)
     yaml_path = source_yaml_path(source_id)
     return false unless validate_source_exists!(yaml_path, source_id)
 
-    edit_yaml_resume(yaml_path)
+    unless edit_yaml_resume(yaml_path)
+      puts "  ⚠️  V #{yaml_path} se nepodařilo zapnout `enabled`, nic se nezměnilo."
+      return false
+    end
 
-    puts
-    puts '  Od kdy zpracovávat příspěvky po reaktivaci:'
-    init_time = ask_init_time
+    unless init_time
+      puts
+      puts '  Od kdy zpracovávat příspěvky po reaktivaci:'
+      init_time = ask_init_time
+    end
 
     with_db do |conn|
       conn.exec_params(
@@ -75,11 +89,13 @@ class SourceManager
               error_count  = 0,
               last_error   = NULL,
               last_check   = $2,
+              last_success = $2,
               updated_at   = NOW()
           WHERE source_id = $1
         SQL
         [source_id, init_time]
       )
+      log_start(conn, source_id, init_time)
     end
 
     puts
@@ -102,7 +118,7 @@ class SourceManager
 
     # Přečíst mastodon_account před přesunutím YAML
     source_content   = File.read(yaml_path, encoding: 'UTF-8')
-    mastodon_account = source_content[/^\s*mastodon_account:\s*(.+)$/, 1]&.strip
+    mastodon_account = account_in(source_content)
 
     retired_dir  = File.join(@config_dir, 'sources', 'retired')
     retired_path = File.join(retired_dir, "#{source_id}.yml")
@@ -110,19 +126,29 @@ class SourceManager
     puts
     puts "  \u{1F5D1}\uFE0F  Trvale vyřadit '#{source_id}'?"
     puts "     YAML → #{retired_path}"
-    puts "     DB:   source_state + published_posts budou SMAZÁNY"
+    puts "     DB:   stav, vydané posty a evidence tweetů budou SMAZÁNY"
     puts "           activity_log zůstane zachován (historická data)"
     puts
     return false unless ask_yes_no('Potvrdit retire?', default: false)
 
-    FileUtils.mkdir_p(retired_dir)
-    FileUtils.mv(yaml_path, retired_path)
-
-    with_db do |conn|
-      conn.exec_params('DELETE FROM source_state       WHERE source_id = $1', [source_id])
-      conn.exec_params('DELETE FROM published_posts    WHERE source_id = $1', [source_id])
-      conn.exec_params('DELETE FROM media_fingerprints WHERE source_id = $1', [source_id])
+    retired = with_runner_stopped do
+      # Nejdřív databáze, celá nebo vůbec: s YAML na místě jde vyřazení zopakovat
+      deleted = with_db do |conn|
+        conn.exec('BEGIN')
+        RETIRE_TABLES.each { |table| conn.exec_params("DELETE FROM #{table} WHERE source_id = $1", [source_id]) }
+        conn.exec('COMMIT')
+        true
+      end
+      if deleted || !db_available?
+        FileUtils.mkdir_p(retired_dir)
+        FileUtils.mv(yaml_path, retired_path)
+        true
+      else
+        puts '  ⚠️  Záznamy v DB se nepodařilo smazat, zdroj zůstává. Zkus to později.'
+        false
+      end
     end
+    return false unless retired
 
     puts
     puts "  \u{1F5D1}\uFE0F  #{source_id}: vyřazeno"
@@ -274,7 +300,7 @@ class SourceManager
     return nil unless File.exist?(yaml_path)
 
     content = File.read(yaml_path, encoding: 'UTF-8')
-    enabled       = content.match?(/^enabled:\s*true/)
+    enabled       = !content.match?(/^enabled:\s*false/)
     paused_at     = content[/^#\s*paused_at:\s*(.+)$/, 1]&.strip
     paused_reason = content[/^#\s*paused_reason:\s*(.+)$/, 1]&.strip
 
@@ -328,24 +354,33 @@ class SourceManager
     timestamp   = Time.now.strftime('%Y-%m-%d %H:%M')
     reason_line = reason ? "\n# paused_reason: #{reason}" : ''
 
-    content = content.gsub(
-      /^(enabled:\s*)true/,
-      "\\1false\n# paused_at: #{timestamp}#{reason_line}"
-    )
+    if content.match?(/^enabled:/)
+      content = content.gsub(
+        /^(enabled:\s*)true/,
+        "\\1false\n# paused_at: #{timestamp}#{reason_line}"
+      )
+    else
+      # Without the key the source runs, so pausing has to add it
+      block = "enabled: false\n# paused_at: #{timestamp}#{reason_line}\n"
+      content = content.match?(/^id:.*\n/) ? content.sub(/^id:.*\n/) { |id| id + block } : block + content
+    end
 
     File.write(yaml_path, content, encoding: 'UTF-8')
   end
 
   # YAML resume: enabled: false + pause komentáře → enabled: true
+  # @return [Boolean] zdroj je po úpravě opravdu zapnutý
   def edit_yaml_resume(yaml_path)
     content = File.read(yaml_path, encoding: 'UTF-8')
 
     content = content.gsub(
-      /^enabled:\s*false\n(?:#\s*paused_at:[^\n]*\n)?(?:#\s*paused_reason:[^\n]*\n)?/,
+      /^enabled:[ \t]*false[ \t]*(?:#[^\n]*)?\n(?:#\s*paused_at:[^\n]*\n)?(?:#\s*paused_reason:[^\n]*\n)?/,
       "enabled: true\n"
     )
+    return false unless YAML.safe_load(content, permitted_classes: [Date, Time, Symbol], aliases: true)&.fetch('enabled', true)
 
     File.write(yaml_path, content, encoding: 'UTF-8')
+    true
   end
 
   def mastodon_accounts_path
@@ -366,8 +401,15 @@ class SourceManager
       rescue StandardError
         next
       end
-      src_id if content.match?(/^\s*mastodon_account:\s*#{Regexp.escape(account_id)}\s*$/)
+      src_id if account_in(content) == account_id
     end
+  end
+
+  def account_in(source_content)
+    YAML.safe_load(source_content, permitted_classes: [Date, Time, Symbol], aliases: true)
+        &.dig('target', 'mastodon_account')&.to_s
+  rescue Psych::Exception, TypeError
+    source_content[/^\s*mastodon_account:\s*["']?([^"'\s#]+)/, 1]
   end
 
   # Po retire: zkontroluje, zda má účet jiné zdroje, a nabídne smazání z mastodon_accounts.yml.
@@ -401,7 +443,7 @@ class SourceManager
     content = File.read(path, encoding: 'UTF-8')
     # Smazat blok: volitelný předcházející newline, řádek account_id: a všechny odsazené řádky
     new_content = content.sub(
-      /\n?^#{Regexp.escape(account_id)}:\n(?:[ \t][^\n]*\n)*/m,
+      /\n?^#{Regexp.escape(account_id)}:[ \t]*(?:#[^\n]*)?\n(?:[ \t][^\n]*(?:\n|\z))*/m,
       ''
     )
 
@@ -410,30 +452,63 @@ class SourceManager
       return
     end
 
-    File.write(path, new_content, encoding: 'UTF-8')
+    # Rozbitý soubor by zastavil všechny zdroje
+    unless accounts_after_removal?(content, new_content, account_id)
+      puts "  \u26A0\uFE0F  Záznam '#{account_id}' nejde bezpečně odstranit, smaž ho ručně: #{path}"
+      return
+    end
+
+    Utils::AtomicFile.write(path, new_content)
     puts "  \u2705  '#{account_id}' smazán z mastodon_accounts.yml"
   end
 
+  # Zmizel jen tento záznam a ostatní jsou beze změny
+  def accounts_after_removal?(before, after, account_id)
+    before, after = [before, after].map { |text| YAML.safe_load(text, permitted_classes: [Date, Time, Symbol], aliases: true) || {} }
+    before.reject { |id, _| id.to_s == account_id } == after
+  rescue Psych::Exception
+    false
+  end
+
+  def db_available?
+    defined?(PG_AVAILABLE) && PG_AVAILABLE
+  end
+
   def get_db_connection
-    if ENV['CLOUDRON_POSTGRESQL_URL']
-      PG.connect(ENV['CLOUDRON_POSTGRESQL_URL'])
-    elsif ENV['DATABASE_URL']
-      PG.connect(ENV['DATABASE_URL'])
-    else
-      begin
-        PG.connect(
-          host:     ENV.fetch('ZPRAVOBOT_DB_HOST', 'localhost'),
-          port:     ENV.fetch('ZPRAVOBOT_DB_PORT', 5432).to_i,
-          dbname:   ENV.fetch('ZPRAVOBOT_DB_NAME', 'zpravobot'),
-          user:     ENV.fetch('ZPRAVOBOT_DB_USER', 'zpravobot_app'),
-          password: ENV['ZPRAVOBOT_DB_PASSWORD']
-        )
-      rescue PG::Error
-        nil
-      end
-    end
+    DatabaseHelpers.connect
   rescue PG::Error
     nil
+  end
+
+  # Běžící runner má seznam zdrojů načtený z doby před vyřazením: zdroj by ještě
+  # zpracoval a záznamy v DB vytvořil znovu. Počká se, až doběhne, a zámky se drží
+  # do konce bloku, aby se mezitím nespustil další.
+  # @return [Object, false] Výsledek bloku, nebo false, když se runner nedočkal
+  def with_runner_stopped
+    lock_dir = File.expand_path('../tmp', @config_dir)
+    FileUtils.mkdir_p(lock_dir)
+    # Jen pro čtení: zámek twitterového runneru patří rootovi
+    locks = RUNNER_LOCKS.map { |name| File.open(File.join(lock_dir, name), File::RDONLY | File::CREAT) }
+
+    puts '  ⏳ Čekám, až doběhne runner...' unless locks.all? { |lock| lock.flock(File::LOCK_EX | File::LOCK_NB) }
+    unless locks.all? { |lock| wait_for_lock(lock) }
+      puts '  ⚠️  Runner pořád běží, nic se nezměnilo. Zkus to později.'
+      return false
+    end
+
+    yield
+  ensure
+    locks&.each(&:close)
+  end
+
+  def wait_for_lock(lock)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + @lock_wait
+    until lock.flock(File::LOCK_EX | File::LOCK_NB)
+      return false if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
+      sleep 0.5
+    end
+    true
   end
 
   def with_db

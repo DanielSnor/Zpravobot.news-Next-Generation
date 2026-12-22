@@ -33,7 +33,7 @@ Zatímco původní projekt využíval IFTTT filtrové skripty, ZBNW-NG tohle cel
 
 | Omezení (původní IFTTT přístup) | Řešení (ZBNW-NG) |
 |---|---|
-| Ořezaný text (>257 znaků) | Plný text přes Nitter scraping + Syndication API |
+| Ořezaný text (>257 znaků) | Plný text přes Nitter scraping |
 | Max 1 obrázek na post | Až 4 mediální přílohy |
 | Žádný kontext vlákna | Plná podpora vláken s in-memory cache + DB lookup |
 | Žádná detekce editací | Detekce editací na bázi podobnosti, aktualizace Mastodon statusu |
@@ -47,26 +47,20 @@ Zatímco původní projekt využíval IFTTT filtrové skripty, ZBNW-NG tohle cel
 
 | Platforma | Adapter | Zdroj dat | Profil sync |
 |---|---|---|---|
-| **Twitter/X** | `TwitterAdapter` + `TwitterNitterAdapter` | IFTTT webhooky + Nitter scraping | Nitter scraping |
+| **Twitter/X** | `TwitterAdapter` + `TwitterTweetProcessor` | Nitter polling + scraping | Nitter scraping |
 | **Bluesky** | `BlueskyAdapter` | AT Protocol API | AT Protocol API |
 | **Facebook** | `RssAdapter` | [RSS.app](https://rss.app) | Browserless.io |
 | **Instagram** | `RssAdapter` | [RSS.app](https://rss.app) | Browserless.io + cookies |
 | **YouTube** | `YouTubeAdapter` | YouTube RSS | Browserless.io |
 | **RSS / Atom** | `RssAdapter` | RSS 2.0 / Atom | — |
 
-### Hybridní architektura Twitter/X
+### Twitter/X přes Nitter
 
-Twitter integrace používá pětistupňový systém s postupným fallbackem:
+Runner periodicky stahuje timeline zdroje z Nitteru (`/with_replies/rss`) a každý
+nový tweet doplní ze stránky tweetu (plný text, fotky, videa, vlákno). Když se stránka
+nenačte, použije položku z RSS timeline.
 
-| Tier | Zdroj dat | Média | Plný text | Kdy |
-|------|-----------|-------|-----------|-----|
-| **1** | IFTTT | ❌ | ✅ krátký | Krátký tweet bez médií a vláken |
-| **1.5** | IFTTT + Syndication API | ✅ | ⚠️ možná zkrácený | `nitter_processing: false` |
-| **2** | IFTTT + Nitter | ✅ | ✅ | Média, dlouhý text, RT, vlákna |
-| **3.5** | Syndication fallback | ✅ | ⚠️ možná zkrácený | Nitter selhal |
-| **3** | IFTTT fallback | ❌ | ⚠️ zkrácený | Finální degradovaný režim |
-
-IFTTT funguje jako **real-time push trigger** (okamžité notifikace přes oficiální Twitter API), Nitter jako **obohacovač dat** (plný text, média, vlákna). Pro menší projekty (desítky zdrojů) je čistý Nitter RSS polling naprosto dostačující a IFTTT není potřeba.
+Do prosince 2026 přicházely tweety přes IFTTT webhooky; ty jsou vypnuté a kód odstraněn.
 
 ---
 
@@ -75,7 +69,7 @@ IFTTT funguje jako **real-time push trigger** (okamžité notifikace přes ofici
 ```
 ┌───────────────────────────────────────────────────────────────┐
 │                       ZDROJE OBSAHU                           │
-│ Bluesky API  RSS Feedy   YouTube RSS   Twitter (IFTTT+Nitter) │
+│ Bluesky API  RSS Feedy   YouTube RSS   Twitter (Nitter)       │
 └──────┬───────────┬────────────┬────────────────┬──────────────┘
        ▼           ▼            ▼                ▼
 ┌───────────────────────────────────────────────────────────────┐
@@ -106,7 +100,6 @@ IFTTT funguje jako **real-time push trigger** (okamžité notifikace přes ofici
 - Ruby + Bundler, PostgreSQL
 - Mastodon instanci s botími účty
 - Nitter instanci + burner Twitter účty (~1 na 10 zdrojů) pro scraping
-- volitelně IFTTT PRO+ (pro Twitter webhook triggery)
 
 ### Instalace
 
@@ -138,6 +131,7 @@ ruby bin/run_zbnw.rb --dry-run              # Bez publikování
 ruby bin/sync_profiles.rb --platform bluesky  # Sync profilů
 ruby bin/health_monitor.rb --details          # Health check
 ruby bin/run_tests.rb                         # Testy
+ruby bin/build_catalog.rb --no-upload         # Lokální build katalogu zdrojů
 ```
 
 ---
@@ -145,14 +139,15 @@ ruby bin/run_tests.rb                         # Testy
 ## Struktura projektu
 
 ```
-bin/                   # Vstupní body (17 skriptů)
+bin/                   # Vstupní body (21 skriptů)
   run_zbnw.rb          # Hlavní runner (cron)
-  ifttt_webhook.rb     # IFTTT webhook HTTP server
+  webhook_server.rb    # Webhook HTTP server (tlambot broadcast)
   health_monitor.rb    # Údržbot health monitoring
   sync_profiles.rb     # Sync profilů (avatar, banner, bio)
   create_source.rb     # Interaktivní průvodce konfigurací zdrojů
   manage_source.rb     # Správa zdrojů — pause/resume/retire
   run_tests.rb         # Test runner s generátorem reportů
+  build_catalog.rb     # Generátor katalogu zdrojů → Surfer
   ...                  # broadcast, stats, trending, cleanup
 
 lib/                   # Zdrojový kód (~20K řádků)
@@ -166,6 +161,7 @@ lib/                   # Zdrojový kód (~20K řádků)
   health/              # Health monitor (11 checků, AlertStateManager)
   monitoring/          # Command Listener + handlery
   config/              # ConfigLoader, SourceConfig
+  catalog/             # Generátor katalogu zdrojů (aggregator, renderer, web)
   ...                  # broadcast, stats, trending, source_wizard, webhook
 
 config/                # Konfigurace
@@ -242,7 +238,7 @@ ruby bin/health_monitor.rb --alert      # Alert při problémech
 ruby bin/health_monitor.rb --heartbeat  # Denní heartbeat
 ```
 
-Monitoruje: webhook server, Nitter, Nitter účty, IFTTT frontu, zpracování, Mastodon API, server resources, log chyby, opakující se warnings, health cron runneru.
+Monitoruje: webhook server, Nitter, Nitter účty, zpracování, Mastodon API, server resources, log chyby, opakující se warnings, health cron runneru.
 
 Interaktivní příkazy přes Mastodon zmínky: `help`, `status`, `detail`, `sources`, `check [název]`.
 
@@ -258,7 +254,7 @@ Detailní dokumentace je v [`docs/`](docs/README.md):
 | [`10-system/`](docs/10-system/) | Systémový přehled, pipeline |
 | [`20-platforms/`](docs/20-platforms/) | Twitter, Bluesky, Facebook, Instagram, YouTube, RSS |
 | [`30-infrastructure/`](docs/30-infrastructure/) | Cloudron, infrastruktura |
-| [`40-tools/`](docs/40-tools/) | CLI nástroje, Nitter, monitoring, runtime, testování |
+| [`40-tools/`](docs/40-tools/) | CLI nástroje, Nitter, monitoring, runtime, katalog zdrojů, testování |
 | [`50-operations/`](docs/50-operations/) | Runbook, deployment, troubleshooting, maintenance |
 | [`90-meta/`](docs/90-meta/) | Architektonická rozhodnutí, principy |
 
@@ -313,7 +309,7 @@ Since September 2025, most bots are also bridged to BlueSky via [Brid.gy](https:
 - **Pure Ruby** (~20K LOC) — no Rails, no Sinatra
 - **Minimal gems:** `pg`, `rss`, `http`, `logger`, `simpleidn`
 - **PostgreSQL** — deduplication, scheduling, activity log, edit detection buffer
-- **Cron-driven** with disk-based queue for IFTTT webhooks
+- **Cron-driven** polling of all sources (Twitter via Nitter)
 
 ## Architecture
 
@@ -321,19 +317,19 @@ Since September 2025, most bots are also bridged to BlueSky via [Brid.gy](https:
 Sources → Adapters → Unified Post Model → Orchestrator → PostProcessor (9 steps) → MastodonPublisher → PostgreSQL
 ```
 
-**PostProcessor pipeline:** Deduplication → Edit detection → Content filtering → Formatting → Content trimming → URL cleanup / Video dedup (pHash) / OGP fetch → Media upload → Publish → State update
+**PostProcessor pipeline:** Deduplication → Content filtering → Edit detection → Formatting → Content trimming → URL cleanup / Video dedup (pHash) / OGP fetch → Media upload → Publish → State update
 
 ## Source Platforms
 
 | Platform | Adapter | Data Source |
 |----------|---------|-------------|
-| **Twitter/X** | `TwitterAdapter` + `TwitterNitterAdapter` | IFTTT webhooks + Nitter scraping |
+| **Twitter/X** | `TwitterAdapter` + `TwitterTweetProcessor` | Nitter polling + scraping |
 | **Bluesky** | `BlueskyAdapter` | AT Protocol API |
 | **Facebook / Instagram** | `RssAdapter` | RSS.app feeds |
 | **YouTube** | `YouTubeAdapter` | YouTube RSS |
 | **RSS/Atom** | `RssAdapter` | Standard feeds |
 
-Twitter uses a 5-tier fallback: IFTTT only → IFTTT + Syndication API → IFTTT + Nitter → Syndication fallback → IFTTT degraded. IFTTT is a real-time push trigger; Nitter enriches with full text, media, and thread context.
+Twitter timelines are polled from Nitter (`/with_replies/rss`); each new tweet is enriched from its Nitter page, with the RSS item itself as the fallback. IFTTT webhooks were retired in December 2026.
 
 ## Key Components
 
@@ -344,7 +340,8 @@ Twitter uses a 5-tier fallback: IFTTT only → IFTTT + Syndication API → IFTTT
 | **EditDetector** | `lib/processors/edit_detector.rb` | 80% similarity threshold for tweet edit detection |
 | **MastodonPublisher** | `lib/publishers/mastodon_publisher.rb` | Async media upload (v2), threading, non-blocking rate limit handling |
 | **StateManager** | `lib/state/state_manager.rb` | Facade → 5 PostgreSQL repositories |
-| **Health Monitor** | `lib/health/` | 11 automated checks with smart deduped alerting |
+| **Health Monitor** | `lib/health/` | 10 automated checks with smart deduped alerting |
+| **Source Catalog** | `lib/catalog/` | Static directory site (aggregator + renderer → Surfer), filters/charts/SEO/i18n |
 
 ## Key Design Decisions
 
@@ -358,13 +355,13 @@ Twitter uses a 5-tier fallback: IFTTT only → IFTTT + Syndication API → IFTTT
 
 | Interval | Job |
 |----------|-----|
-| Every minute | Webhook server watchdog |
-| Every 2 min | IFTTT queue processing (Twitter) |
-| Every 10 min | Content sync (Bluesky, RSS, YouTube) |
+| Every minute | Webhook server watchdog (tlambot broadcast) |
+| Every 10 min | Content sync (Twitter, Bluesky, RSS, YouTube) |
 | Every 5 min | Command listener polling |
 | Every 10 min | Health check + alerting |
-| Hourly | IFTTT failed queue retry |
 | Weekly (day rotation) | Profile sync (Mon=BS, Tue=FB+IG, Wed–Fri=TW, Sat=RSS, Sun=YT) |
+| Weekly Sun 20:00 | Stats digest (#ZpravobotTOP10) |
+| Weekly Sun 20:30 | Source catalog build + upload (katalog.zpravobot.news) |
 | Daily 08:00 | Heartbeat |
 
 ## Testing

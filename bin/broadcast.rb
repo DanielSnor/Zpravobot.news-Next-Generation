@@ -81,10 +81,6 @@ OptionParser.new do |opts|
     options[:dry_run] = true
   end
 
-  opts.on('--test', 'Use test environment') do
-    options[:test] = true
-  end
-
   opts.on('-h', '--help', 'Show this help') do
     puts opts
     exit 0

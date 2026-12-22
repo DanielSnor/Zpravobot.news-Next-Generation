@@ -100,7 +100,7 @@ Každá vrstva odpovídá na jinou otázku:
 
 | Soubor | Obsah |
 |---|---|
-| [twitter.md](20-platforms/twitter.md) | IFTTT + Nitter hybridní architektura, 5-tierový fallback, IFTTT payload, Syndication API, threading, profile sync |
+| [twitter.md](20-platforms/twitter.md) | Nitter polling, zdroj dat tweetu, threading, profile sync |
 | [bluesky.md](20-platforms/bluesky.md) | AT Protocol API, feed pagination, thread detection přes AT URI |
 | [facebook.md](20-platforms/facebook.md) | RSS.app bridge, FacebookProcessor, profile sync přes Browserless |
 | [instagram.md](20-platforms/instagram.md) | RSS.app bridge, InstagramProcessor (rekonstrukce captionů), profile sync přes Browserless |
@@ -129,8 +129,9 @@ Každá vrstva odpovídá na jinou otázku:
 | [cli.md](40-tools/cli.md) | Přehled všech bin/ skriptů — argumenty, přepínače, použití |
 | [nitter.md](40-tools/nitter.md) | Nitter instance — architektura, burner účty, sessions.jsonl, RSS vs HTML scraping |
 | [monitoring.md](40-tools/monitoring.md) | Údržbot — 11 health checků, AlertStateManager, Command Listener, formáty alertů |
-| [runtime.md](40-tools/runtime.md) | Cron model, scheduling priorit, IFTTT queue, profil sync rotace |
-| [integration.md](40-tools/integration.md) | Browserless.io, RSS.app, IFTTT integrace |
+| [runtime.md](40-tools/runtime.md) | Cron model, scheduling priorit, profil sync rotace |
+| [integration.md](40-tools/integration.md) | Browserless.io, RSS.app, webhook server (tlambot) |
+| [catalog.md](40-tools/catalog.md) | Katalog zdrojů — aggregator, renderer, web (filtry/řezy/modal/SEO/I18n), build & deploy na Surfer |
 | [testing.md](40-tools/testing.md) | Test runner, katalog testů, architektura frameworku, jak přidat test |
 
 ---
@@ -145,7 +146,7 @@ Každá vrstva odpovídá na jinou otázku:
 | [deployment.md](50-operations/deployment.md) | Deployment postup — code-only, DB migrace, nový zdroj, rollback |
 | [nitter-setup.md](50-operations/nitter-setup.md) | Instalace Nitter instance — prerekvizity, konfigurace, ověření |
 | [maintenance.md](50-operations/maintenance.md) | Pravidelná údržba — týdenní kontroly, cleanup logů a DB, obnova cookies |
-| [troubleshooting.md](50-operations/troubleshooting.md) | Řešení problémů — Twitter/IFTTT, RSS, FB/IG, Nitter, infrastruktura (30+ scénářů) |
+| [troubleshooting.md](50-operations/troubleshooting.md) | Řešení problémů — Twitter, RSS, FB/IG, Nitter, infrastruktura (30+ scénářů) |
 
 ---
 
@@ -157,7 +158,7 @@ Každá vrstva odpovídá na jinou otázku:
 |---|---|
 | [decisions.md](90-meta/decisions.md) | Architektonická rozhodnutí (ADR) — klíčové volby a jejich zdůvodnění |
 | [principles.md](90-meta/principles.md) | Principy návrhu a vývoje |
-| [constraints.md](90-meta/constraints.md) | Omezení prostředí (Cloudron, IFTTT, Mastodon API, Nitter) |
+| [constraints.md](90-meta/constraints.md) | Omezení prostředí (Cloudron, Mastodon API, Nitter) |
 | [scope.md](90-meta/scope.md) | Rozsah projektu — co ZBNW-NG dělá a co záměrně nedělá |
 
 ---

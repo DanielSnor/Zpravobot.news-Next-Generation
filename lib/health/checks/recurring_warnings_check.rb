@@ -14,8 +14,7 @@ module HealthChecks
     EXCLUDE_PATTERNS = [
       /failed: 0/i,
       /errors: 0/i,
-      /error_count: 0/i,
-      /Queue processing complete/i
+      /error_count: 0/i
     ].freeze
 
     def initialize(config)
@@ -29,7 +28,6 @@ module HealthChecks
 
       log_files = {
         'runner' => { path: File.join(log_dir, "runner_#{today}.log"), daily: true },
-        'ifttt' => { path: File.join(log_dir, 'ifttt_processor.log'), daily: false },
         'webhook' => { path: File.join(log_dir, 'webhook_server.log'), daily: false }
       }
 
@@ -57,6 +55,7 @@ module HealthChecks
         CheckResult.new(
           name: 'Recurring Warnings',
           level: :critical,
+          transient: true,
           message: "#{recurring.size} opakující se warning(y)",
           details: top,
           remediation: format_remediation(recurring)
@@ -66,6 +65,7 @@ module HealthChecks
         CheckResult.new(
           name: 'Recurring Warnings',
           level: :warning,
+          transient: true,
           message: "#{recurring.size} opakující se warning(y)",
           details: top,
           remediation: format_remediation(recurring)
@@ -81,6 +81,7 @@ module HealthChecks
       CheckResult.new(
         name: 'Recurring Warnings',
         level: :warning,
+        transient: true,
         message: "Error: #{e.message}"
       )
     end

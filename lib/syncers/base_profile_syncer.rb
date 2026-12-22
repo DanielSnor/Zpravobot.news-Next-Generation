@@ -58,7 +58,8 @@ module Syncers
         cache_dir: @cache_dir,
         use_cache: @use_cache,
         download_options: image_download_options,
-        validate_content_type: validate_image_content_type?
+        validate_content_type: validate_image_content_type?,
+        upload_scope: platform_key
       )
 
       @profile_updater = MastodonProfileUpdater.new(
@@ -146,13 +147,15 @@ module Syncers
     # @param sync_banner [Boolean] Whether to sync banner
     # @param sync_bio [Boolean] Whether to sync bio/description
     # @param sync_fields [Boolean] Whether to update all 4 metadata fields
-    # @param force [Boolean] Force re-download images even if cached
+    # @param force [Boolean] Force re-download images even if cached (and re-upload
+    #   even if unchanged since the last upload)
     # @return [Hash] Result with changes made
     def sync!(sync_avatar: true, sync_banner: true, sync_bio: true, sync_fields: true, force: false)
       log "Starting profile sync: #{platform_name} → Mastodon"
       log_sync_details(force)
 
       profile = with_retry { fetch_platform_profile }
+      drop_login_page_data(profile)
 
       params = {}
       files = {}
@@ -188,8 +191,12 @@ module Syncers
         avatar_data = @image_cache.download_image_cached(profile[:avatar_url], 'avatar', force: force)
         if avatar_data
           log_image_result('Avatar', avatar_data)
-          files[:avatar] = avatar_data
-          changes << 'avatar'
+          if !force && @image_cache.unchanged_since_upload?('avatar', avatar_data[:data])
+            log '  ✔ Avatar unchanged since last upload, skipping'
+          else
+            files[:avatar] = avatar_data
+            changes << 'avatar'
+          end
         else
           log '  ⚠️ Avatar download failed, skipping avatar sync', level: :warn
         end
@@ -203,8 +210,12 @@ module Syncers
         banner_data = @image_cache.download_image_cached(b_url, 'banner', force: force)
         if banner_data
           log_image_result(b_label.capitalize, banner_data)
-          files[:header] = banner_data
-          changes << 'banner'
+          if !force && @image_cache.unchanged_since_upload?('banner', banner_data[:data])
+            log "  ✔ #{b_label.capitalize} unchanged since last upload, skipping"
+          else
+            files[:header] = banner_data
+            changes << 'banner'
+          end
         end
       end
 
@@ -220,6 +231,8 @@ module Syncers
       if result[:success]
         log '✅ Profile synced successfully!', level: :success
         log "  Changes: #{changes.join(', ')}"
+        @image_cache.record_upload('avatar', files[:avatar][:data]) if files[:avatar]
+        @image_cache.record_upload('banner', files[:header][:data]) if files[:header]
         if changes.include?('avatar') && result[:account]
           masto_avatar = result[:account]['avatar']
           log "  Mastodon avatar: #{masto_avatar}"
@@ -290,7 +303,38 @@ module Syncers
       return text if text.nil? || text.empty?
 
       text = expand_short_urls(text)
-      apply_mentions(text)
+      trim_bio(apply_mentions(text))
+    end
+
+    # Mastodon refuses a longer bio together with everything else in the request
+    MAX_BIO_LENGTH = 500
+
+    def trim_bio(text)
+      return text if bio_length(text) <= MAX_BIO_LENGTH
+
+      text = text[/\A.*(?=\s+\S+\s*\z)/m] || text[0...MAX_BIO_LENGTH - 1] while bio_length(text) >= MAX_BIO_LENGTH
+      "#{text.rstrip}…"
+    end
+
+    # Counted as in Mastodon: an address is 23 characters, a mention only its name
+    def bio_length(text)
+      text.gsub(%r{https?://\S+}, 'x' * 23).gsub(/(@\w+)@[\w.-]+\w/, '\1').length
+    end
+
+    # Texts and pictures of login and consent pages. They do not belong to the profile
+    # and would replace the bio and the avatar the bot has.
+    LOGIN_PAGE_TEXT = /\A\s*(?:Join Threads\b|Log in(?:to)?\b|Log into\b|Create an account\b|Enjoy the videos and music you love)/i
+    LOGIN_PAGE_IMAGE = '/rsrc.php/'
+
+    def drop_login_page_data(profile)
+      if profile[:description].to_s.match?(LOGIN_PAGE_TEXT)
+        log '  ⚠️ Bio comes from a login page, skipping', level: :warn
+        profile[:description] = nil
+      end
+      return unless profile[:avatar_url].to_s.include?(LOGIN_PAGE_IMAGE)
+
+      log '  ⚠️ Avatar comes from a login page, skipping', level: :warn
+      profile[:avatar_url] = nil
     end
 
     def apply_mentions(text)

@@ -16,11 +16,64 @@ Tento changelog je psaný **chronologicky po měsících** (projekt nepoužívá
 ---
 
 ---
+## 2026-12 — Twitter jen přes Nitter, konec IFTTT a Syndication API
+
+Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje). Po smazání IFTTT appletů a týdnu bez webhooků je IFTTT kód odstraněn. Viz ADR-056.
+
+### Odstraněno
+- Zpracovatel IFTTT fronty (`IftttQueueProcessor` a webhook handlery), IFTTT trasa webhook serveru, hybridní `TwitterNitterAdapter` s tiery, `bin/retry_failed_queue.rb`, crony `cron_ifttt.sh` a `cron_retry_failed.sh`
+- Údržbot: checky IFTTT aktivity a fronty, čtení `ifttt_processor.log`; `instance_status.rb` a `log_report.rb` bez IFTTT sekcí
+- Přepínač `nitter_polling.sources` v `global.yml`: runner bere všechny twitterové zdroje
+- **Syndication API** (`SyndicationMediaFetcher`, Tiery 1.5 a 3.5, doplňování videa) a přepínač `nitter_processing`. Od 18. 12. vrací na vše 403, videa ve všech kvalitách dává vlastní Nitter. Každý tweet teď jde stejnou cestou: stránka tweetu z Nitteru, a když se nenačte, položka z Nitter RSS. Mění se jen `phonearena`, `pocketlint` a `rainmaker1973`, které měly Nitter vypnutý. Klíč `nitter_processing` ve starších konfiguracích se ignoruje. Viz ADR-057
+
+### Změněno
+- Webhook server obsluhuje jen tlambot broadcast; spouštěč `bin/ifttt_webhook.rb` → `bin/webhook_server.rb`, startuje bez `IFTTT_AUTH_TOKEN`. Stará IFTTT cesta vrací 404. Test `test_ifttt_shutdown`
+- Proměnné `IFTTT_PORT`/`IFTTT_BIND` → `WEBHOOK_PORT`/`WEBHOOK_BIND`
+
+### Přidáno
+- **Nový bot se rovnou zařadí do seznamů `@zpravobot`** (`scripts/create_mastodon_account.rb`): jazykový (z `--lang`), platformní (z `--profile` nebo `--list-platform`) a tématické (`--lists`). Překlep v názvu seznamu zastaví skript dřív, než účet vznikne; `--only-lists` doplní existující účet. Pravidla v `lib/utils/account_lists.rb`, test `test_account_lists`. Seznam smí obsahovat jen účet, který majitel sleduje, proto skript před zařazením nechá `@zpravobot` bota sledovat (bez toho zařazení u prvních tří nových botů selhalo).
+
+### Změněno
+- **Report nových a smazaných botů** (`source_report`) dělí vlákno podle limitu zpravobot.news 2500 znaků (2450 s rezervou) místo 490. Dnešní hlášení o 48 nových botech má 3 posty místo 16. Test `test_source_report`.
+
+### Opraveno
+- **Posty, které Mastodon nepřijal, se tiše ztrácely.** Neúspěšný tweet se označil jako viděný a u Bluesky se posunul `last_success`, takže se k nim runner nevrátil; zdroj se přitom hlásil jako úspěšný. Teď tweet zůstane neviděný, `last_success` stojí (`mark_check_incomplete`, platí i pro posty odložené rate limitem) a selhání je v `activity_log` i v `last_error`. Zkouší se nejvýš 12 hodin (`PUBLISH_RETRY_SECONDS`). Publikace nese `Idempotency-Key`, aby opakování po timeoutu neudělalo duplicitu; Mastodon klíč drží hodinu. Testy `test_nitter_polling`, `test_post_processor`, `test_mastodon_publisher`
+- **Úprava postu bez známého ID na Mastodonu** skončila chybou místo publikace nového postu. Test `test_post_processor`
+- **Chyba při skládání vlákna** zahodila celý tweet; teď vyjde z RSS bez vlákna. Test `test_twitter_tweet_processor`
+- **Dvojité stahování z Nitteru.** Dva zdroje čtou týž účet na X (`chmuchmi` + `vystrahy_chmuchmi`, `mzvcr` + `drozd_mzvcr`) a každý si stahoval stejnou stránku sám. Úspěšná odpověď se teď 2 minuty drží v procesu (`TwitterAdapter.cached_response`), druhý zdroj ji použije. O novosti tweetu dál rozhoduje evidence viděných tweetů každého zdroje zvlášť, chyby se nedrží. Cache sama ale nestačí: zdroje téhož účtu mají stejný interval, jenže jinou fázi, a dnes se do 2 minut potkal 1 stahování z 54. Proto jsou teď zdroje čtoucí týž účet přes týž Nitter skupina (`Orchestrator#group_twitter_sources`): když je na řadě kterýkoli, běží všichni, hned za sebou. Důsledek: pomalý zdroj (`mzvcr_twitter`, dřív 1× za 50 min) se kontroluje s rychlým (`drozd_mzvcr_twitter`, 10 min) a ke stažení se použije jedno. Testy `test_twitter_response_cache`, `test_twitter_source_grouping`.
+- **Citovaný tweet** má nad sebou jméno autora (`↪️ Jméno (@účet):`) a celý je v uvozovkách „…“ místo řádků s `>`; hlavička pak autora neopakuje.
+- **Zdroj bez klíče `enabled` se potichu nezpracovával.** Loader ho přeskočil, `manage_source.rb status` ho hlásil jako pozastavený a `pause` do něj nic nezapsal. Teď platí všude totéž co v `enabled?`: bez klíče je zapnutý.
+- **Synchronizace profilu z YouTube se zasekávala.** Parser procházel 1,5MB stránku po znacích (`html[i]`), což u textu s diakritikou trvá desítky minut; teď prochází po bajtech. Proces, který po SIGTERM neskončí, se do 30 s ukončí sám.
+- **Nový bot rovnou sleduje** `@zpravobot` a `@danielsnor@mamutovo.cz` (`scripts/create_mastodon_account.rb`).
+- **Text postu z titulku karty odkazu** (`processing.text_from_link_card`): Denník N dává u kreseb Shootyho a Danglára do textu jen „Aktuálny Danglár“, název je jen v kartě.
+- **Banner z YouTube** se nenačítal: stránka kanálu ho má nově v `pageHeaderViewModel`.
+- **Popis bota z Facebooku obsahoval počty sledujících.** Odstraňoval se jen prefix s „likes“, Facebook dnes uvádí „followers“.
+- **Obrázky z Deníku.** Cloudflare na denik.cz (i regionálních Denících) odmítal stahování z Ruby `Net::HTTP` s 403, curl se stejným User-Agentem prošel. Žádný post z Deníku neměl obrázek. `HttpClient.download` teď pro hosty z `CURL_DOWNLOAD_HOSTS` stahuje přes binárku `curl` (limit velikosti, redirecty, timeouty zachované). Test `test_http_client_unit`
+- **Úklid souborů.** Logy bez data v názvu (`health_monitor.log` 79 MB, `webhook_server.log`, `profile_sync_*.log`) nikdo nerotoval: `cron_health.sh` je teď přes `scripts/rotate_logs.sh` při 10 MB zkopíruje do `.1` a vyprázdní. Cache profilových obrázků (735 MB) mazala prošlé soubory jen při dalším dotazu na stejnou URL: `sync_profiles.rb` je teď při každém ostrém běhu smaže po 14 dnech (TTL), záznamy `.uploaded` zůstávají. Odstraněna nedosažitelná twitterová větev v `Orchestrator#process_source`. Test `test_file_cleanup`
+- **Retence `activity_log`.** Tabulka rostla bez omezení (1,3 GB, 5,2 mil. řádků, ~35 000 denně, z toho 90 % `fetch`). Runner (`run` i `run_platform`, ne v dry runu) maže záznamy `fetch` starší 90 dní, nejvýš 20 000 na běh, nejstarší napřed; nic v kódu nečte dál než 28 dní zpátky. Publikace, přeskočení a chyby zůstávají. Test `test_activity_log_retention`
+- **Runner log bez zdvojených řádků.** `Logging` psal do `runner_YYYYMMDD.log` a zároveň na stdout, který `cron_zbnw.sh` přesměrovává do stejného souboru. Každý řádek byl v logu dvakrát (~68 MB denně). Když stdout vede do téhož souboru, `Logging.setup` ho vynechá. Test `test_logging`
+
+---
+## 2026-09 — Stabilní URL avatarů
+
+### Opraveno
+- **Profile sync nahrává avatar a banner jen při změně obsahu.** Mastodon při každém uploadu vytvoří nový soubor a starý smaže, takže dosavadní „nahrát pokaždé“ měnilo URL avatarů při každém běhu (~120 účtů denně) a katalog ukazoval do týdne od plného buildu u většiny účtů náhradní ikonu. `ImageCacheManager` si vedle cache drží SHA256 posledního úspěšného uploadu (`<typ>_<handle>.uploaded`); `BaseProfileSyncer#sync!` upload přeskočí, když se digest shoduje (`force: true` přeskočení vypne, `clear_cache` záznam smaže). Test `test_profile_sync_upload_skip`
+- TTL obrázkové cache 7 → 14 dní — Twitter se synchronizuje po skupinách jednou týdně, takže sedmidenní TTL vypršelo přesně před dalším během a cache nikdy nezabrala
+- Cron katalogu: plný build (účty + web) denně v 6:17 po ranním syncu profilů místo jednou týdně; `--posts-only` 3× denně (0:17, 12:17, 18:17). Účet, který avatar opravdu změní, má v katalogu mrtvou ikonu nejvýš do dalšího rána
+
+---
+## 2026-08 — Odkazy na x.com
+
+### Opraveno
+- Přepis odkazů z Twitteru míří na `x.com`; `nitter.net` i `xcancel.com` od 24. 8. 2026 neběží (C&D od X Corp) a jsou v `rewrite_domains`, aby ani zmínka nastavená na mrtvou doménu nevedla na právní oznámení
+
+---
 ## 2026-05 — Security hardening, výkonová revize, strukturální refaktoring
 
 Květen přinesl komplexní revizi codebase ve 6 vlnách: bezpečnostní záplaty, výkonové optimalizace a strukturální refaktoring zvyšující udržitelnost. Paralelně proběhla stabilizace RSS‑social větve a upgrade modelu.
 
 ### Přidáno
+- **Katalog zdrojů** ([katalog.zpravobot.news](https://katalog.zpravobot.news)) — statický web se všemi zdroji instance, generovaný dávkově a nahrávaný na Surfer. `Catalog::DataAggregator` (spojení 3 zdrojů: `mastodon_accounts.yml` + `sources/*.yml` + Mastodon API/DB snapshot) → `Catalog::Renderer` → statické soubory. Frontend vanilla JS: filtry (oblast/typ/jazyk/tag + full-text vč. tagů), řezy (platforma, Top N sledovaných/aktivních, skokani týdne, nedávno přidané), detail modal s hover preview, kontextové štítky typu (`team`/Instituce/Organizace), řazení, stav v URL hash, responsivní accordion. **SEO**: OG/Twitter card, canonical, `sitemap.xml`, `robots.txt`, per-účet sdílecí stuby `zdroj/<id>.html`. **I18n**: přepínač CZ\|EN (default CZ, EN = UI shell). `bin/build_catalog.rb` (+ `--upload-test`/`--no-upload`/`--no-stubs`), `bin/catalog_dump.rb`; URL katalogu v `global.yml` `infrastructure.catalog_*_url`. Cron neděle 20:30. Viz [`40-tools/catalog.md`](40-tools/catalog.md)
 - **Threads.net** — nová platforma via RSS.app bridge: `ThreadsProcessor` (sdílí heuristiky s IG přes `SocialTextHeuristics`), `ThreadsProfileSyncer` (bez cookies — veřejné profily), `config/platforms/threads.yml`, source wizard, 17 testů
 - FB heuristiky pro formátování RSS-social postů; sdílený modul; config overlay z platformové YAML
 - Podpora `playlist_id` pro YouTube zdroje sledující konkrétní playlist

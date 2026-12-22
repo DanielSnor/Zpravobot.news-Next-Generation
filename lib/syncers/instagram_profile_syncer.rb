@@ -144,7 +144,7 @@ module Syncers
         bio_raw = $1.gsub('\\u000a', "\n")
       end
       if bio_raw
-        bio = bio_raw.gsub('\\n', "\n").gsub('\\"', '"').gsub('\\/', '/').gsub('\\\\', '\\')
+        bio = decode_meta_json_string(bio_raw)
         profile[:description] = bio unless bio.strip.empty?
       end
 

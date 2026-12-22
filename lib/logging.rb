@@ -47,8 +47,9 @@ module Logging
       # File logger (no built-in rotation - we handle it via filename)
       @file_logger = Logger.new(log_path)
       @file_logger.formatter = method(:format_message)
-      # Combined logger (file + optional stdout)
-      if stdout
+      # Combined logger (file + optional stdout). Cron wrappers redirect stdout
+      # into the very same daily file; echoing there would write every line twice.
+      if stdout && !stdout_is_file?(log_path)
         @stdout_logger = Logger.new($stdout)
         @stdout_logger.formatter = method(:format_message_short)
         @logger = MultiLogger.new(@file_logger, @stdout_logger)
@@ -60,6 +61,15 @@ module Logging
       cleanup_old_logs
       info("Logging initialized: #{log_path} (keep: #{keep_days} days)")
       @logger
+    end
+    # @param path [String] log file path
+    # @return [Boolean] true when $stdout is redirected into that same file
+    def stdout_is_file?(path)
+      out = $stdout.stat
+      file = File.stat(path)
+      out.file? && out.dev == file.dev && out.ino == file.ino
+    rescue SystemCallError, IOError
+      false
     end
     # Quick setup with defaults - for backward compatibility
     def setup_default(name: 'app')

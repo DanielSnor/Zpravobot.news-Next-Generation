@@ -151,6 +151,23 @@ test('normalizes multiple spaces',
      'Hello world',
      handler.clean_broadcast_text('<p>  Hello   world  </p>', []))
 
+test('keeps hashtags and paragraphs',
+     "Odstávka dnes večer.\n\nOd 22:00 nepoběží importy.\nDíky. #zpravobot #údržba",
+     handler.clean_broadcast_text(
+       '<p><span class="h-card"><a href="https://zpravobot.news/@tlambot" class="u-url mention">@<span>tlambot</span></a></span></p>' \
+       '<p>Odstávka dnes večer.</p><p>Od 22:00 nepoběží importy.<br>Díky. ' \
+       '<a href="https://zpravobot.news/tags/zpravobot" class="mention hashtag" rel="tag">#<span>zpravobot</span></a> ' \
+       '<a href="https://zpravobot.news/tags/udrzba" class="mention hashtag" rel="tag">#<span>údržba</span></a></p>',
+       [{ username: 'tlambot' }]
+     ))
+
+test('a mention at the end of a paragraph does not join it with the next one',
+     "Pro\n\nDruhý odstavec",
+     handler.clean_broadcast_text(
+       '<p>Pro <span class="h-card">@<span>jedenbot</span></span></p><p>Druhý odstavec</p>',
+       [{ username: 'jedenbot' }]
+     ))
+
 # ============================================================
 # parse — full payload
 # ============================================================

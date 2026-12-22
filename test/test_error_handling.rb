@@ -287,8 +287,8 @@ section("EditDetector: Similarity Edge Cases")
 
 # Mock state manager
 class MockStateManager
-  def find_by_text_hash(_, _); nil; end
-  def find_recent_buffer_entries(_, within_seconds:); []; end
+  def find_by_text_hash(_, _, source_ids:); nil; end
+  def find_recent_buffer_entries(_, source_ids:, within_seconds:); []; end
   def add_to_edit_buffer(**_); end
   def update_edit_buffer_mastodon_id(_, _, _); end
   def cleanup_edit_buffer(retention_hours:); 0; end

@@ -7,6 +7,7 @@ require_relative 'support/threading_support'
 require_relative 'stats/run_stats'
 require_relative 'support/loggable'
 require_relative 'state/state_manager'
+require_relative 'state/dry_run_state'
 require_relative 'adapters/rss_adapter'
 require_relative 'adapters/youtube_adapter'
 require_relative 'adapters/bluesky_adapter'
@@ -21,7 +22,7 @@ require_relative 'publishers/mastodon_publisher'
 require_relative 'processors/post_processor'
 require_relative 'processors/twitter_tweet_processor'
 
-# Optional processors (shared with ifttt_queue_processor)
+# Optional processors
 require_relative 'support/optional_processors'
 include Support::OptionalProcessors
 
@@ -38,6 +39,36 @@ module Orchestrator
 
   attr_reader :config_loader, :state_manager, :stats
   VALID_PLATFORMS = %w[twitter bluesky rss youtube].freeze
+
+  # Nitter polling: kolik nových tweetů zpracovat v jednom běhu na zdroj.
+  # Zbytek se NEoznačí jako viděný, takže přijde v dalším běhu — nic se nezahazuje
+  # (na rozdíl od max_posts_per_run, který u ostatních platforem bere jen nejnovější).
+  TWITTER_MAX_NEW_PER_RUN = 50
+
+  # Jak dlouho držet viděný tweet v evidenci od posledního výskytu ve feedu.
+  TWITTER_SEEN_RETENTION_DAYS = 30
+
+  # activity_log: `fetch` rows (~90 % of the table, one per source check) are
+  # kept 90 days; nothing reads further back than 28 days. Publish, skip and
+  # error rows stay as history.
+  ACTIVITY_LOG_RETENTION_ACTIONS = %w[fetch].freeze
+  ACTIVITY_LOG_RETENTION_DAYS = 90
+
+  # A post may show up in the feed only some time after its date (YouTube: videos
+  # scheduled for a given hour) or while the source is being processed. The check
+  # therefore reaches this far before the last one; what was dealt with is left out.
+  LATE_POST_SECONDS = { 'youtube' => 6 * 3600 }.tap { |hash| hash.default = 3600 }.freeze
+
+  # A post Mastodon did not take (timeout, error) is tried again in the next runs.
+  # After this long it is given up, so that a post that can never pass does not
+  # come back forever.
+  PUBLISH_RETRY_SECONDS = 12 * 3600
+
+  # Cron pouští runner v pevném taktu, ale last_check se zapisuje až po zpracování
+  # zdroje — o pár sekund později než minule. Bez tolerance pak „uplynulo 599 s
+  # z 600" zdroj odloží o celý další takt (změřeno 8. 12. 2026: Bluesky s 10 min
+  # chodil po 20, RSS s 15 po 20).
+  DUE_TOLERANCE_SECONDS = 60
 
   def initialize(config_dir: 'config', schema: nil, first_run: false, verbose: false)
     @config_dir = config_dir
@@ -81,10 +112,7 @@ module Orchestrator
 
   # Run all enabled sources
   def run(dry_run: false, priority: nil, exclude_platform: nil, first_run: false)
-    @dry_run = dry_run
-    @first_run = first_run
-    @post_processor = nil  # Reset to pick up new dry_run setting
-    @tweet_processor = nil # Reset so it inherits new @post_processor + dry_run
+    prepare_run(dry_run: dry_run, first_run: first_run)
     @stats = Stats::RunStats.new(processed: 0, published: 0, skipped: 0, errors: 0)
 
     if exclude_platform && !VALID_PLATFORMS.include?(exclude_platform)
@@ -109,6 +137,10 @@ module Orchestrator
     sources = @config_loader.load_all_sources
     sources = sources.select { |s| s.dig(:scheduling, :priority) == priority } if priority
     sources = sources.reject { |s| s[:platform] == exclude_platform } if exclude_platform
+    sources = group_twitter_sources(sources)
+    cleanup_twitter_seen if sources.any? { |s| s[:platform].to_s == 'twitter' }
+    cleanup_activity_log unless dry_run
+    cleanup_edit_buffer
 
     log_info("Found #{sources.length} enabled sources")
 
@@ -126,10 +158,7 @@ module Orchestrator
 
   # Run a specific source by ID
   def run_source(source_id, dry_run: false, first_run: false)
-    @dry_run = dry_run
-    @first_run = first_run
-    @post_processor = nil
-    @tweet_processor = nil
+    prepare_run(dry_run: dry_run, first_run: first_run)
     @stats = Stats::RunStats.new(processed: 0, published: 0, skipped: 0, errors: 0)
 
     log_info("Running source: #{source_id}")
@@ -147,10 +176,7 @@ module Orchestrator
 
   # Run all sources for a specific platform
   def run_platform(platform, dry_run: false, first_run: false)
-    @dry_run = dry_run
-    @first_run = first_run
-    @post_processor = nil
-    @tweet_processor = nil
+    prepare_run(dry_run: dry_run, first_run: first_run)
     @stats = Stats::RunStats.new(processed: 0, published: 0, skipped: 0, errors: 0)
 
     unless VALID_PLATFORMS.include?(platform)
@@ -161,6 +187,9 @@ module Orchestrator
 
     @state_manager.connect
     sources = @config_loader.load_sources_by_platform(platform)
+    sources = group_twitter_sources(sources) if platform == 'twitter'
+    cleanup_twitter_seen if platform == 'twitter'
+    cleanup_activity_log unless dry_run
 
     log_info("Found #{sources.length} sources for #{platform}")
 
@@ -177,6 +206,58 @@ module Orchestrator
   end
 
   private
+
+  # The processors are created again, so that they pick up the dry_run setting.
+  def prepare_run(dry_run:, first_run:)
+    @dry_run = dry_run
+    @first_run = first_run
+    @live_state ||= @state_manager
+    @state_manager = dry_run ? State::DryRunState.new(@live_state) : @live_state
+    @post_processor = nil
+    @tweet_processor = nil
+  end
+
+# Sources that read the same X account through the same Nitter (one bot for
+# everything plus one for a filtered part: @chmuchmi, @mzvcr) used to be due at
+# different times, so each of them downloaded the same timeline on its own.
+# They are now one group: when any of them is due, all of them run in this run,
+# next to each other, and the shared download cache serves all but the first.
+# Whether a tweet is new is still decided per source (twitter_seen_tweets).
+def group_twitter_sources(sources)
+  @forced_due = Set.new
+  groups = sources.select { |s| s[:platform].to_s == 'twitter' }.group_by { |s| twitter_group_key(s) }
+  groups = groups.select { |key, members| key && members.size > 1 }
+  return sources if groups.empty?
+
+  groups.each do |(handle, _nitter), members|
+    configs = members.map { |m| Config::SourceConfig.new(m) }
+    next unless configs.any? { |c| source_due?(c, @state_manager.get_source_state(c.id)) }
+
+    configs.each { |c| @forced_due << c.id }
+    log_info("Twitter group @#{handle}: #{configs.map(&:id).join(', ')} run together")
+  end
+
+  placed = Set.new
+  sources.each_with_object([]) do |s, ordered|
+    key = twitter_group_key(s) if s[:platform].to_s == 'twitter'
+    if key && groups.key?(key)
+      next if placed.include?(key)
+
+      placed << key
+      ordered.concat(groups[key])
+    else
+      ordered << s
+    end
+  end
+end
+
+def twitter_group_key(source_data)
+  config = Config::SourceConfig.new(source_data)
+  handle = config.source_handle.to_s.delete_prefix('@').downcase
+  return nil if handle.empty?
+
+  [handle, config.nitter_instance.to_s.chomp('/')]
+end
 
   # Process a single source
   def process_source(source)
@@ -198,9 +279,15 @@ module Orchestrator
 
     if skip_maintenance_window?(source)
     log_info("[#{source.id}] Skipping (maintenance window, hour=#{Time.now.hour})")
-    @state_manager.mark_check_success(source.id, posts_published: 0)
+    # last_success stays: everything published during the window is still to be fetched
+    @state_manager.mark_check_incomplete(source.id)
     return
     end
+
+    # Twitter jde přes Nitter polling se vlastní evidencí viděných tweetů;
+    # první běh zdroje sám jen zaseeduje (obdoba --first-run), takže ho
+    # process_first_run neobsluhuje.
+    return process_twitter_polling(source) if source.platform.to_s == 'twitter'
 
     if @first_run
     return process_first_run(source)
@@ -213,30 +300,47 @@ module Orchestrator
     since = source.platform == 'rss' ? nil : extract_since_time(state)
 
     adapter = create_adapter(source)
-    posts = adapter.fetch_posts(since: since)
+    selection = feed_selection(source)
+    fetch_since = selection ? selection.window_start : since && since - LATE_POST_SECONDS[source.platform.to_s]
+    posts = adapter.fetch_posts(since: fetch_since)
+    posts = leave_out_old(source, posts, state)
+    posts = posts.reject { |post| dealt_with?(source, post, since) } if since
+    posts = selection.limit_authors(posts, @state_manager.published_urls(source.id, hours: 24)) if selection&.max_per_author
 
     log_info("[#{source.id}] Fetched #{posts.length} posts")
     @state_manager.log_fetch(source.id, posts_found: posts.length)
 
+    # Posts newer than last_success all go out, the oldest first; what is over the
+    # limit waits for the next run. Without a date (RSS, a new source) the feed
+    # reaches far back, so only its newest posts are taken.
     max_posts = source.max_posts_per_run
-    posts = posts.sort_by { |p| p.published_at || Time.at(0) }.last(max_posts)
+    posts = posts.sort_by { |p| p.published_at || Time.at(0) }
+    posts = posts.last(max_posts) unless since
 
     published_count = 0
+    failed_count = 0
+    deferred = false
     posts.each do |post|
-    break if $shutdown_requested
-    result = if source.platform == 'twitter'
-      process_twitter_post(source, post)
-    else
-      process_post(source, post)
+    if $shutdown_requested
+      deferred = true # the rest is still to be published
+      break
     end
+    if published_count >= max_posts
+      deferred = true
+      log_info("[#{source.id}] Limit of #{max_posts} posts per run reached, rest next run")
+      break
+    end
+    result = process_post(source, post)
     published_count += 1 if result == :published
+    failed_count += 1 if result == :failed && retry_later?(source, post.id || post.url)
     if result == :rate_limited
+      deferred = true
       log_warn("[#{source.id}] Rate limited — deferring remaining #{posts.length - posts.index(post) - 1} posts")
       break
     end
     end
 
-    @state_manager.mark_check_success(source.id, posts_published: published_count)
+    finish_check(source, published: published_count, failed: failed_count, deferred: deferred)
   rescue Adapters::YouTubeTransientError => e
     log_warn("[#{source.id}] #{e.message}")
     @state_manager.log_transient_error(source.id, message: e.message)
@@ -245,6 +349,58 @@ module Orchestrator
     @state_manager.mark_check_error(source.id, e.message)
     @state_manager.log_activity(source.id, 'error', { message: e.message, backtrace: e.backtrace.first(3) })
     @stats.increment(:errors)
+  end
+
+  # First run of a new or resumed source: what is older than the chosen start is
+  # only marked as published, so that no later run brings it either.
+  def leave_out_old(source, posts, state)
+    start = @state_manager.pending_start(source.id)
+    start = extract_since_time(state) if start == :never
+    return posts unless start
+
+    old, new = posts.partition { |post| undated?(post) || post.published_at <= start }
+    old.each { |post| @state_manager.mark_published(source.id, post.id || post.url, post_url: post.url) }
+    log_info("[#{source.id}] Starting from #{start}: #{old.length} older posts left out")
+    new
+  end
+
+  # @return [Adapters::BlueskyFeedSelection, nil]
+  def feed_selection(source)
+    Adapters::BlueskyFeedSelection.from(source.data[:feed_selection]) if source.platform.to_s == 'bluesky'
+  end
+
+  def undated?(post)
+    post.published_at.nil? || (post.raw.is_a?(Hash) && post.raw[:undated])
+  end
+
+  # A post older than the last check that has already been published or filtered out
+  def dealt_with?(source, post, last_success)
+    return false if post.published_at && post.published_at > last_success
+
+    post_id = post.id || post.url
+    @state_manager.published?(source.id, post_id) || @state_manager.skipped_recently?(source.id, post_id)
+  end
+
+  # Record a failed publication and decide whether the post gets another try.
+  # @return [Boolean] false once it has been failing for PUBLISH_RETRY_SECONDS
+  def retry_later?(source, post_id)
+    failing_for = @state_manager.publish_failing_for(source.id, post_id)
+    @state_manager.log_publish_failure(source.id, post_id: post_id)
+    return true if failing_for.nil? || failing_for < PUBLISH_RETRY_SECONDS
+
+    log_error("[#{source.id}] Giving up on #{post_id}: not published for #{(failing_for / 3600).round} h")
+    false
+  end
+
+  def finish_check(source, published:, failed:, deferred: false)
+    if failed.positive?
+      log_warn("[#{source.id}] #{failed} posts not published, trying again next run")
+      @state_manager.mark_check_incomplete(source.id, posts_published: published, error: "#{failed} posts not published")
+    elsif deferred
+      @state_manager.mark_check_incomplete(source.id, posts_published: published)
+    else
+      @state_manager.mark_check_success(source.id, posts_published: published)
+    end
   end
 
   # ============================================
@@ -297,11 +453,11 @@ module Orchestrator
   # Process a single Twitter post via unified TwitterTweetProcessor
   #
   # Replaces the old flow (maybe_fetch_thread_context + resolve_thread_parent + PostProcessor)
-  # for Twitter sources. TwitterTweetProcessor handles Nitter fetch, Syndication fallback,
-  # threading, and PostProcessor internally.
+  # for Twitter sources. TwitterTweetProcessor handles Nitter fetch, threading,
+  # and PostProcessor internally.
   #
   # @param source [Config::SourceConfig]
-  # @param rss_post [Post]  RSS post from TwitterAdapter (used as Tier 3 fallback)
+  # @param rss_post [Post]  RSS post from TwitterAdapter (used when the tweet page does not load)
   # @return [Symbol]  :published, :skipped, or :failed
   def process_twitter_post(source, rss_post)
     post_id = extract_post_id_from_url(rss_post.url)
@@ -331,6 +487,131 @@ module Orchestrator
     log_warn("[#{source.id}] Rate limited (#{e.retry_after}s) — deferring")
     @stats.increment(:rate_limited)
     :rate_limited
+  end
+
+  # ============================================
+  # Nitter polling (náhrada IFTTT webhooků)
+  # ============================================
+
+  # Stáhne timeline zdroje z /with_replies/rss a zpracuje tweety, které ještě
+  # neviděl. O novosti rozhoduje evidence twitter_seen_tweets, NE čas:
+  # retweet nese datum původního tweetu a filtr `published_at > last_success`
+  # by ho zahodil.
+  #
+  # - první běh zdroje: vše na první stránce se jen označí jako viděné (přepnutí
+  #   z IFTTT nesmí přehrát, co už vyšlo, ani připnutý tweet)
+  # - cizí odpovědi se odbydou před stažením z Nitteru (nestojí TweetDetail volání)
+  # - zpracování od nejstaršího, bez zahazování; strop TWITTER_MAX_NEW_PER_RUN
+  #   jen odkládá zbytek do dalšího běhu
+  # - rate limit Mastodonu: zbytek zůstane neviděný a přijde příště
+  # - neúspěšná publikace: tweet zůstane neviděný a zkusí se znovu (PUBLISH_RETRY_SECONDS)
+  def process_twitter_polling(source)
+    adapter = create_adapter(source)
+    seeded = @state_manager.twitter_seen_any?(source.id)
+
+    posts = if seeded
+      # Další stránka jen tehdy, když na téhle žádný známý tweet není. První položka
+      # sama nestačí: připnutý tweet je nahoře vždy.
+      adapter.fetch_timeline do |page|
+        page_ids = page.map { |p| p.id.to_s }
+        known = @state_manager.twitter_seen_ids(source.id, page_ids)
+        known.include?(page_ids.last) || page_ids.drop(1).any? { |id| known.include?(id) }
+      end
+    else
+      adapter.fetch_timeline(max_pages: 1)
+    end
+
+    posts = posts.select(&:id).uniq { |p| p.id.to_s }
+    ids = posts.map { |p| p.id.to_s }
+    @state_manager.log_fetch(source.id, posts_found: posts.length)
+
+    unless seeded
+      @state_manager.touch_twitter_seen(source.id, ids)
+      log_info("[#{source.id}] Nitter polling start: #{ids.length} tweets marked as seen, nothing published")
+      @state_manager.mark_check_success(source.id, posts_published: 0)
+      return
+    end
+
+    seen = @state_manager.twitter_seen_ids(source.id, ids)
+    if seen.empty? && posts.any?
+      log_warn("[#{source.id}] No known tweet in fetched timeline — older tweets may have been missed")
+    end
+
+    # Feed je od nejnovější položky timeline → otočit = zpracovat od nejstarší
+    fresh = posts.reject { |p| seen.include?(p.id.to_s) }.reverse
+    old = tweets_below_known(source, posts, seen)
+    if old.any?
+      log_info("[#{source.id}] #{old.length} old tweets surfaced at the end of the timeline, marked as seen")
+      @state_manager.touch_twitter_seen(source.id, old.map { |p| p.id.to_s })
+      fresh -= old
+    end
+    external, candidates = fresh.partition(&:external_reply?)
+
+    # Známým obnovit last_seen_at (drží připnuté tweety v evidenci),
+    # cizí odpovědi rovnou odbýt
+    @state_manager.touch_twitter_seen(source.id, seen.to_a + external.map { |p| p.id.to_s })
+
+    if candidates.length > TWITTER_MAX_NEW_PER_RUN
+      log_warn("[#{source.id}] #{candidates.length} new tweets, processing oldest #{TWITTER_MAX_NEW_PER_RUN}, rest next run")
+      candidates = candidates.first(TWITTER_MAX_NEW_PER_RUN)
+    end
+
+    log_info("[#{source.id}] Timeline: #{posts.length} items, #{candidates.length} new, #{external.length} external replies skipped")
+
+    published_count = 0
+    failed_count = 0
+    candidates.each_with_index do |post, index|
+      break if $shutdown_requested
+
+      result = process_twitter_post(source, post)
+      if result == :rate_limited
+        log_warn("[#{source.id}] Rate limited — #{candidates.length - index} tweets left for next run")
+        break
+      end
+      if result == :failed && retry_later?(source, post.id.to_s)
+        failed_count += 1
+        next
+      end
+
+      @state_manager.touch_twitter_seen(source.id, [post.id.to_s])
+      published_count += 1 if result == :published
+    end
+
+    finish_check(source, published: published_count, failed: failed_count)
+  end
+
+  # Neviděné tweety pod posledním známým nejsou nové: dostaly se na stránku, protože
+  # účet něco smazal, a v evidenci chybí (starší než seed, nebo jim vypršela).
+  # Výjimkou je tweet, který Mastodon nevzal a pořád se zkouší.
+  # @return [Array<Post>]
+  def tweets_below_known(source, posts, seen)
+    last_known = posts.rindex { |p| seen.include?(p.id.to_s) }
+    # Známá jen první položka = připnutý tweet, o ostatních nic neříká
+    return [] if last_known.nil? || last_known.zero?
+
+    posts.drop(last_known + 1).reject { |p| @state_manager.publish_failing_for(source.id, p.id.to_s) }
+  end
+
+  def cleanup_twitter_seen
+    removed = @state_manager.cleanup_twitter_seen(retention_days: TWITTER_SEEN_RETENTION_DAYS)
+    log_info("Twitter seen cleanup: #{removed} old entries removed") if removed.to_i.positive?
+  rescue StandardError => e
+    log_warn("Twitter seen cleanup failed: #{e.message}")
+  end
+
+  def cleanup_edit_buffer
+    removed = @state_manager.cleanup_edit_buffer
+    log_info("Edit buffer cleanup: #{removed} old entries removed") if removed.to_i.positive?
+  rescue StandardError => e
+    log_warn("Edit buffer cleanup failed: #{e.message}")
+  end
+
+  def cleanup_activity_log
+    removed = @state_manager.cleanup_activity_log(actions: ACTIVITY_LOG_RETENTION_ACTIONS,
+                                                  retention_days: ACTIVITY_LOG_RETENTION_DAYS)
+    log_info("Activity log cleanup: #{removed} old entries removed") if removed.to_i.positive?
+  rescue StandardError => e
+    log_warn("Activity log cleanup failed: #{e.message}")
   end
 
   # Extract tweet ID from URL — handles all known formats:
@@ -376,6 +657,7 @@ module Orchestrator
 
   # @param state [Hash, nil] Předem načtený source_state (z process_source)
   def source_due?(source, state)
+    return true if @forced_due&.include?(source.id)
     return true unless state
 
     last_check = state[:last_check]
@@ -383,7 +665,7 @@ module Orchestrator
 
     last_check = Time.parse(last_check) if last_check.is_a?(String)
     interval = source.interval_minutes * 60
-    Time.now - last_check >= interval
+    Time.now - last_check >= interval - DUE_TOLERANCE_SECONDS
   end
 
   def skip_maintenance_window?(source)
@@ -408,6 +690,8 @@ module Orchestrator
       log_info("[#{source.id}] 🧵 Threading: reply to #{mastodon_id} (via reply_to)")
       return mastodon_id
       end
+      # The parent is known and did not come out here: any other post would be a wrong guess
+      return nil
     end
     end
 
@@ -526,7 +810,7 @@ module Orchestrator
     )
     when 'bluesky'
     if source.bluesky_source_type == 'feed'
-      Adapters::BlueskyAdapter.new(feed_url: source.source_feed_url)
+      Adapters::BlueskyAdapter.new(feed_url: source.source_feed_url, selection: feed_selection(source))
     else
       Adapters::BlueskyAdapter.new(
       handle: source.source_handle,

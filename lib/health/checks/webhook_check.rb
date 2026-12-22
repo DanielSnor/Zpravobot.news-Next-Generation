@@ -32,14 +32,14 @@ module HealthChecks
         name: 'Webhook Server',
         level: :critical,
         message: "Connection refused - server nen\u00ed spu\u0161t\u011bn",
-        remediation: "Spustit server: cd /app/data/zbnw-ng && ruby bin/webhook_server.rb &\nNebo: systemctl start zbnw-webhook"
+        remediation: "Spustit server: cd /app/data/zbnw-ng && ./cron_webhook.sh"
       )
     rescue Net::OpenTimeout, Net::ReadTimeout
       CheckResult.new(
         name: 'Webhook Server',
         level: :critical,
         message: "Timeout - server neodpov\u00edd\u00e1",
-        remediation: "Zkontrolovat proces: ps aux | grep webhook\nRestart: systemctl restart zbnw-webhook"
+        remediation: "Zkontrolovat proces: ps aux | grep webhook_server\nRestart: kill <PID> && ./cron_webhook.sh"
       )
     rescue StandardError => e
       CheckResult.new(

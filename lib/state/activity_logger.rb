@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'json'
+require 'time'
 require_relative 'base_repository'
 
 module State
@@ -28,6 +29,26 @@ module State
       log_activity(source_id, 'fetch', { posts_found: posts_found })
     end
 
+    # The time a new or resumed source is to start from. The wizard keeps it as
+    # a fetch (InitTimeHelpers#log_start): the next real one puts it out of force.
+    # @return [Symbol, Time, nil] :never = nothing fetched so far, Time = start set
+    #   and not used yet, nil = a source in operation
+    def pending_start(source_id)
+      result = @db.conn.exec_params(
+        <<~SQL,
+          SELECT details->>'start_from' AS start_from FROM activity_log
+          WHERE source_id = $1 AND action = 'fetch'
+          ORDER BY created_at DESC, id DESC
+          LIMIT 1
+        SQL
+        [source_id]
+      )
+      return :never if result.ntuples.zero?
+
+      start_from = result[0]['start_from']
+      start_from && Time.parse(start_from)
+    end
+
     def log_publish(source_id, post_id:, post_url: nil, mastodon_status_id: nil)
       log_activity(source_id, 'publish', {
         post_id: post_id,
@@ -46,6 +67,66 @@ module State
 
     def log_transient_error(source_id, message:)
       log_activity(source_id, 'transient_error', { message: message })
+    end
+
+    PUBLISH_FAILED = 'publish failed'
+
+    def log_publish_failure(source_id, post_id:)
+      log_activity(source_id, 'error', { message: PUBLISH_FAILED, post_id: post_id.to_s })
+    end
+
+    # @return [Float, nil] seconds since the post first failed to publish
+    def publish_failing_for(source_id, post_id)
+      result = @db.conn.exec_params(
+        <<~SQL,
+          SELECT EXTRACT(EPOCH FROM NOW() - MIN(created_at)) AS age
+          FROM activity_log
+          WHERE source_id = $1 AND action = 'error'
+            AND created_at > NOW() - INTERVAL '7 days'
+            AND details->>'message' = $2 AND details->>'post_id' = $3
+        SQL
+        [source_id, PUBLISH_FAILED, post_id.to_s]
+      )
+      result[0]['age']&.to_f
+    end
+
+    # @return [Boolean] the post was filtered out in the last two days
+    def skipped_recently?(source_id, post_id)
+      result = @db.conn.exec_params(
+        <<~SQL,
+          SELECT 1 FROM activity_log
+          WHERE source_id = $1 AND action = 'skip'
+            AND created_at > NOW() - INTERVAL '2 days'
+            AND details->>'post_id' = $2
+          LIMIT 1
+        SQL
+        [source_id, post_id.to_s]
+      )
+      result.ntuples.positive?
+    end
+
+    # Delete rows of the given actions older than retention_days, oldest first.
+    # At most batch_size rows per call: a backlog is worked off over several
+    # runs instead of one long DELETE.
+    # @param actions [Array<String>] e.g. ['fetch']
+    # @param retention_days [Integer]
+    # @param batch_size [Integer]
+    # @return [Integer] rows deleted
+    def cleanup(actions:, retention_days:, batch_size: 20_000)
+      result = @db.conn.exec_params(
+        <<~SQL,
+          DELETE FROM activity_log
+          WHERE id IN (
+            SELECT id FROM activity_log
+            WHERE action = ANY($1::text[])
+              AND created_at < NOW() - ($2 || ' days')::INTERVAL
+            ORDER BY created_at
+            LIMIT $3
+          )
+        SQL
+        ["{#{actions.join(',')}}", retention_days.to_s, batch_size]
+      )
+      result.cmd_tuples
     end
 
     # Get recent activity for a source

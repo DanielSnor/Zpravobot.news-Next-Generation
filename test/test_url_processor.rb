@@ -68,13 +68,13 @@ puts "## No-Trim Domains"
 
 results << test(
   "Preserves YouTube short URL params",
-  "https://youtu.be/abc123%26t=120",
+  "https://youtu.be/abc123&t=120",
   processor.process_url("https://youtu.be/abc123&t=120")
 )
 
 results << test(
   "Preserves Facebook params (encoded)",
-  "https://facebook.com/post/123%26ref=share",
+  "https://facebook.com/post/123&ref=share",
   processor.process_url("https://facebook.com/post/123&ref=share")
 )
 
@@ -86,7 +86,7 @@ results << test(
 
 results << test(
   "Preserves Instagram params",
-  "https://instagram.com/p/xyz%26igshid=abc",
+  "https://instagram.com/p/xyz&igshid=abc",
   processor.process_url("https://instagram.com/p/xyz&igshid=abc")
 )
 
@@ -266,7 +266,7 @@ results << test(
 
 results << test(
   "Preserves YouTube URL in content",
-  "Watch https://youtu.be/abc%26t=30",
+  "Watch https://youtu.be/abc&t=30",
   processor.process_content("Watch https://youtu.be/abc&t=30")
 )
 
@@ -397,6 +397,37 @@ results << test(
   "Text https://example.cz/page",
   fix_processor.process_content("Text https://example.cz/page.")
 )
+
+puts
+
+# ============================================================
+# Addresses without https://
+# ============================================================
+puts "Addresses without https://"
+
+fb = "\n\nhttps://www.facebook.com/reel/1/"
+{
+  'bare name' => ["Reportáž na tnlive.sk 🎤#{fb}", "Reportáž na https://tnlive.sk 🎤#{fb}"],
+  'in brackets, end of sentence' => ['Opasky? (360tka.sk) Viac: tnlive.sk.', 'Opasky? (https://360tka.sk) Viac: https://tnlive.sk.'],
+  'with a path' => ['Lístky donio.sk/nech-zije?id=5&a=1', 'Lístky https://donio.sk/nech-zije?id=5&a=1'],
+  'short link' => ['Celý článok bit.ly/4le9fwW', 'Celý článok https://bit.ly/4le9fwW'],
+  'www' => ['Vstupenky: www.ballderoesterreicher.cz 🎻', 'Vstupenky: https://www.ballderoesterreicher.cz 🎻'],
+  'www after a colon without a space' => ['Web:www.goethe.de/tschechien', 'Web:https://www.goethe.de/tschechien'],
+  'subdomain and x.com link' => ["na shop.tnlive.sk\n\nhttps://x.com/a/status/1", "na https://shop.tnlive.sk\n\nhttps://x.com/a/status/1"]
+}.each { |name, (from, to)| results << test("linked: #{name}", to, processor.link_bare_addresses(from)) }
+
+{
+  'name with a capital letter' => 'Seznam.cz podal žalobu na iDNES.cz a Lupa.cz',
+  'article link keeps its preview' => "Píše tnlive.sk\n\nhttps://www.idnes.cz/zpravy/a1",
+  'mention' => 'Díky @respekt.cz a @ct24@zpravobot.news',
+  'e-mail' => 'Pište na info@tnlive.sk nebo jan.sk@post.cz',
+  'missing space after a sentence' => 'To je konec.to nevadí. Koniec.a hotovo',
+  'number, abbreviation, file' => 'Cena 3.500 Kč, s.r.o. a v.o.s./a.s., soubor data.json/x, 12.30/13.00',
+  'word with diacritics' => 'zvěstník.cz',
+  'cut address' => 'Více na tnlive.sk/clanok-o-tom…',
+  'longer name' => 'tnlive.sk.example a tnlive.skala',
+  'full links' => 'https://www.facebook.com/tnlive.sk/posts/1 https://x.com/www.a.cz'
+}.each { |name, text| results << test("untouched: #{name}", text, processor.link_bare_addresses(text)) }
 
 puts
 

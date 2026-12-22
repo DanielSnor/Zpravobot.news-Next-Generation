@@ -13,8 +13,8 @@
 
 set -e
 
-PROD_DIR="/app/data/zbnw-ng"
-BACKUP_DIR="/app/data/zbnw-ng-backups"
+PROD_DIR="${BACKUP_PROD_DIR:-/app/data/zbnw-ng}"
+BACKUP_DIR="${BACKUP_TARGET_DIR:-/app/data/archive}"
 TIMESTAMP=$(date +"%Y%m%d-%H%M%S")
 BACKUP_FILE="$BACKUP_DIR/prod_backup_${TIMESTAMP}.tar.gz"
 
@@ -84,13 +84,14 @@ echo ""
 
 # Co zálohujeme (kódové soubory, ne runtime data)
 cd "$PROD_DIR"
-tar -czf "$BACKUP_FILE" \
+if ! tar -czf "$BACKUP_FILE" \
     --exclude='./queue' \
     --exclude='./failed' \
     --exclude='./state' \
     --exclude='./logs' \
     --exclude='./tmp' \
     --exclude='./.git' \
+    --exclude='env.sh' \
     bin/ \
     lib/ \
     scripts/ \
@@ -98,12 +99,18 @@ tar -czf "$BACKUP_FILE" \
     config/global.yml \
     config/test_catalog.yml \
     config/broadcast.yml \
+    config/health_monitor.yml \
+    Gemfile* \
     db/ \
     docs/ \
     test/ \
     assets/ \
-    *.sh \
-    2>/dev/null || true
+    *.sh || ! tar -tzf "$BACKUP_FILE" >/dev/null
+then
+    rm -f "$BACKUP_FILE"
+    echo -e "${RED}✘ Záloha se nepovedla, starší zálohy zůstávají.${NC}" >&2
+    exit 1
+fi
 
 SIZE=$(du -sh "$BACKUP_FILE" 2>/dev/null | cut -f1)
 echo -e "${GREEN}✔ Záloha vytvořena: $BACKUP_FILE ($SIZE)${NC}"

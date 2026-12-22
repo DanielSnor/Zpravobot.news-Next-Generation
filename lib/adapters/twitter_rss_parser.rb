@@ -54,6 +54,15 @@ module Adapters
       []
     end
 
+    # Nitter dává v <guid> obvykle číslo tweetu, u starších tweetů (např. staré
+    # retweety, neaktivní účty) ale celou URL `…/status/123#m` — ID musí být vždy číslo.
+    def tweet_id_from(value)
+      s = value.to_s.strip
+      return s if s.match?(/\A\d+\z/)
+
+      s[%r{/status/(\d+)}, 1]
+    end
+
     def convert_to_post(item)
       text = extract_text(item[:description])
       title = item[:title] || ''
@@ -77,7 +86,7 @@ module Adapters
       published_at = parse_date(item[:pub_date])
 
       Post.new(
-        id: item[:guid] || item[:link],
+        id: tweet_id_from(item[:guid]) || tweet_id_from(item[:link]) || item[:guid] || item[:link],
         platform: 'twitter',
         text: text,
         url: url,

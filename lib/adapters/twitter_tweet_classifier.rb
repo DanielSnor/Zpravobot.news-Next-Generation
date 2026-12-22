@@ -32,7 +32,7 @@ module Adapters
 
     # Original simple reply detection (kept for backwards compatibility)
     def detect_reply(text)
-      text.match?(/^R to @\w+:/) || text.match?(/^@\w+\s/)
+      text.match?(/^R to @\w+:/)
     end
 
     # ============================================
@@ -65,18 +65,8 @@ module Adapters
         return result
       end
 
-      # Pattern 2: "@username " at start (standard reply)
-      if (match = text.match(/^@(\w+)\s/i))
-        result[:is_reply] = true
-        result[:reply_to_handle] = match[1].downcase
-
-        if result[:reply_to_handle] == @handle.downcase
-          result[:is_thread_post] = true
-        end
-
-        return result
-      end
-
+      # A bare "@username ..." is no reply: Nitter marks every reply with "R to",
+      # so this is a tweet of its own that begins with a mention
       result
     end
 

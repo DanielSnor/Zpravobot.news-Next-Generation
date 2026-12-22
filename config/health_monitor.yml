@@ -25,13 +25,6 @@ thresholds:
   webhook_timeout: 5
   nitter_timeout: 10
   
-  # IFTTT (minuty)
-  ifttt_no_webhook_minutes: 120      # 2 hodiny bez webhooku = warning
-  
-  # Queue
-  queue_stale_minutes: 30            # Položka čeká > 30 min = warning
-  queue_max_pending: 100             # Více než 100 pending = critical
-  
   # Publikování
   no_publish_minutes: 60             # 1 hodina bez publikování = warning
   
@@ -72,10 +65,15 @@ command_listener:
   # Účty s přístupem k příkazům (lokální username nebo user@domain)
   allowed_accounts:
     - 'danielsnor'
-    - 'danielsnor@mastodon.social'
+    - 'danielsnor@mamutovo.cz'
     - 'zpravobot'
-    - 'archos@mastodon.arch-linux.cz'
+    - 'archos@mamutovo.cz'
     - 'cynik_obecny@mamutovo.cz'
+
+  # Kdo smí zdroje i měnit (pozastav, obnov, spusť, sync, odpovědi na návrhy).
+  # Musí být i v allowed_accounts. Prvnímu z nich chodí návrhy; bez něj se neposílají.
+  action_accounts:
+    - 'danielsnor@mamutovo.cz'
 
   # Max příkazů na účet za jeden poll cyklus
   rate_limit_per_cycle: 3

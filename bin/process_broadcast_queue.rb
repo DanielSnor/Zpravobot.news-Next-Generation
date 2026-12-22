@@ -5,13 +5,10 @@
 # Process Tlambot Broadcast Queue
 # ============================================================
 # Processes pending broadcast jobs queued by the webhook handler.
-# Designed for cron invocation (every minute).
+# Run from cron_command_listener.sh. Only one instance works at a time.
 #
 # Usage:
 #   ruby bin/process_broadcast_queue.rb
-#
-# Cron:
-#   * * * * * cd /app/data/zbnw-ng && ruby bin/process_broadcast_queue.rb
 #
 # Exit codes:
 #   0 = success (or empty queue)

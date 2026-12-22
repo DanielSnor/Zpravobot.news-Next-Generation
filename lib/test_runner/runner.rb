@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require 'open3'
-require 'timeout'
 require 'yaml'
 require 'time'
 
@@ -156,35 +155,27 @@ module TestRunner
       end
 
       begin
-        pid = nil
-        Timeout.timeout(timeout_sec) do
-          ruby_ver = RbConfig::CONFIG['ruby_version']
-          vendor_gem_path = File.join(@project_root, 'vendor', 'bundle', 'ruby', ruby_ver)
-          subprocess_env = File.directory?(vendor_gem_path) ? { 'GEM_PATH' => vendor_gem_path } : {}
-          Open3.popen3(subprocess_env, *cmd, chdir: @project_root) do |stdin, stdout, stderr, wait_thr|
-            pid = wait_thr.pid
-            stdin.close
-            # Read stdout and stderr in threads to avoid deadlock
-            stdout_thread = Thread.new { stdout.read }
-            stderr_thread = Thread.new { stderr.read }
-            stdout_str = stdout_thread.value
-            stderr_str = stderr_thread.value
-            exit_code = wait_thr.value.exitstatus
+        ruby_ver = RbConfig::CONFIG['ruby_version']
+        vendor_gem_path = File.join(@project_root, 'vendor', 'bundle', 'ruby', ruby_ver)
+        subprocess_env = File.directory?(vendor_gem_path) ? { 'GEM_PATH' => vendor_gem_path } : {}
+        # Own process group, so that a timeout also ends whatever the test started
+        Open3.popen3(subprocess_env, *cmd, chdir: @project_root, pgroup: true) do |stdin, stdout, stderr, wait_thr|
+          stdin.close
+          # Read stdout and stderr in threads to avoid deadlock
+          readers = [stdout, stderr].map { |io| Thread.new { io.read } }
+          # The process can end while something it started still holds the output open
+          deadline = start + timeout_sec
+          finished = [wait_thr, *readers].all? do |thread|
+            thread.join([deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC), 0].max)
           end
-        end
-      rescue Timeout::Error
-        # Kill the process if still running
-        if pid
-          begin
-            Process.kill('TERM', pid)
-            sleep(0.5)
-            Process.kill('KILL', pid)
-          rescue Errno::ESRCH
-            # Process already gone
+          unless finished
+            kill_group(wait_thr.pid)
+            status = :timeout
+            detail = "Timed out after #{timeout_sec}s"
           end
+          stdout_str, stderr_str = readers.map(&:value)
+          exit_code = wait_thr.value.exitstatus
         end
-        status = :timeout
-        detail = "Timed out after #{timeout_sec}s"
       rescue StandardError => e
         status = :error
         detail = "#{e.class}: #{e.message}"
@@ -194,10 +185,7 @@ module TestRunner
       duration = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
 
       # Parse output
-      parsed = @parser.parse(
-        stdout_str, stderr_str, exit_code,
-        exit_code_reliable: meta['exit_code_reliable']
-      )
+      parsed = @parser.parse(stdout_str, stderr_str, exit_code)
 
       # Use parser result unless we already determined status (timeout/crash)
       status ||= parsed[:status]
@@ -216,6 +204,14 @@ module TestRunner
         parsed_fail: parsed[:fail_count],
         detail: detail
       )
+    end
+
+    def kill_group(pid)
+      Process.kill('TERM', -pid)
+      sleep(0.5)
+      Process.kill('KILL', -pid)
+    rescue Errno::ESRCH, Errno::EPERM
+      # Already gone (macOS answers EPERM for a group of zombies)
     end
 
     # ---- Terminal output ----

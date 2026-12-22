@@ -397,6 +397,47 @@ test("message says not yet finished", true, result13.message.include?("ještě n
 FileUtils.rm_rf(tmp13)
 
 # =============================================================================
+# X has its own runner, the other one must not hide its outage
+# =============================================================================
+section("Runner X")
+
+def health(lines, yesterday: nil)
+  Dir.mktmpdir do |dir|
+    write_log(dir, lines)
+    if yesterday
+      File.write(File.join(dir, "runner_#{(Time.now - 86_400).strftime('%Y%m%d')}.log"), yesterday.join("\n") + "\n")
+    end
+    HealthChecks::RunnerHealthCheck.new(FakeConfig.new(log_dir: dir)).run
+  end
+end
+
+def main_ok(ago) = ["#{ts(Time.now - ago)} INFO: [Runner] Run complete: {errors: 0}",
+                    "#{ts(Time.now - ago)} === ZBNW runner finished (non_twitter, exit code: 0) ==="]
+def twitter_ok(ago) = ["#{ts(Time.now - ago)} INFO: [Runner] Platform complete: {errors: 0}",
+                       "#{ts(Time.now - ago)} === ZBNW runner finished (twitter, exit code: 0) ==="]
+def twitter_exit(code, ago) = ["#{ts(Time.now - ago)} === ZBNW runner finished (twitter, exit code: #{code}) ==="]
+
+mains = ->(from) { (1..from).step(10).flat_map { |min| main_ok((from + 1 - min) * 60) } }
+r = health(twitter_ok(60) + main_ok(60))
+test("both run: ok", :ok, r.level)
+r = health(twitter_ok(3 * 3600) + mains.call(170))
+test("X did not run for 3 h, the rest does: critical", :critical, r.level)
+test("message names X", true, r.message.start_with?("Runner X neběží 3h"))
+test("remediation tests X", true, r.remediation.include?("--platform twitter"))
+crashes = (1..4).flat_map { |i| main_ok(1500 - i * 300) + twitter_exit(4, 1490 - i * 300) }
+r = health(twitter_ok(1500) + crashes)
+test("X crashes between good runs of the rest: warning", [:warning, true], [r.level, r.message.include?("4 po sobě")])
+r = health(twitter_ok(1500) + (1..4).flat_map { |i| main_ok(1500 - i * 300) + twitter_exit(3, 1490 - i * 300) })
+test("X waits for its previous run (exit code 3): not a crash", :ok, r.level)
+r = health(main_ok(60) + twitter_exit(4, 50), yesterday: twitter_ok(2 * 3600))
+test("nothing from X today: counted from yesterday", :critical, r.level)
+r = health(main_ok(60), yesterday: main_ok(90_000))
+test("no separate X runner here: ok", :ok, r.level)
+done_with_errors = ["#{ts(Time.now - 400)} INFO: [Runner] Platform complete: {errors: 1}"] + twitter_exit(1, 399)
+r = health(main_ok(500) + done_with_errors * 5)
+test("finished runs with one bad source are not crashes", :ok, r.level)
+
+# =============================================================================
 # Summary
 # =============================================================================
 puts

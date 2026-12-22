@@ -19,9 +19,12 @@ module Trending
   class HrubotCommenter
     API_URL     = 'https://api.anthropic.com/v1/messages'
     API_VERSION = '2023-06-01'
-    MODEL       = 'claude-sonnet-4-6'
+    # Sonnet 5.5: no temperature (non-default sampling is a 400) and thinking
+    # off via "between_tools" ("disabled" is a 400) — otherwise thinking would
+    # eat into MAX_TOKENS and the comment would come back empty or cut.
+    MODEL       = 'claude-sonnet-5-5'
     MAX_TOKENS  = 200
-    TEMPERATURE = 0.9
+    THINKING    = { type: 'between_tools' }.freeze
 
     def initialize(api_key: ENV['ANTHROPIC_API_KEY'])
       @api_key = api_key.to_s
@@ -150,7 +153,7 @@ module Trending
         {
           model:       MODEL,
           max_tokens:  MAX_TOKENS,
-          temperature: TEMPERATURE,
+          thinking:    THINKING,
           messages:    [{ role: 'user', content: prompt }]
         },
         headers: {
@@ -167,8 +170,11 @@ module Trending
         raise "Claude API HTTP #{code}: #{response.body.to_s[0, 200]}"
       end
 
+      # The first "text" block, not content[0]: newer models may put a thinking
+      # block first. A refusal has no text → nil comment, post goes out without.
       data = JSON.parse(response.body)
-      data.dig('content', 0, 'text').to_s
+      text_block = Array(data['content']).find { |b| b['type'] == 'text' }
+      text_block ? text_block['text'].to_s : ''
     end
 
     # Oříznutí uvozovek, zalomení, koncové interpunkce a úvodních symbolů.

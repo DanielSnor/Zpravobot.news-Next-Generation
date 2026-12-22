@@ -1,0 +1,162 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# activity_log retention: old `fetch` rows are deleted, in batches, by the runner
+# Part 1 (offline): Orchestrator calls the cleanup in run/run_platform, not in dry run
+# Part 2 (PostgreSQL, skipped without CLOUDRON_POSTGRESQL_URL/DATABASE_URL):
+#   ActivityLogger#cleanup against a throwaway schema
+# Run: ruby test/test_activity_log_retention.rb
+
+$LOAD_PATH.unshift File.expand_path('../lib', __dir__)
+require 'stringio'
+require_relative '../lib/orchestrator'
+
+puts "=" * 60
+puts "activity_log retention"
+puts "=" * 60
+
+$passed = 0
+$failed = 0
+
+def test(name, expected, actual)
+  if expected == actual
+    puts "  \e[32m\u2713\e[0m #{name}"
+    $passed += 1
+  else
+    puts "  \e[31m\u2717\e[0m #{name}"
+    puts "    Expected: #{expected.inspect}"
+    puts "    Actual:   #{actual.inspect}"
+    $failed += 1
+  end
+end
+
+def section(title)
+  puts
+  puts "--- #{title} ---"
+end
+
+def quietly
+  old = $stdout
+  $stdout = StringIO.new
+  yield
+ensure
+  $stdout = old
+end
+
+# =============================================================================
+# 1. Orchestrator wiring
+# =============================================================================
+section('Orchestrator calls the cleanup')
+
+class RetentionFakeState
+  attr_reader :calls
+
+  def initialize = @calls = []
+  def connect; end
+  def disconnect; end
+  def cleanup_media_fingerprints(**) = 0
+  def cleanup_twitter_seen(**) = 0
+
+  def cleanup_activity_log(**kwargs)
+    @calls << kwargs
+    7
+  end
+end
+
+class RetentionFakeConfig
+  def load_all_sources = []
+  def load_sources_by_platform(_platform) = []
+end
+
+def runner_with_fakes
+  state = RetentionFakeState.new
+  runner = Orchestrator::Runner.new(config_dir: 'config', schema: 'zpravobot_test')
+  runner.instance_variable_set(:@state_manager, state)
+  runner.instance_variable_set(:@config_loader, RetentionFakeConfig.new)
+  [runner, state]
+end
+
+call_of = ->(state) { state.calls.map { |c| [c[:actions], c[:retention_days]] } }
+
+runner, state = runner_with_fakes
+quietly { runner.run(dry_run: false) } rescue nil
+test('run: fetch rows, 90 days', [[%w[fetch], 90]], call_of.(state))
+
+runner, state = runner_with_fakes
+quietly { runner.run(dry_run: true) } rescue nil
+test('run in dry run: no cleanup', [], call_of.(state))
+
+runner, state = runner_with_fakes
+quietly { runner.run_platform('twitter', dry_run: false) } rescue nil
+test('run_platform (twitter cron): fetch rows, 90 days', [[%w[fetch], 90]], call_of.(state))
+
+runner, state = runner_with_fakes
+quietly { runner.run_platform('twitter', dry_run: true) } rescue nil
+test('run_platform in dry run: no cleanup', [], call_of.(state))
+
+runner, state = runner_with_fakes
+state.define_singleton_method(:cleanup_activity_log) { |**| raise PG::Error, 'boom' } if defined?(PG)
+raised = begin
+  quietly { runner.run(dry_run: false) }
+  false
+rescue StandardError
+  true
+end
+test('cleanup failure does not stop the run', false, raised)
+
+# =============================================================================
+# 2. ActivityLogger#cleanup against PostgreSQL
+# =============================================================================
+section('ActivityLogger#cleanup (PostgreSQL)')
+
+db_url = ENV['CLOUDRON_POSTGRESQL_URL'] || ENV['DATABASE_URL']
+if db_url.nil? || !defined?(PG)
+  puts "  (skipped: no database)"
+else
+  schema = "zbnw_retention_test_#{Process.pid}"
+  conn = PG.connect(db_url)
+  begin
+    conn.exec("CREATE SCHEMA #{schema}")
+    conn.exec("SET search_path TO #{schema}")
+    conn.exec(<<~SQL)
+      CREATE TABLE activity_log (
+        id BIGSERIAL PRIMARY KEY, source_id VARCHAR(100), action VARCHAR(50) NOT NULL,
+        details JSONB, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    SQL
+    seed = lambda do |action, days_ago, n|
+      n.times do
+        conn.exec_params("INSERT INTO activity_log (source_id, action, created_at) VALUES ('s', $1, NOW() - ($2 || ' days')::INTERVAL)",
+                         [action, days_ago.to_s])
+      end
+    end
+    seed.('fetch', 200, 5)    # old fetch → delete
+    seed.('fetch', 91, 3)     # just past 90 days → delete
+    seed.('fetch', 89, 2)     # inside retention → keep
+    seed.('publish', 200, 4)  # history → keep
+    seed.('error', 200, 1)    # history → keep
+
+    db = Struct.new(:conn).new(conn)
+    logger = State::ActivityLogger.new(db)
+    count = ->(action) { conn.exec_params('SELECT COUNT(*) FROM activity_log WHERE action = $1', [action]).getvalue(0, 0).to_i }
+    oldest_fetch_age = -> { conn.exec("SELECT EXTRACT(DAY FROM NOW() - MIN(created_at))::int FROM activity_log WHERE action = 'fetch'").getvalue(0, 0).to_i }
+
+    test('batch of 6: deletes 6 rows', 6, logger.cleanup(actions: %w[fetch], retention_days: 90, batch_size: 6))
+    test('batch: oldest go first (200-day rows gone)', true, oldest_fetch_age.() < 200)
+    test('next call deletes the remaining 2', 2, logger.cleanup(actions: %w[fetch], retention_days: 90, batch_size: 6))
+    test('nothing left to delete', 0, logger.cleanup(actions: %w[fetch], retention_days: 90))
+    test('fetch inside retention kept', 2, count.('fetch'))
+    test('old publish rows kept', 4, count.('publish'))
+    test('old error rows kept', 1, count.('error'))
+  ensure
+    conn.exec("DROP SCHEMA IF EXISTS #{schema} CASCADE")
+    conn.close
+  end
+end
+
+puts
+puts "=" * 60
+puts "Results: #{$passed} passed, #{$failed} failed"
+puts "=" * 60
+
+exit($failed == 0 ? 0 : 1)

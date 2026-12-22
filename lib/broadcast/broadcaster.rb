@@ -308,13 +308,25 @@ module Broadcast
         # Upload media for this account (if any)
         media_ids = []
         if media_data
-          media_id = publisher.upload_media(
-            media_data,
-            filename: media_filename,
-            content_type: media_content_type,
-            description: alt_text
-          )
-          media_ids = [media_id] if media_id
+          begin
+            media_id = publisher.upload_media(
+              media_data,
+              filename: media_filename,
+              content_type: media_content_type,
+              description: alt_text
+            )
+          rescue StandardError => e
+            upload_error = e.message
+          end
+          if media_id.nil?
+            # One account with a trouble must not end the broadcast for the rest
+            logger.log_account_result(account_id: account_id, success: false,
+                                      error: "Media upload failed: #{upload_error || 'no media ID'}")
+            @results[:failed] += 1
+            @results[:errors] << { account: account_id, error: upload_error }
+            next
+          end
+          media_ids = [media_id]
         end
 
         # Publish with retry

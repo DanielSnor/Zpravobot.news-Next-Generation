@@ -2,8 +2,7 @@
 
 # Shared availability flags for optional processors
 #
-# Centralizes the try/rescue LoadError pattern that was duplicated
-# in orchestrator.rb and ifttt_queue_processor.rb.
+# Centralizes the try/rescue LoadError pattern for optional processors.
 #
 # Usage:
 #   require_relative 'support/optional_processors'

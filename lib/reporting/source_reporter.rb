@@ -18,7 +18,11 @@ require_relative '../utils/html_cleaner'
 #
 module Reporting
   class SourceReporter
-    MASTODON_CHAR_LIMIT = 490  # bezpečnostní rezerva pod 500
+    # zpravobot.news má limit 2500 znaků na post (Mastodon 5.0.4); rezerva 50.
+    # Mastodon navíc počítá zmínku jen jako @uživatel a URL jako 23 znaků, takže
+    # počítání celé délky je pesimistické. Při 490 měl report s ~50 novými boty
+    # 16 postů, při 2450 jsou to 4.
+    MASTODON_CHAR_LIMIT = 2450
     BIO_MAX_CHARS       = 500
     OPEN_TIMEOUT        = 5
     READ_TIMEOUT        = 10
@@ -97,6 +101,8 @@ module Reporting
       unless new_ids.empty?
         posts = format_new_posts(new_ids, accounts)
         publish_thread(posts)
+        # When the second thread fails, this one must not come out again tomorrow
+        save_snapshot(snapshot | new_ids)
         posts_published += posts.size
       end
 
@@ -180,7 +186,7 @@ module Reporting
           accounts[current_id] = { categories: [], instance: nil, token: nil }
         elsif current_id
           if (m = line.match(/^\s+categories:\s*\[(.+)\]/))
-            accounts[current_id][:categories] = m[1].split(',').map(&:strip)
+            accounts[current_id][:categories] = m[1].split(',').map { |c| c.strip.gsub(/\A["']|["']\z/, '') }
           elsif (m = line.match(/^\s+instance:\s*(.+)/))
             raw = m[1].strip.gsub(/\A["']|["']\z/, '')
             # Extrahuj jen hostname

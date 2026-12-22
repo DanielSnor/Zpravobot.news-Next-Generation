@@ -47,7 +47,7 @@ Standardní postup při incidentu:
 ## Dokumenty
 
 - [`runbook.md`](runbook.md) – každodenní provoz: manuální spuštění pipeline, restart komponent, manuální zásahy
-- [`troubleshooting.md`](troubleshooting.md) – diagnostika problémů: Twitter/IFTTT, RSS, FB/IG, Nitter, infrastruktura (30+ scénářů)
+- [`troubleshooting.md`](troubleshooting.md) – diagnostika problémů: Twitter, RSS, FB/IG, Nitter, infrastruktura (30+ scénářů)
 - [`deployment.md`](deployment.md) – deployment postup: code-only, DB migrace, nový zdroj, rollback
 - [`maintenance.md`](maintenance.md) – pravidelná údržba: týdenní kontroly, cleanup logů a DB, obnova cookies
 - [`nitter-setup.md`](nitter-setup.md) – instalace Nitter instance: prerekvizity, konfigurace, ověření

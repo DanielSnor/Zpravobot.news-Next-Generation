@@ -42,7 +42,7 @@ Mezi dvěma běhy neexistuje žádný in-memory stav — každý běh začíná 
 | Typ | Trigger | Příklady |
 |---|---|---|
 | Cron batch | Scheduler | Hlavní pipeline, profile sync, health monitoring |
-| Webhook-triggered | Zewnętrzní event → queue → processor | Twitter (IFTTT), broadcast fronta |
+| Webhook-triggered | Externí event → queue → processor | Broadcast fronta (tlambot) |
 | Manuální (CLI) | Operátor | `run_zbnw.rb`, `sync_profiles.rb`, `run_tests.rb` |
 
 ---
@@ -171,9 +171,8 @@ Scheduler neobsahuje business logiku — pouze spouští jednotlivé běhy ve sp
 | Komponenta | Interval | Účel |
 |---|---|---|
 | Webhook watchdog | 1 min | Okamžitá detekce výpadku; automatický restart |
-| IFTTT queue processor | 2 min | Rychlé zpracování Twitter webhooků |
-| IFTTT failed queue retry | 1× za hod | Opakování selhavších webhooků (mimo `DEAD_` permanentní chyby) |
-| Content sync (Bluesky, RSS, YouTube) | 10 min | Polling zdrojů; Twitter jde přes IFTTT pipeline |
+| Twitter (Nitter polling) | 5 min | `cron_zbnw.sh --platform twitter`; interval zdroje podle priority (10/20/50 min) |
+| Content sync (Bluesky, RSS, YouTube) | 10 min | Polling zdrojů |
 | Profile sync — Bluesky | 1× týdně | Nativní API |
 | Profile sync — Facebook + Instagram + Threads | 1× týdně | Browserless scraping (Threads bez cookies — veřejné profily) |
 | Profile sync — Twitter | 1× týdně na skupinu | Nitter scraping; 3 skupiny rotující po dnech týdne |
@@ -239,7 +238,6 @@ Runtime musí počítat s chybami:
 | Webhook server nespadne | Příchozí eventy nejsou přijímány | Watchdog ho restartuje do 1 minuty |
 | Adapter selže | Jeden zdroj nepublikuje | Zalogováno, ostatní pokračují; retry v dalším běhu |
 | Publish selže | Post není publikován | `error_count` roste; retry v dalším cyklu |
-| Queue se zasekne | Backlog roste | Monitoring upozorní; manuálně: `retry_failed_queue.rb` |
 
 ---
 

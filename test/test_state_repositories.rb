@@ -37,7 +37,7 @@ end
 
 # Helper: extract `def method_name` from a file
 def extract_public_methods(file_path)
-  content = File.read(file_path)
+  content = File.read(file_path, encoding: 'UTF-8')
   # Extract method names, skip private/protected sections
   in_private = false
   methods = []
@@ -114,7 +114,7 @@ section("SourceStateRepository: Methods")
 
 ss_methods = extract_public_methods(files['source_state_repository.rb'])
 
-%w[get_source_state mark_check_success mark_check_error sources_due_for_check
+%w[get_source_state mark_check_success mark_check_incomplete mark_check_error sources_due_for_check
    reset_daily_counters stats sources_with_errors].each do |m|
   test("SourceStateRepository##{m}", true, ss_methods.include?(m))
 end
@@ -127,7 +127,7 @@ section("ActivityLogger: Methods")
 al_methods = extract_public_methods(files['activity_logger.rb'])
 
 %w[log_activity log_fetch log_publish log_skip log_error_activity
-   log_transient_error recent_activity].each do |m|
+   log_transient_error log_publish_failure publish_failing_for recent_activity].each do |m|
   test("ActivityLogger##{m}", true, al_methods.include?(m))
 end
 
@@ -157,9 +157,9 @@ all_delegated = %w[
   published? find_by_platform_uri find_by_post_id find_recent_thread_parent
   mark_published find_mastodon_id_by_platform_uri find_mastodon_id_by_post_id
   recent_published
-  get_source_state mark_check_success mark_check_error sources_due_for_check
+  get_source_state mark_check_success mark_check_incomplete mark_check_error sources_due_for_check
   reset_daily_counters stats sources_with_errors
-  log_activity log_fetch log_publish log_skip log_error_activity log_transient_error recent_activity
+  log_activity log_fetch log_publish log_skip log_error_activity log_transient_error log_publish_failure publish_failing_for recent_activity
   add_to_edit_buffer update_edit_buffer_mastodon_id find_by_text_hash
   find_recent_buffer_entries mark_edit_superseded cleanup_edit_buffer
   edit_buffer_stats in_edit_buffer?

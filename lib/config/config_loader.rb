@@ -70,6 +70,7 @@ module Config
       end
       configs << source_config
       merged = @merger.merge(*configs)
+      merged = apply_priority_intervals(merged, source_config)
       # Resolve Mastodon credentials
       credentials_loader = method(:mastodon_credentials)
       @credentials_resolver.resolve(merged, credentials_loader, load_global)
@@ -90,7 +91,8 @@ module Config
         next nil if example_file?(source_id)
 
         config = load_source(source_id)
-        config[:enabled] ? config : nil
+        # A source without the key is enabled, same as SourceConfig#enabled?
+        config[:enabled] == false ? nil : config
       rescue StandardError => e
         warn "[ConfigLoader] Error loading #{source_id}: #{e.message}"
         nil
@@ -107,6 +109,16 @@ module Config
     # @return [Array<Hash>]
     def load_sources_by_mastodon_account(account_id)
       @source_finder.by_mastodon_account(load_all_sources, account_id)
+    end
+    # Sources publishing to the same Mastodon account, the given one included
+    # (even when it is disabled). Edit detection compares only within this group:
+    # a tweet shared by two bots must appear on both.
+    # @param source_id [String]
+    # @return [Array<String>]
+    def account_source_ids(source_id)
+      account = load_source(source_id).dig(:target, :mastodon_account)
+      siblings = account ? load_sources_by_mastodon_account(account).map { |s| s[:id].to_s } : []
+      [source_id.to_s] | siblings
     end
     # Get Mastodon credentials for an account
     # @param account_id [String] Account identifier
@@ -126,6 +138,16 @@ module Config
     # @return [Array<String>] Account identifiers
     def mastodon_account_ids
       mastodon_accounts_cache.keys
+    end
+
+    # Load raw mastodon_accounts.yml as a symbolized hash.
+    # Keys are account_id symbols, values are the account config hashes
+    # (token, aggregator, type, family, categories, instance, ...).
+    # Used by the catalog generator, which needs full per-account metadata
+    # (type/family/categories), not just credentials.
+    # @return [Hash{Symbol=>Hash}]
+    def load_all_mastodon_accounts
+      mastodon_accounts_cache
     end
     # List all source IDs (excluding examples)
     # @return [Array<String>]
@@ -207,6 +229,25 @@ module Config
     end
     def load_global
       @global ||= load_yaml('global.yml') || {}
+    end
+
+    # Platforma může v `scheduling.priority_intervals` určit interval podle
+    # priority zdroje (např. twitter: high 10, normal 20, low 50). Rozhodnout to
+    # jde jen tady: po sloučení už nejde poznat, jestli `interval_minutes` přišel
+    # z global.yml (tam je vždy), nebo ho zdroj nastavil sám.
+    # Pořadí: vlastní interval zdroje → tabulka priorit → sloučený interval.
+    def apply_priority_intervals(merged, source_config)
+      table = merged.dig(:scheduling, :priority_intervals)
+      return merged unless table.is_a?(Hash) && !table.empty?
+      return merged if source_config.dig(:scheduling, :interval_minutes)
+
+      priority = (merged.dig(:scheduling, :priority) || 'normal').to_s
+      minutes = table[priority.to_sym]
+      return merged unless minutes
+
+      # Nový hash: merged[:scheduling] může být tentýž objekt jako v cache platformy
+      merged[:scheduling] = merged[:scheduling].merge(interval_minutes: minutes)
+      merged
     end
     def load_platform(platform)
       return @platforms[platform] if @platforms.key?(platform)
@@ -438,22 +479,6 @@ module Config
       @data.dig(:thread_handling, :show_indicator) != false
     end
     # ============================================
-    # Nitter processing configuration (Twitter only)
-    # ============================================
-    # Check if Nitter processing (Tier 2) is enabled
-    # Default: true (Nitter enabled)
-    # Set to false for sources where Tier 1 (IFTTT only) is sufficient
-    # @return [Boolean]
-    def nitter_processing_enabled?
-      @data.dig(:nitter_processing, :enabled) != false
-    end
-
-    # Get full nitter_processing configuration
-    # @return [Hash]
-    def nitter_processing
-      @data[:nitter_processing] || {}
-    end
-    # ============================================
     # Processing
     # ============================================
     def processing
@@ -528,6 +553,7 @@ module Config
           url_domain_fixes: url_domain_fixes,
           content_replacements: content_replacements
         ),
+        truncation: @data[:truncation] || {},
         target: {
           mastodon_account: mastodon_account,
           mastodon_instance: mastodon_instance,
@@ -535,7 +561,6 @@ module Config
         },
         content: content_config,
         thread_handling: thread_handling,
-        nitter_processing: nitter_processing,
         url: url_config,
         rss_source_type: rss_source_type,
         mentions: mentions || self.mentions || {},

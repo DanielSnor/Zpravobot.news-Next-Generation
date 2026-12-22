@@ -123,7 +123,7 @@ module Broadcast
     # @return [String] Clean broadcast text
     def clean_broadcast_text(html, mentions)
       # Convert HTML to plain text
-      text = HtmlCleaner.clean(html)
+      text = HtmlCleaner.clean(join_split_hashtags(html))
 
       # Build list of all usernames to strip (tlambot + all mentioned)
       all_mentioned = (mentions || []).filter_map { |m| m[:username]&.downcase }
@@ -133,11 +133,20 @@ module Broadcast
       # After HtmlCleaner, Mastodon h-card mentions become "@ username" or "@username"
       # Pattern from command_listener.rb line 204
       all_mentioned.each do |username|
-        text = text.gsub(/@\s*#{Regexp.escape(username)}(?:\s*@\s*[^\s]+)?\s*/i, '')
+        text = text.gsub(/@\s*#{Regexp.escape(username)}(?:[ \t]*@\s*[^\s]+)?[ \t]*/i, '')
       end
 
-      # Normalize whitespace
-      text.strip.gsub(/\s{2,}/, ' ')
+      # Normalize whitespace, paragraphs stay
+      text.gsub(/[ \t]{2,}/, ' ').gsub(/[ \t]*\n[ \t]*/, "\n").gsub(/\n{3,}/, "\n\n").strip
+    end
+
+    # Mastodon sends a hashtag as <a>#<span>tag</span></a>; HtmlCleaner turns tags
+    # into spaces and "# tag" is no longer a hashtag.
+    def join_split_hashtags(html)
+      html.to_s.gsub(%r{<a\b[^>]*>(.*?)</a>}im) do |anchor|
+        label = Regexp.last_match(1).gsub(/<[^>]+>/, '').strip
+        label.match?(/\A#\S+\z/) ? label : anchor
+      end
     end
   end
 end

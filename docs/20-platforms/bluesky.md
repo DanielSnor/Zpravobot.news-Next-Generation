@@ -105,7 +105,8 @@ kompenzace chybějících dat.
 
 | Typ postu | Prefix | Příklad hlavičky |
 |---|---|---|
-| Standardní post (feed zdroj) | — | `Jméno Autora (@handle.bsky.social) 🦋:` |
+| Standardní post (feed zdroj) | — | `Jméno Autora (https://handle.bsky.social) 🦋:` — Mastodon zobrazí jen klikatelné `handle.bsky.social`; jméno na vlastní doméně má plnou adresu profilu |
+| Citace (feed zdroj) | `🦋💬` | `Jméno Autora (https://handle.bsky.social) 🦋💬:` |
 | Repost | `🦋🔁` | `🦋🔁 Jméno Autora:` |
 | Citace | `🦋💬` | `🦋💬 Jméno Autora cituje svůj post:` |
 | Vlákno (thread) | — | text + `🧵` na konci |
@@ -169,6 +170,8 @@ Pokud ZBNW‑NG zpracuje první verzi před smazáním, vznikne duplicita. Proto
 
 - porovnává nový post s nedávno publikovanými (okno 1 hodiny)
 - používá Jaccard + Containment podobnost (práh 80 %)
+- stejný text s jiným odkazem, kartou nebo citací a post bez vlastních slov editace nejsou, vyjdou samostatně
+- post, jehož text má méně než 60 % délky toho druhého, editace není (krátký popisek po dlouhém postu)
 - při nalezení podobného postu → UPDATE existujícího Mastodon statusu
 
 ### Bluesky TID
@@ -272,7 +275,23 @@ scheduling:
 |---|---|
 | `source.handle` | Bluesky handle (profile mód) |
 | `source.feed_url` | URL custom feed generátoru (custom feed mód) |
+| `feed_selection` | Výběr z feedu, který řadí cizí příspěvky podle lajků (custom feed mód, viz níže) |
 | `profile_sync.enabled` | Zapnutí profile syncu |
+
+### Výběr z feedu podle lajků
+
+Feed jako CzechTop ukáže příspěvek, až když nasbírá lajky, tedy hodiny po vydání. Obvyklá hodina zpět mu nestačí:
+
+```yaml
+feed_selection:
+  window_hours: 12      # jak starý příspěvek ještě může vyjít
+  min_likes: 40
+  max_per_author: 2     # za 24 hodin, vyjdou nejoblíbenější
+  skip_labels: ["porn", "sexual", "nudity", "graphic-media", "bot"]
+  skip_handles: ["*.brid.gy"]
+```
+
+Autoři se štítkem `!no-unauthenticated` (nechtějí být vidět bez přihlášení) se vynechají vždy. Příspěvek, který hranici ještě nemá, se nikam nezapisuje a může vyjít později.
 
 ---
 

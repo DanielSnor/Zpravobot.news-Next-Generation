@@ -37,7 +37,7 @@ module Adapters
         if tweet_html.include?('tweet-content')
           log "tweet-content div found in main-tweet section but text extraction returned empty for #{post_id} — possible parsing issue", level: :warn
         else
-          log "Nitter HTML structure found but tweet content is empty for #{post_id} (tweet likely deleted between IFTTT trigger and Nitter fetch)", level: :warn
+          log "Nitter HTML structure found but tweet content is empty for #{post_id} (tweet likely deleted before Nitter fetch)", level: :warn
         end
       end
 
@@ -136,12 +136,33 @@ module Adapters
       html[start_pos...end_pos]
     end
 
+    # The tweet HTML with the quoted tweet's block cut out
+    def without_quote(html)
+      start = html =~ /<div class="quote[ "]/
+      return html unless start
+
+      depth = 0
+      html.to_enum(:scan, %r{<div\b|</div>}).each do
+        match = Regexp.last_match
+        next if match.begin(0) < start
+
+        depth += match[0] == '</div>' ? -1 : 1
+        return html[0...start] + html[match.end(0)..] if depth.zero?
+      end
+      html[0...start]
+    end
+
     # Extract text from tweet HTML
     def extract_text_from_html(html)
       content_match = html.match(/<div[^>]*class="[^"]*tweet-content[^"]*"[^>]*>(.*?)<\/div>/mi)
       return '' unless content_match
 
-      text = content_match[1]
+      clean_tweet_fragment(content_match[1])
+    end
+
+    # Inner HTML of a tweet text (own or quoted) → plain text with full links and paragraphs
+    def clean_tweet_fragment(fragment)
+      text = fragment
 
       # Replace video placeholder
       text = text.gsub(/<a[^>]+href="[^"]*\/[\w]+\/status\/\d+[^"]*"[^>]*>\s*<br\s*\/?>\s*Video\s*<br\s*\/?>\s*<img[^>]+>\s*<\/a>/im, '')
@@ -158,11 +179,16 @@ module Adapters
       # Remove quote marker link tags
       text = text.gsub(/<a[^>]+href="[^"]*\/status\/\d+#m"[^>]*>[^<]*<\/a>/i, '')
 
-      # Replace truncated URLs with full href, converting Nitter status URLs to x.com
+      # Replace shortened link text with the full href, converting Nitter status URLs to x.com.
+      # Nitter shows links without the scheme ("example.cz/") and cuts long ones with "…".
       # Nitter rewrites tweet content links (e.g. https://x.com/user/status/ID) to its own
       # domain. We restore the canonical x.com URL so they survive the nitter-strip pass below.
-      text = text.gsub(/<a[^>]+href="([^"]+)"[^>]*>[^<]*…<\/a>/i) do
-        href = $1
+      text = text.gsub(/<a[^>]+href="([^"]+)"[^>]*>([^<]*)<\/a>/i) do
+        anchor = Regexp.last_match(0)
+        href = Regexp.last_match(1)
+        label = Regexp.last_match(2)
+        next anchor unless label.end_with?('…') || scheme_less_url?(label, href)
+
         if (m = href.match(%r{https?://[^/]+/(\w+)/status/(\d+)/?$})) &&
            href !~ %r{https?://(?:twitter|x)\.com/}
           "https://x.com/#{m[1]}/status/#{m[2]}"
@@ -208,6 +234,14 @@ module Adapters
       text.strip
     end
 
+    # Is the link text just the href without "https://" (and possibly "www.")?
+    def scheme_less_url?(label, href)
+      return false unless href.match?(%r{\Ahttps?://}i)
+
+      bare = ->(url) { url.sub(%r{\Ahttps?://}i, '').sub(/\Awww\./i, '') }
+      bare.call(label) == bare.call(href)
+    end
+
     # Extract timestamp from tweet HTML
     def extract_timestamp_from_html(html)
       time_match = html.match(/<span[^>]*class="[^"]*tweet-date[^"]*"[^>]*>.*?<a[^>]*title="([^"]+)"/mi)
@@ -223,7 +257,16 @@ module Adapters
     end
 
     # Extract media from tweet HTML (full page)
+    # The tweet's own media; those of a quoted tweet only when it has none of its own
     def extract_media_from_html(html)
+      own_html = without_quote(html)
+      own = media_in(own_html)
+      return own unless own.empty? && own_html != html
+
+      media_in(html)
+    end
+
+    def media_in(html)
       media = []
 
       # Images from still-image/gallery-image links
@@ -253,12 +296,16 @@ module Adapters
         end
       end
 
-      # Video sources
-      html.scan(/<source[^>]+src="([^"]+)"[^>]*>/i) do |match|
+      # Video sources: one <video> lists the mp4 qualities of one video, best first
+      html.scan(%r{<video\b.*?</video>|<source\b[^>]*>}mi) do |element|
+        urls = element.scan(/<source[^>]+src="([^"]+)"[^>]*>/i).map { |match| fix_media_url(match[0]) }
+        next if urls.empty?
+
         media << Media.new(
           type: 'video',
-          url: fix_media_url(match[0]),
-          alt_text: ''
+          url: urls.first,
+          alt_text: '',
+          url_variants: urls
         )
       end
 
@@ -308,17 +355,16 @@ module Adapters
 
       quoted_url = "#{@url_domain}/#{username}/status/#{status_id}"
 
-      quote_text = nil
-      quote_div_match = html.match(/<div[^>]*class="[^"]*quote(?:-body)?[^"]*"[^>]*>(.*?)<\/div>/mi)
-      if quote_div_match
-        quote_text = quote_div_match[1]
-        quote_text = quote_text.gsub(/<[^>]+>/, ' ').gsub(/\s+/, ' ').strip
-        quote_text = decode_html_entities(quote_text) if quote_text
-      end
+      quote_div = html.match(/<div class="quote-text"[^>]*>(.*?)<\/div>/mi)
+      quote_text = quote_div && clean_tweet_fragment(quote_div[1])
+
+      # The first fullname after the quote link belongs to the quoted author
+      name = html[quote_link_match.end(0)..][/<a class="fullname"[^>]*title="([^"]*)"/i, 1]
 
       {
         username: username,
         author: username,
+        author_name: name && decode_html_entities(name),
         url: quoted_url,
         text: quote_text,
         status_id: status_id
@@ -329,6 +375,11 @@ module Adapters
     # Only search the main tweet section, not replies (which start at <div id="r")
     def detect_video_from_html(html)
       main = html.split('<div id="r"').first || html
+      # A quoted video counts only when the tweet brings no media of its own
+      # Earlier tweets of the thread are on the page too, their videos are not ours
+      section = extract_main_tweet_section(main)
+      main = section if section
+      main = without_quote(section) if section && !media_in(without_quote(section)).empty?
       main.include?('>Video<') || main.include?('video_thumb') || main.include?('<video') || main.include?('video-container')
     end
 

@@ -28,6 +28,7 @@ module Publishers
     # Retry configuration
     MAX_RETRIES_RATE_LIMIT = 3
     MAX_RETRIES_SERVER_ERROR = 2
+    DOWNLOAD_RETRIES = 2
 
     attr_reader :instance_url, :access_token
 
@@ -54,8 +55,10 @@ module Publishers
     # @param media_ids [Array<String>] Optional media IDs from upload_media
     # @param visibility [String] public, unlisted, private, or direct
     # @param in_reply_to_id [String, nil] Mastodon status ID to reply to (for threading)
+    # @param idempotency_key [String, nil] Same key within an hour = Mastodon returns the
+    #   status it already has. Makes a retry after a timeout safe.
     # @return [Hash] Response with 'url' and 'id' of created status
-    def publish(text, media_ids: [], visibility: 'public', in_reply_to_id: nil)
+    def publish(text, media_ids: [], visibility: 'public', in_reply_to_id: nil, idempotency_key: nil)
       raise_if_rate_limited!
 
       if (text.nil? || text.strip.empty?) && media_ids.empty?
@@ -72,7 +75,8 @@ module Publishers
       params[:media_ids] = media_ids unless media_ids.empty?
       params[:in_reply_to_id] = in_reply_to_id if in_reply_to_id
 
-      response = api_post('/api/v1/statuses', params)
+      headers = idempotency_key ? { 'Idempotency-Key' => idempotency_key } : {}
+      response = api_post('/api/v1/statuses', params, headers: headers)
       code = response.code.to_i
 
       if code == 429
@@ -252,7 +256,7 @@ module Publishers
 
         log "Downloading media from: #{try_url}#{label}"
 
-        response = HttpClient.download(
+        response = download_with_retry(
           try_url,
           max_size: max_size,
           on_failure: ->(r) {
@@ -261,7 +265,9 @@ module Publishers
           }
         )
         if response == :too_large
-          log "Skipping media over #{max_size / 1024 / 1024}MB: #{try_url}", level: :warn
+          # Běžný výběr varianty, ne chyba: nevyhoví-li žádná, post.processor
+          # nahradí video náhledem s odkazem. Proto info, ne warn.
+          log "Skipping media over #{max_size / 1024 / 1024}MB: #{try_url}"
           next
         end
         next unless response
@@ -477,6 +483,8 @@ module Publishers
     # Example:
     #   http://xn.zpravobot.news:8080/pic/orig/media%2FXXX.jpg%3Fname%3Dsmall
     #   → https://pbs.twimg.com/media/XXX.jpg?name=small
+    #   http://xn.zpravobot.news:8080/pic/video.twimg.com%2Ftweet_video%2FXXX.mp4
+    #   → https://video.twimg.com/tweet_video/XXX.mp4
     #
     # @param url [String]
     # @return [String] Direct CDN URL, or original URL if not a Nitter proxy URL
@@ -486,12 +494,31 @@ module Publishers
 
       if (m = url.match(%r{/pic/orig/(.+)$}i) || url.match(%r{/pic/(.+)$}i))
         decoded = URI.decode_www_form_component(m[1])
-        decoded = "https://pbs.twimg.com/#{decoded}" unless decoded.start_with?('http')
+        unless decoded.start_with?('http')
+          # GIFs come with their host (video.twimg.com/tweet_video/X.mp4), images without it
+          decoded = "pbs.twimg.com/#{decoded}" unless decoded.match?(%r{\A[a-z0-9-]+\.twimg\.com/}i)
+          decoded = "https://#{decoded}"
+        end
         log "Nitter proxy → CDN: #{decoded}"
         return decoded
       end
 
       url
+    end
+
+    # A failed name lookup or connection usually lasts a moment; the picture would be lost for good
+    def download_with_retry(url, **options)
+      attempts = 0
+      begin
+        HttpClient.download(url, **options)
+      rescue *HttpClient::RETRIABLE_ERRORS => e
+        attempts += 1
+        raise if attempts > DOWNLOAD_RETRIES
+
+        log "Download error (#{e.message}), trying again", level: :warn
+        sleep attempts
+        retry
+      end
     end
 
     # Percent-encode non-ASCII characters in a URL so URI.parse and HTTP clients
@@ -544,9 +571,9 @@ module Publishers
       HttpClient.get(url, headers: auth_headers)
     end
 
-    def api_post(path, params)
+    def api_post(path, params, headers: {})
       url = "#{instance_url}#{path}"
-      HttpClient.post_json(url, params, headers: auth_headers)
+      HttpClient.post_json(url, params, headers: auth_headers.merge(headers))
     end
 
     def api_put(path, params)
@@ -562,6 +589,7 @@ module Publishers
     # Execute pre-built request with retry for rate limits and server errors
     def execute_with_retry(uri, request)
       retries = 0
+      response = nil
 
       begin
         response = HttpClient.execute(uri, request)
@@ -591,7 +619,7 @@ module Publishers
         retries += 1
         if retries > MAX_RETRIES_SERVER_ERROR
           log "Server error persists after #{MAX_RETRIES_SERVER_ERROR} retries", level: :error
-          return Net::HTTPServiceUnavailable.new('1.1', '503', 'Service Unavailable')
+          return response
         end
 
         wait_time = retries + rand(0..2)

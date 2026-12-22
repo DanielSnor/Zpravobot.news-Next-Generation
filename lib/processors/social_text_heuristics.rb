@@ -113,7 +113,8 @@ module Processors
     # ---------------------------------------------------------------------------
     def restore_list_breaks(text)
       text = text.split(/\n\n/).map do |para|
-        next para if para.scan(/\s+-\s+/).length < 2
+        # "8 - 16 hodin", "Sparta - Slavia 2 - 1": a dash between numbers is no bullet
+        next para if para.scan(/(?<!\d)\s+-\s+(?!\d)/).length < 2 || para.match?(/\d\s+-\s+\d/)
         para.gsub(/([^\n])\s+-\s+/, "\\1\n- ")
       end.join("\n\n")
       text.gsub(/((?:^|\n)-[^\n]+)(\n)(?!-)/) { "#{$1}\n\n" }

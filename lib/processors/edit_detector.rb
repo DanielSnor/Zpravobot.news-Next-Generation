@@ -10,12 +10,19 @@ module Processors
   #
   # Detekuje editované tweety na základě textové podobnosti.
   # Twitter umožňuje editaci do 1 hodiny, přičemž vzniká nové status ID.
-  # IFTTT zachytí obě verze jako samostatné triggery.
+  # Nitter vrátí obě verze jako samostatné položky.
   #
   # Strategie:
   # 1. Původní tweet přijde → uložíme do bufferu, publikujeme
   # 2. Editovaná verze přijde → detekujeme podobnost → UPDATE Mastodon post
   # 3. Obě verze v jednom batch → publikujeme jen novější
+  #
+  # Úprava NENÍ (a post vyjde samostatně):
+  # - stejný text, ale jiný odkaz, karta nebo citace („Aktuálny Shooty" + nový článek)
+  # - jen podobný text a jiný odkaz („Moje top 5: Seriály" a „Moje top 5: Alba")
+  # - post bez vlastních slov (jen odkaz, obrázek, citace nebo emotikony)
+  # - krátký popisek po dlouhém postu, i když je v něm celý obsažený
+  # Přidaný nebo odebraný odkaz a opravený text úprava je.
   #
   # Použití:
   #   detector = Processors::EditDetector.new(state_manager)
@@ -35,13 +42,27 @@ module Processors
     EDIT_WINDOW = 3600              # 1 hodina v sekundách (Twitter edit window)
     SIMILARITY_THRESHOLD = 0.80    # 80% podobnost pro detekci editu
     EXACT_MATCH_THRESHOLD = 0.98   # 98%+ = téměř identický text
+    REPLACED_LINK_THRESHOLD = 0.90 # s jiným odkazem: víc, jinak jde o další post podle šablony
+    MIN_LENGTH_RATIO = 0.60        # kratší text musí mít aspoň 60 % délky delšího
     BUFFER_RETENTION = 7200        # 2 hodiny retence v bufferu
+
+    # V bufferu jsou za textem i odkazy postu, každý na svém řádku. Samotný
+    # normalizovaný text zalomení neobsahuje, takže jdou zase oddělit.
+    LINK_SEPARATOR = "\n"
+    URL_PATTERN = %r{https?://[^\s<>"]+}i
+    # Odkazy, které o totožnosti postu nic neříkají: t.co dostane každý tweet
+    # jiné a adresy médií se při úpravě mění
+    OPAQUE_LINK_PATTERN = %r{\A(?:t\.co/|pic\.twitter\.com/|pbs\.twimg\.com/|video\.twimg\.com/)|/status/\d+/(?:photo|video)/}
 
     attr_reader :state_manager, :logger
 
-    def initialize(state_manager, logger: nil)
+    # @param source_scope [#call, nil] source_id → IDs zdrojů téhož Mastodon účtu.
+    #   Hledá se jen mezi nimi: tweet sdílený dvěma boty má vyjít u obou a post
+    #   cizího účtu nejde upravit. Bez něj jen vlastní zdroj.
+    def initialize(state_manager, logger: nil, source_scope: nil)
       @state_manager = state_manager
       @logger = logger
+      @source_scope = source_scope || ->(source_id) { [source_id] }
     end
 
     # Hlavní entry point - zkontrolovat zda je post editovaná verze
@@ -51,14 +72,13 @@ module Processors
     # @param username [String] Twitter handle
     # @param text [String] Tweet text
     # @param post_timestamp [Time, nil] Tweet creation time (pro určení novější verze)
+    # @param links [Array<String>] odkazy mimo text (karta, citovaný post)
     # @return [Hash] { action:, original_post_id:, mastodon_id:, similarity: }
-    def check_for_edit(source_id, post_id, username, text, post_timestamp: nil)
+    def check_for_edit(source_id, post_id, username, text, post_timestamp: nil, links: [])
       normalized_username = normalize_username(username)
-      normalized_text = normalize_for_comparison(text)
-      text_hash = compute_hash(normalized_text)
 
       # 1. Najít podobné posty v bufferu
-      similar = find_similar_in_buffer(normalized_username, normalized_text, text_hash)
+      similar = find_similar_in_buffer(source_id, post_id, normalized_username, text, links)
 
       if similar.nil?
         # Žádný podobný post - normální publikace
@@ -130,16 +150,17 @@ module Processors
     # @param username [String] Twitter handle
     # @param text [String] Tweet text
     # @param mastodon_id [String, nil] Mastodon status ID (pokud publikováno)
-    def add_to_buffer(source_id, post_id, username, text, mastodon_id: nil)
+    # @param links [Array<String>] odkazy mimo text (karta, citovaný post)
+    def add_to_buffer(source_id, post_id, username, text, mastodon_id: nil, links: [])
       normalized_text = normalize_for_comparison(text)
-      text_hash = compute_hash(normalized_text)
+      normalized_links = normalize_links(text, links)
 
       state_manager.add_to_edit_buffer(
         source_id: source_id,
         post_id: post_id,
         username: normalize_username(username),
-        text_normalized: normalized_text,
-        text_hash: text_hash,
+        text_normalized: [normalized_text, *normalized_links].join(LINK_SEPARATOR),
+        text_hash: buffer_hash(post_id, normalized_text, normalized_links),
         mastodon_id: mastodon_id
       )
 
@@ -170,42 +191,84 @@ module Processors
 
     # Najít podobný post v bufferu
     #
+    # @param source_id [String] Source identifier (určuje účet, na kterém se hledá)
+    # @param post_id [String] ID kontrolovaného postu
     # @param username [String] Normalized username
-    # @param normalized_text [String] Normalized text
-    # @param text_hash [String] SHA-256 hash
+    # @param text [String] Text postu
+    # @param links [Array<String>] Odkazy mimo text
     # @return [Hash, nil] { post_id:, mastodon_id:, similarity: } nebo nil
-    def find_similar_in_buffer(username, normalized_text, text_hash)
+    def find_similar_in_buffer(source_id, post_id, username, text, links)
+      source_ids = @source_scope.call(source_id)
+      normalized_text = normalize_for_comparison(text)
+      normalized_links = normalize_links(text, links)
+
       # 1. Rychlý hash lookup (exact match)
-      exact = state_manager.find_by_text_hash(username, text_hash)
-      if exact
-        return {
-          post_id: exact[:post_id],
-          mastodon_id: exact[:mastodon_id],
-          similarity: 1.0
-        }
-      end
+      text_hash = buffer_hash(post_id, normalized_text, normalized_links)
+      exact = state_manager.find_by_text_hash(username, text_hash, source_ids: source_ids)
+      return match(exact, 1.0) if exact
 
       # 2. Pomalý similarity search
-      recent = state_manager.find_recent_buffer_entries(username, within_seconds: EDIT_WINDOW)
-      return nil if recent.empty?
+      recent = state_manager.find_recent_buffer_entries(username, source_ids: source_ids, within_seconds: EDIT_WINDOW)
+
+      # Týž post přes jiný zdroj účtu, i když se mu odkaz načetl jinak
+      same_post = recent.find { |entry| entry[:post_id].to_s == post_id.to_s }
+      return match(same_post, 1.0) if same_post
+      return nil if wordless?(normalized_text)
 
       best_match = nil
       best_similarity = 0.0
 
       recent.each do |entry|
-        similarity = calculate_similarity(normalized_text, entry[:text_normalized])
+        entry_text, *entry_links = entry[:text_normalized].to_s.split(LINK_SEPARATOR)
+        entry_text = entry_text.to_s
+        next if wordless?(entry_text)
+        replaced = links_replaced?(entry_links, normalized_links)
+        next if entry_text == normalized_text && replaced
+        next if length_ratio(entry_text, normalized_text) < MIN_LENGTH_RATIO
 
-        if similarity >= SIMILARITY_THRESHOLD && similarity > best_similarity
+        similarity = calculate_similarity(normalized_text, entry_text)
+
+        threshold = replaced ? REPLACED_LINK_THRESHOLD : SIMILARITY_THRESHOLD
+
+        if similarity >= threshold && similarity > best_similarity
           best_similarity = similarity
-          best_match = {
-            post_id: entry[:post_id],
-            mastodon_id: entry[:mastodon_id],
-            similarity: similarity
-          }
+          best_match = match(entry, similarity)
         end
       end
 
       best_match
+    end
+
+    def match(entry, similarity)
+      { post_id: entry[:post_id], mastodon_id: entry[:mastodon_id], similarity: similarity }
+    end
+
+    # Post bez vlastních slov: nedá se poznat, jestli jde o úpravu, nebo o další
+    # obrázek, odkaz či citaci. Mylná „úprava" by předchozí post přepsala.
+    def wordless?(normalized_text)
+      !normalized_text.match?(/[\p{L}\p{N}]/)
+    end
+
+    # Odkaz vyměněný za jiný. Přidaný nebo odebraný odkaz výměna není.
+    def links_replaced?(old_links, new_links)
+      return false if old_links.empty? || new_links.empty?
+
+      (old_links - new_links).any? && (new_links - old_links).any?
+    end
+
+    # Containment bere krátký popisek s týmiž slovy jako plnou shodu. Skutečné
+    # úpravy délku skoro nemění (změřeno 14.12.2026: 81-100 %, omyly 11-47 %).
+    def length_ratio(text1, text2)
+      shorter, longer = [text1.length, text2.length].minmax
+      shorter.to_f / longer
+    end
+
+    # Hash pro rychlé hledání. Post bez slov najde jen sám sebe (dva zdroje
+    # téhož účtu), ne jiný obrázek.
+    def buffer_hash(post_id, normalized_text, normalized_links)
+      return compute_hash("post:#{post_id}") if wordless?(normalized_text)
+
+      compute_hash([normalized_text, *normalized_links].join(LINK_SEPARATOR))
     end
 
     # Vypočítat podobnost mezi dvěma texty
@@ -281,7 +344,6 @@ module Processors
     def normalize_for_comparison(text)
       return '' if text.nil? || text.empty?
 
-      # Text is already URL-decoded by WebhookPayloadParser#parse
       normalized = text.downcase
 
       # Odstranit URL (můžou se lišit - t.co linky)
@@ -301,6 +363,29 @@ module Processors
       normalized.gsub!(/\s+/, ' ')
 
       normalized.strip
+    end
+
+    # Odkazy postu ve tvaru, ve kterém jdou porovnat
+    #
+    # @return [Array<String>] seřazené a bez opakování
+    def normalize_links(text, extra_links)
+      (text.to_s.scan(URL_PATTERN) + Array(extra_links))
+        .filter_map { |url| normalize_link(url) }.uniq.sort
+    end
+
+    def normalize_link(url)
+      link = url.to_s.strip.sub(/[.,;:!?…)\]]+\z/, '')
+      link = link.sub(%r{\Ahttps?://(?:www\.)?}i, '').sub(/#.*\z/m, '')
+      link = link.sub(%r{\A[^/?]+}) { |host| host.downcase }
+      return nil if link.empty? || link.match?(OPAQUE_LINK_PATTERN)
+
+      # Tweet je týž na x.com, twitter.com i Nitteru
+      tweet_id = link[%r{\A(?:x\.com|twitter\.com|[^/]*nitter[^/]*|xn\.zpravobot\.news[^/]*)/\w+/status/(\d+)}, 1]
+      return "status/#{tweet_id}" if tweet_id
+
+      path, query = link.split('?', 2)
+      params = query.to_s.split('&').reject { |param| param.match?(/\Autm_/i) }
+      [path.chomp('/'), *params.sort].join('?')
     end
 
     # Normalizovat username

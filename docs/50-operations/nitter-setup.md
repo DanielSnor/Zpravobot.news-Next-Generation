@@ -4,17 +4,24 @@
 
 Nitter slouží jako **proxy vrstva** pro přístup k Twitter/X datům bez oficiálního API:
 
-- **Tier 2 enrichment** — fetchuje plný text tweetu, média a thread kontext pro zpracování IFTTT webhooků
+- **Timeline zdrojů** — `/with_replies/rss`, z něj runner bere nové tweety
+- **Tweet enrichment** — fetchuje plný text tweetu, média a thread kontext
 - **Profile sync** — scraping profilové stránky pro synchronizaci avataru, banneru a bio na Mastodon
 
-Nitter je **kritická komponenta** pro Twitter/X ingest. Její kritičnost lze snížit používáním IFTTT webhooků jako primárního triggeru — v takovém případě Nitter slouží jako Tier 2 enrichment (kvalita dat) a jeho výpadek pipeline nezastaví.
+Nitter je **kritická komponenta** pro Twitter/X ingest: od prosince 2026 (konec IFTTT) je jediným zdrojem nových tweetů. Při jeho výpadku Twitter zdroje nepublikují, ostatní platformy běží dál.
 
 Viz [`../40-tools/nitter.md`](../40-tools/nitter.md) pro architekturu, endpointy a failure model.
 
 ---
 
-Tento dokument **doplňuje** oficiální instalaci Nitteru o specifika potřebná pro ZBNW‑NG.
-Základní instalaci řeší: https://github.com/zedeus/nitter
+Tento dokument **doplňuje** instalaci Nitteru o specifika potřebná pro ZBNW‑NG.
+
+⚠️ **Původní projekt skončil.** X Corp rozeslala 24. 8. 2026 cease and desist
+požadující trvalé odstranění Nitter instancí i repozitáře; `nitter.net` je
+offline a upstream repozitář archivovaný. ZBNW‑NG neběží na upstreamu, ale na
+jednom z forků, a zdrojový kód je zrcadlený privátně pro případ, že by původní
+repozitáře z GitHubu zmizely. Konkrétní upstream, adresy zrcadel a postup
+obnovy patří do `docs-private/`.
 
 Neobsahuje citlivé údaje — credentials, IP adresy ani konkrétní konfigurační hodnoty patří do `docs-private/`.
 
@@ -27,7 +34,7 @@ Nitter by měl běžet na **odděleném serveru** od ZBNW‑NG (Cloudron):
 ```
 ZBNW‑NG (Cloudron)
        │
-       │ HTTP (Tier 2 + profile sync)
+       │ HTTP (tweety + profile sync)
        ▼
   Nitter VPS
   ┌─────────────────────────────┐
@@ -107,13 +114,13 @@ Po instalaci ověř, že ZBNW‑NG instanci skutečně používá:
 # Na ZBNW-NG serveru: ověř dostupnost a zdraví instance
 curl "$NITTER_INSTANCE/settings"
 
-# Spusť Tier 2 enrichment pro konkrétní tweet
+# Spusť stažení stránky tweetu pro konkrétní tweet
 ruby bin/run_zbnw.rb --source <twitter_source_id> --dry-run
 ```
 
 Očekávaný výsledek v logu:
 ```
-Tier 2: ✅ Nitter fetch OK for <tweet_id>
+✅ Nitter fetch OK for <tweet_id>
 ```
 
 Zdravotní stav průběžně monitoruje Údržbot (NitterCheck + NitterAccountsCheck) — viz [`../40-tools/monitoring.md`](../40-tools/monitoring.md).
@@ -125,9 +132,12 @@ Zdravotní stav průběžně monitoruje Údržbot (NitterCheck + NitterAccountsC
 ### Aktualizace Nitteru
 
 Nitter parsuje HTML Twitter/X — **změna struktury HTML na straně Twitteru může rozbít parsing** bez varování. Doporučení:
-- sleduj Nitter release notes a issues na GitHubu
-- po aktualizaci ověř Tier 2 enrichment na vzorkovém tweetu
+- po aktualizaci ověř stažení stránky tweetu na vzorkovém tweetu
 - pokud parsing přestane fungovat, zkontroluj nejprve verzi Nitteru před laděním ZBNW‑NG kódu
+
+Upstream vývoj po cease and desist skončil, nové opravy odjinud nepřijdou.
+Aktualizovat lze už jen na commity, které vznikly do srpna 2026 a jsou uložené
+v zrcadlech — viz `docs-private/`.
 
 ### Monitoring
 

@@ -16,6 +16,9 @@ module Utils
       '.png'  => 'image/png',
       '.gif'  => 'image/gif',
       '.webp' => 'image/webp',
+      '.avif' => 'image/avif',
+      '.heic' => 'image/heic',
+      '.heif' => 'image/heif',
       '.mp4'  => 'video/mp4',
       '.webm' => 'video/webm',
       '.mov'  => 'video/quicktime'
@@ -26,9 +29,18 @@ module Utils
       'image/png'       => '.png',
       'image/gif'       => '.gif',
       'image/webp'      => '.webp',
+      'image/avif'      => '.avif',
+      'image/heic'      => '.heic',
+      'image/heif'      => '.heif',
       'video/mp4'       => '.mp4',
       'video/webm'      => '.webm',
       'video/quicktime' => '.mov'
+    }.freeze
+
+    # MP4, AVIF and HEIC share one container, the brand after "ftyp" tells them apart
+    IMAGE_BRANDS = {
+      'avif' => 'image/avif', 'avis' => 'image/avif',
+      'heic' => 'image/heic', 'heix' => 'image/heic', 'mif1' => 'image/heif'
     }.freeze
 
     module_function
@@ -63,7 +75,7 @@ module Utils
       elsif bytes[0..5]  == "GIF89a".b || bytes[0..5] == "GIF87a".b       then 'image/gif'
       elsif bytes[0..3]  == "RIFF".b && bytes.length > 11 &&
             bytes[8..11] == "WEBP".b                                       then 'image/webp'
-      elsif bytes.length > 7 && bytes[4..7] == "ftyp".b                   then 'video/mp4'
+      elsif bytes.length > 7 && bytes[4..7] == "ftyp".b                   then IMAGE_BRANDS[bytes[8..11]] || 'video/mp4'
       elsif bytes[0..3]  == "\x1A\x45\xDF\xA3".b                          then 'video/webm'
       end
     end

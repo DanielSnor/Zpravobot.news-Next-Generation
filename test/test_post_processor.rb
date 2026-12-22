@@ -30,6 +30,8 @@ module Processors
       @no_trim_domains = no_trim_domains
     end
 
+    def link_bare_addresses(text) = text
+
     def apply_domain_fixes(text, fixes)
       text
     end
@@ -75,7 +77,7 @@ module Publishers
     def initialize(instance_url:, access_token:)
     end
     
-    def publish(text, media_ids: [], visibility: 'public', in_reply_to_id: nil)
+    def publish(text, media_ids: [], visibility: 'public', in_reply_to_id: nil, idempotency_key: nil)
       { 'id' => "mastodon_#{rand(100000)}" }
     end
     
@@ -94,6 +96,8 @@ module Config
     def mastodon_credentials(account_id)
       { token: 'test_token' }
     end
+
+    def account_source_ids(source_id) = [source_id]
   end
 end
 
@@ -121,11 +125,11 @@ module State
     end
 
     # Edit detector support
-    def find_by_text_hash(_username, _hash)
+    def find_by_text_hash(_username, _hash, source_ids:)
       nil
     end
 
-    def find_recent_buffer_entries(_username, within_seconds: 3600)
+    def find_recent_buffer_entries(_username, source_ids:, within_seconds: 3600)
       []
     end
 
@@ -133,6 +137,15 @@ module State
     end
 
     def update_edit_buffer_mastodon_id(_source_id, _post_id, _mastodon_id)
+    end
+
+    attr_reader :extended
+
+    def mark_updated(*_args, **_opts)
+    end
+
+    def extend_edit_window(post_id, mastodon_id)
+      (@extended ||= []) << [post_id, mastodon_id]
     end
 
     def mark_edit_superseded(_source_id, _post_id)
@@ -217,6 +230,8 @@ class PostProcessorTest
     test_content_replacement
     test_dry_run
     test_edit_nil_mastodon_id
+    test_idempotency_key
+    test_failed_update
     
     puts
     puts "=" * 60
@@ -361,16 +376,77 @@ class PostProcessorTest
 
   def test_edit_nil_mastodon_id
     test("Edit with nil mastodon_id publishes as new") do
-      processor = create_processor(dry_run: true)
-      post = MockPost.new(text: 'Edited content')
-      edit_result = { action: :update_existing, mastodon_id: nil, original_post_id: '99', similarity: 0.9 }
+      processor = create_processor
+      edit_step = Object.new
+      edit_step.define_singleton_method(:enabled?) { |_platform| true }
+      edit_step.define_singleton_method(:add_to_buffer) { |*| nil }
+      edit_step.define_singleton_method(:check) do |*|
+        { action: :update_existing, mastodon_id: nil, original_post_id: '99', similarity: 0.9 }
+      end
+      processor.instance_variable_set(:@edit_step, edit_step)
 
-      result = processor.send(:process_as_update, post, base_config, edit_result, {})
+      result = processor.process(MockPost.new(text: 'Edited content'), base_config)
 
-      assert(result.nil?, "Should return nil (fall through to normal publish)")
+      assert(result&.published?, "Should be published as a new post, got #{result.inspect}")
+    end
+  end
+
+  # Mastodon may have taken the post and only the answer got lost
+  def test_idempotency_key
+    test("Every attempt at one post carries the same idempotency key") do
+      keys = []
+      processor = create_processor
+      publisher = Object.new
+      publisher.define_singleton_method(:publish) do |_text, idempotency_key: nil, **_opts|
+        keys << idempotency_key
+        raise Net::ReadTimeout if keys.size == 1
+
+        { 'id' => 'm1' }
+      end
+      processor.define_singleton_method(:get_publisher) { |_config| publisher }
+
+      statuses = Array.new(2) { processor.process(MockPost.new(id: '77'), base_config).status }
+
+      assert_eq(statuses, %i[failed published])
+      assert(keys.first.to_s.end_with?(':77'), "Key names the post, got #{keys.first.inspect}")
+      assert_eq(keys.uniq.size, 1)
     end
   end
   
+  # A lost answer to an edit must not turn into a second post
+  def test_failed_update
+    limit = Zpravobot::AccountRateLimitedError.new('429', retry_after: 5, account_id: 'x')
+    {
+      'timeout'       => [Net::ReadTimeout.new, :failed, 0],
+      'server error'  => [Zpravobot::PublishError.new('503'), :failed, 0],
+      'rate limit'    => [limit, :rate_limited, 0],
+      'post is gone'  => [Zpravobot::StatusNotFoundError.new('404'), :published, 1],
+      'edit refused'  => [Zpravobot::EditNotAllowedError.new('403'), :published, 1],
+      'invalid edit'  => [Zpravobot::ValidationError.new('422'), :published, 1]
+    }.each do |name, (error, status, new_posts)|
+      test("Failed edit (#{name}): #{status}, new posts: #{new_posts}") do
+        published = 0
+        publisher = Object.new
+        publisher.define_singleton_method(:update_status) { |*_args, **_opts| raise error }
+        publisher.define_singleton_method(:publish) { |*_args, **_opts| published += 1; { 'id' => 'new' } }
+        processor = create_processor
+        processor.define_singleton_method(:get_publisher) { |_config| publisher }
+        edit_step = Object.new
+        edit_step.define_singleton_method(:enabled?) { |_platform| true }
+        edit_step.define_singleton_method(:add_to_buffer) { |*| nil }
+        edit_step.define_singleton_method(:check) do |*|
+          { action: :update_existing, mastodon_id: 'm1', original_post_id: '99', similarity: 0.9 }
+        end
+        processor.instance_variable_set(:@edit_step, edit_step)
+
+        result = processor.process(MockPost.new(text: 'Edited content'), base_config)
+
+        assert_eq([result.status, published], [status, new_posts])
+        assert_eq(processor.state_manager.extended, new_posts.zero? ? [%w[99 m1]] : nil)
+      end
+    end
+  end
+
   # Test helpers
   
   def test(name)

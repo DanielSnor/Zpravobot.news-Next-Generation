@@ -28,7 +28,6 @@ module HealthChecks
       /failed: 0/i,              # statistika
       /errors: 0/i,
       /error_count: 0/i,
-      /Queue processing complete/i,  # summary radek
       /nitter error: 4\d\d/i,        # Nitter HTTP 4xx — ošetřeno v profile_synceru, není systémový problém
       /duplicate key value violates unique constraint/i  # DB konflikt — ošetřeno v kódu
     ].freeze
@@ -44,7 +43,6 @@ module HealthChecks
 
       log_files = {
         'runner' => { path: File.join(log_dir, "runner_#{today}.log"), daily: true },
-        'ifttt' => { path: File.join(log_dir, 'ifttt_processor.log'), daily: false },
         'webhook' => { path: File.join(log_dir, 'webhook_server.log'), daily: false }
       }
 
@@ -63,6 +61,7 @@ module HealthChecks
         CheckResult.new(
           name: 'Log Errors',
           level: :critical,
+          transient: true,
           message: "#{total_errors} chyb/h (#{format_details(error_details)})",
           details: error_details,
           remediation: "Vysok\u00fd po\u010det chyb!\ntail -100 #{log_dir}/runner_#{today}.log | grep -i error"
@@ -71,6 +70,7 @@ module HealthChecks
         CheckResult.new(
           name: 'Log Errors',
           level: :warning,
+          transient: true,
           message: "#{total_errors} chyb/h (#{format_details(error_details)})",
           details: error_details,
           remediation: "Zv\u00fd\u0161en\u00fd po\u010det chyb.\ngrep -i error #{log_dir}/runner_#{today}.log | tail -20"
@@ -86,6 +86,7 @@ module HealthChecks
       CheckResult.new(
         name: 'Log Errors',
         level: :warning,
+        transient: true,
         message: "Error: #{e.message}"
       )
     end

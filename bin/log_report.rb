@@ -131,10 +131,10 @@ LOG_LINE_RE = /^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\]\s*(?:INFO|ERROR|WARN|DEB
 
 # Source-less helpery, které sub-stepují publish a v jejichž log řádcích nefiguruje source_id.
 # Jejich chyby je třeba korelovat časem k source chybě (PostProcessor Publish failed).
-INFRA_LOGGERS = %w[MastodonPublisher SyndicationMediaFetcher].freeze
+INFRA_LOGGERS = %w[MastodonPublisher].freeze
 
 # ERROR/WARN řádky z infra loggerů bez source_id.
-# - Standardní infra loggery: [MastodonPublisher], [SyndicationMediaFetcher]
+# - Standardní infra loggery: [MastodonPublisher]
 # - Speciál: [PostProcessor] následovaný 2+ mezerami = "Dummy image upload failed"
 #   (běžné PostProcessor řádky mají [PostProcessor] [source_id] s jednou mezerou).
 INFRA_LINE_RE = /\] (?:ERROR|WARN): (?:\[(?:#{INFRA_LOGGERS.join('|')})\]|\[PostProcessor\] {2,})/
@@ -144,19 +144,19 @@ INFRA_LINE_RE = /\] (?:ERROR|WARN): (?:\[(?:#{INFRA_LOGGERS.join('|')})\]|\[Post
 INFRA_CORRELATION_WINDOW = 30
 
 # Pro daný source_id v rámci okna vrátí:
-# - published count (jen runner — IFTTT nelogguje per-source publish)
+# - published count
 # - source ERROR/WARN entries: count, agregaci po normalizované zprávě, posledních N raw
 # - korelované infra řádky per source chyba (heuristika, ±30s před, riziko false positive
 #   při paralelní publikaci více zdrojů)
 # - agregované infra chyby za celé okno (ground truth, bez vazby na zdroj)
-def source_log_detail(source_id, runner_files, ifttt_files, t_from, t_to, limit)
+def source_log_detail(source_id, runner_files, t_from, t_to, limit)
   source_pattern    = /\[#{Regexp.escape(source_id)}\]/
   published_pattern = /\] INFO: \[PostProcessor\] \[#{Regexp.escape(source_id)}\] Published:/
   source_entries = []
   infra_entries  = []
   published      = 0
 
-  (runner_files + ifttt_files).each do |path|
+  runner_files.each do |path|
     foreach_line(path) do |line|
       next unless in_window?(line, t_from, t_to)
 
@@ -280,8 +280,7 @@ end
 if options[:source]
   source_id    = options[:source]
   runner_files = log_files_for('runner', window_from, window_to)
-  ifttt_files  = log_files_for('ifttt_processor', window_from, window_to)
-  detail       = source_log_detail(source_id, runner_files, ifttt_files,
+  detail       = source_log_detail(source_id, runner_files,
                                    window_from, window_to, HEALTH_ENTRY_LIMIT)
   health_dir   = LOG_DIR ? File.join(LOG_DIR, 'health') : nil
   health       = source_health_appearances(source_id, health_dir, window_from, window_to)
@@ -315,25 +314,6 @@ platform_published      = Hash.new(0)
 platform_errors         = Hash.new(0)
 runner_error_messages   = Hash.new(0)
 
-ifttt_published_total        = 0
-ifttt_errors_total           = 0
-ifttt_queue_skipped_total    = 0  # catch-all z Queue processing complete: zahrnuje already_published, video_dedup, content filter (reposts/replies), no_config, older_version
-ifttt_failed_total           = 0
-ifttt_error_messages         = Hash.new(0)
-
-ifttt_events = {
-  video_dedup_skipped:  0,
-  video_fallback_thumb: 0,
-  repost_corrections:   0,
-  edit_skipped:         0,
-  media_size_skipped:   0,
-}
-
-ifttt_skips = {
-  deleted_original: 0,  # tweet smazán: HTTP 404 fetching HTML nebo Status not found
-  duplicate_post:   0,  # already_published — logováno jen při DEBUG=1; na prod bez DEBUG bude 0
-}
-
 # ── Runner logy ───────────────────────────────────────────────
 
 runner_log_files = log_files_for('runner', window_from, window_to)
@@ -342,7 +322,7 @@ runner_log_files.each do |path|
     next unless in_window?(line, window_from, window_to)
 
     case line
-    when /\[Runner\] Run complete:.*\bpublished: (\d+).*\berrors: (\d+)/
+    when /\[Runner\] (?:Run|Platform) complete:.*\bpublished: (\d+).*\berrors: (\d+)/
       runner_published_total += $1.to_i
       runner_errors_total    += $2.to_i
 
@@ -361,59 +341,6 @@ runner_log_files.each do |path|
     end
   end
 end
-
-# ── IFTTT logy ────────────────────────────────────────────────
-
-ifttt_log_files = log_files_for('ifttt_processor', window_from, window_to)
-ifttt_log_files.each do |path|
-  foreach_line(path) do |line|
-    next unless in_window?(line, window_from, window_to)
-
-    case line
-    when /Queue processing complete:.*\bpublished: (\d+).*\bskipped: (\d+).*\bfailed: (\d+)/
-      ifttt_published_total        += $1.to_i
-      ifttt_queue_skipped_total    += $2.to_i
-      ifttt_failed_total           += $3.to_i
-
-    when /HTTP 404 fetching HTML/
-      ifttt_skips[:deleted_original] += 1
-
-    when /\[MastodonPublisher\] Status not found:/
-      ifttt_skips[:deleted_original] += 1
-
-    when /\[PostProcessor\] .+ Already published:/
-      # Pouze při DEBUG=1 — na prod bez DEBUG bude 0
-      ifttt_skips[:duplicate_post] += 1
-
-    when /\] ERROR: (.+)/
-      msg = $1
-      # Přeskočit deleted_original patterny — jsou v ifttt_skips, ne v errors
-      unless msg.match?(/HTTP 404 fetching HTML|Status not found:/)
-        ifttt_error_messages[normalize_error(msg)] += 1
-        ifttt_errors_total += 1
-      end
-
-    when /Video dedup \(pHash\): skipping duplicate/
-      ifttt_events[:video_dedup_skipped] += 1
-
-    when /Video upload failed, thumbnail uploaded as fallback/
-      ifttt_events[:video_fallback_thumb] += 1
-
-    when /Corrected is_repost from fallback_post/
-      ifttt_events[:repost_corrections] += 1
-
-    when /Skipping older version/
-      ifttt_events[:edit_skipped] += 1
-
-    when /Skipping media over \d+MB/
-      ifttt_events[:media_size_skipped] += 1
-    end
-  end
-end
-
-# IFTTT zpracovává výhradně twitter zdroje
-platform_published['twitter'] += ifttt_published_total
-platform_errors['twitter']    += ifttt_errors_total  # deleted_original jsou v ifttt_skips, ne zde
 
 # ── Profile sync ─────────────────────────────────────────────
 
@@ -568,7 +495,7 @@ problematic_sources_out = prob_source_map
       first_seen:         v[:first],
       last_seen:          v[:last],
       log_entries:        source_log_detail(
-                            sid, runner_log_files, ifttt_log_files,
+                            sid, runner_log_files,
                             window_from, window_to, HEALTH_ENTRY_LIMIT
                           ),
     }
@@ -594,10 +521,6 @@ top_runner_errors = runner_error_messages
   .sort_by { |_, c| -c }.first(10)
   .map { |msg, count| { message: msg, count: count } }
 
-top_ifttt_errors = ifttt_error_messages
-  .sort_by { |_, c| -c }.first(5)
-  .map { |msg, count| { message: msg, count: count } }
-
 # ── Výstup ────────────────────────────────────────────────────
 
 report = {
@@ -607,19 +530,11 @@ report = {
   },
   summary: {
     runner_published:         runner_published_total,
-    ifttt_published:          ifttt_published_total,
-    total:                    runner_published_total + ifttt_published_total,
     runner_errors:            runner_errors_total,
     runner_warnings:          runner_warnings_total,
-    ifttt_errors:             ifttt_errors_total,
-    ifttt_queue_skipped_total: ifttt_queue_skipped_total,
-    ifttt_failed:             ifttt_failed_total,
   },
   platforms:         platforms_out,
-  ifttt_events:      ifttt_events,
-  ifttt_skips:       ifttt_skips,
   top_runner_errors:    top_runner_errors,
-  top_ifttt_errors:     top_ifttt_errors,
   profile_sync:         profile_sync,
   health:               health_out,
   problematic_sources:  problematic_sources_out,

@@ -116,6 +116,91 @@ test("ConnectionPool is a class", true, HttpClient::ConnectionPool.is_a?(Class))
 HttpClient.reset_pools!  # cleanup po testech
 
 # =============================================================================
+# download() via curl for CURL_DOWNLOAD_HOSTS (Deník: Cloudflare 403 for Net::HTTP)
+# =============================================================================
+section("download via curl (denik.cz)")
+
+require 'tmpdir'
+require 'fileutils'
+curl_dir = Dir.mktmpdir('zbnw_fake_curl')
+fake_curl = File.join(curl_dir, 'curl')
+args_log  = File.join(curl_dir, 'args')
+# Fake curl: logs its args, writes a body to -o, prints "<code>\n<content type>".
+# FAKE_CURL_MODE: ok | forbidden | too_large | fail
+File.write(fake_curl, <<~SH)
+  #!/bin/sh
+  printf '%s\\n' "$@" > "#{args_log}"
+  out=''
+  while [ $# -gt 0 ]; do
+    if [ "$1" = "-o" ]; then out="$2"; fi
+    shift
+  done
+  case "$FAKE_CURL_MODE" in
+    forbidden) printf 'denied' > "$out"; printf '403\\ntext/html'; exit 0 ;;
+    too_large) exit 63 ;;
+    fail)      exit 6 ;;
+    *)         printf 'JPEGDATA' > "$out"; printf '200\\nimage/jpeg'; exit 0 ;;
+  esac
+SH
+File.chmod(0o755, fake_curl)
+
+denik_img = 'https://moravskoslezsky.denik.cz/images/api/image/1366x768/3c3/a.jpeg'
+uri_of = ->(u) { URI(u) }
+curl_host = ->(u) { HttpClient.respond_to?(:curl_download_host?) && HttpClient.curl_download_host?(uri_of.(u)) }
+
+test("denik.cz host goes through curl", true, curl_host.('https://www.denik.cz/x.jpg'))
+test("regional denik subdomain goes through curl", true, curl_host.(denik_img))
+test("lookalike host does not", false, curl_host.('https://notdenik.cz/x.jpg'))
+test("other hosts do not", false, curl_host.('https://example.com/x.jpg'))
+
+had_curl_bin = HttpClient.respond_to?(:curl_bin)
+HttpClient.singleton_class.alias_method(:__orig_curl_bin, :curl_bin) if had_curl_bin
+HttpClient.define_singleton_method(:curl_bin) { fake_curl }
+# Net::HTTP must not be touched for denik.cz — fail loudly if it is
+HttpClient.singleton_class.alias_method(:__orig_streaming_get, :streaming_get)
+HttpClient.define_singleton_method(:streaming_get) { |*_a, **_k| raise 'Net::HTTP used for denik.cz' }
+HttpClient.singleton_class.alias_method(:__orig_get, :get)
+HttpClient.define_singleton_method(:get) { |*_a, **_k| raise 'Net::HTTP used for denik.cz' }
+
+ENV['FAKE_CURL_MODE'] = 'ok'
+resp = begin
+  HttpClient.download(denik_img, max_size: 1000)
+rescue StandardError => e
+  e
+end
+test("ok: returns Net::HTTPSuccess", true, resp.is_a?(Net::HTTPSuccess))
+test("ok: body from curl", 'JPEGDATA', resp.respond_to?(:body) ? resp.body : nil)
+test("ok: content-type from curl", 'image/jpeg', resp.respond_to?(:[]) ? resp['content-type'] : nil)
+curl_args = File.exist?(args_log) ? File.read(args_log).split("\n") : []
+test("ok: sends our User-Agent", HttpClient::DEFAULT_UA, curl_args.include?('-A') ? curl_args[curl_args.index('-A') + 1] : nil)
+test("ok: passes max size to curl", '1000', curl_args.include?('--max-filesize') ? curl_args[curl_args.index('--max-filesize') + 1] : nil)
+
+ENV['FAKE_CURL_MODE'] = 'forbidden'
+failed_code = nil
+resp = HttpClient.download(denik_img, on_failure: ->(r) { failed_code = r.code }) rescue $!
+test("403: returns nil", nil, resp)
+test("403: on_failure gets the code", '403', failed_code)
+
+ENV['FAKE_CURL_MODE'] = 'too_large'
+test("curl exit 63: :too_large", :too_large, (HttpClient.download(denik_img, max_size: 10) rescue $!))
+
+ENV['FAKE_CURL_MODE'] = 'ok'
+test("body over max_size: :too_large", :too_large, (HttpClient.download(denik_img, max_size: 3) rescue $!))
+
+ENV['FAKE_CURL_MODE'] = 'fail'
+test("curl failure: nil", nil, (HttpClient.download(denik_img) rescue $!))
+
+HttpClient.singleton_class.alias_method(:streaming_get, :__orig_streaming_get)
+HttpClient.singleton_class.alias_method(:get, :__orig_get)
+if had_curl_bin
+  HttpClient.singleton_class.alias_method(:curl_bin, :__orig_curl_bin)
+else
+  HttpClient.singleton_class.send(:remove_method, :curl_bin)
+end
+ENV.delete('FAKE_CURL_MODE')
+FileUtils.rm_rf(curl_dir)
+
+# =============================================================================
 # Summary
 # =============================================================================
 puts

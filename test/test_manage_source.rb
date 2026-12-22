@@ -606,6 +606,60 @@ test('cleanup_orphaned_accounts: nepovažuje betabot za osiřelého') do
 end
 
 # ─────────────────────────────────────────────────────────────
+section('retire: souběh s runnerem a úplné smazání')
+# ─────────────────────────────────────────────────────────────
+
+# Skutečný retire nad dočasnou instancí; DB jen zapisuje dotazy a stav zámků
+def run_retire(root, lock_wait: 0)
+  config = File.join(root, 'config')
+  FileUtils.mkdir_p([File.join(config, 'sources'), File.join(root, 'tmp')])
+  File.write(File.join(config, 'sources', 'ct24_twitter.yml'), SAMPLE_YAML)
+  deletes = []
+  locked = []
+  conn = Object.new
+  conn.define_singleton_method(:exec) { |_sql| nil }
+  conn.define_singleton_method(:exec_params) do |sql, params|
+    deletes << [sql[/DELETE FROM (\w+)/, 1], params]
+    locked << %w[run_zbnw.lock run_zbnw_twitter.lock].none? do |name|
+      File.open(File.join(root, 'tmp', name), File::RDWR | File::CREAT) { |f| f.flock(File::LOCK_EX | File::LOCK_NB) }
+    end
+  end
+  options = { config_dir: config, db_schema: 'zpravobot_test' }
+  options[:lock_wait] = lock_wait if SourceManager.instance_method(:initialize).parameters.include?(%i[key lock_wait])
+  manager = SourceManager.new(**options)
+  manager.define_singleton_method(:ask_yes_no) { |*_args, **_opts| true }
+  manager.define_singleton_method(:with_db) { |&block| block.call(conn) }
+  result = manager.retire('ct24_twitter')
+  { result: result, tables: deletes.map(&:first).sort, ids: deletes.flat_map(&:last).uniq, locked: locked.uniq,
+    yaml_left: File.exist?(File.join(config, 'sources', 'ct24_twitter.yml')) }
+end
+
+Dir.mktmpdir do |root|
+  done = run_retire(root)
+  test('retire smaže zdroj ze všech tabulek kromě activity_log',
+       %w[edit_detection_buffer media_fingerprints published_posts source_state twitter_seen_tweets], done[:tables])
+  test('retire maže jen daný zdroj', %w[ct24_twitter], done[:ids])
+  test('runner se během mazání nemůže spustit', [true], done[:locked])
+  test('po retire jsou zámky volné', true, %w[run_zbnw.lock run_zbnw_twitter.lock].all? do |name|
+    File.open(File.join(root, 'tmp', name), File::RDWR | File::CREAT) { |f| f.flock(File::LOCK_EX | File::LOCK_NB) }
+  end)
+end
+
+%w[run_zbnw.lock run_zbnw_twitter.lock].each do |name|
+  Dir.mktmpdir do |root|
+    FileUtils.mkdir_p(File.join(root, 'tmp'))
+    File.open(File.join(root, 'tmp', name), File::RDWR | File::CREAT) do |runner|
+      runner.flock(File::LOCK_EX)
+      blocked = run_retire(root)
+      test("běžící runner (#{name}): retire nic nezmění", [false, [], true], blocked.values_at(:result, :tables, :yaml_left))
+      Thread.new { sleep 0.7; runner.flock(File::LOCK_UN) }
+      waited = run_retire(root, lock_wait: 10)
+      test("runner doběhne (#{name}): retire počká a dokončí", [true, false], waited.values_at(:result, :yaml_left))
+    end
+  end
+end
+
+# ─────────────────────────────────────────────────────────────
 puts
 puts '=' * 60
 puts "Results: #{$passed} passed, #{$failed} failed"

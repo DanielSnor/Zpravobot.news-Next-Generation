@@ -10,7 +10,9 @@ require_relative '../lib/formatters/universal_formatter'
 class MockPost
   attr_accessor :text, :url, :author, :is_repost, :is_quote, :reposted_by,
                 :quoted_post, :has_video, :is_thread_post, :thread_context,
-                :title, :media, :raw
+                :title, :media, :raw, :poll_data
+
+  def has_poll? = false
 
   def initialize(attrs = {})
     @text = attrs[:text] || ''

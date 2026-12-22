@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'json'
 require 'time'
 require_relative '../support/ui_helpers'
 
@@ -16,6 +17,15 @@ module SourceWizard
       '24h'    => { label: 'Před 24 hodinami',              offset: 24 * 3600 },
       'custom' => { label: 'Vlastní datum/čas',             offset: nil }
     }.freeze
+
+    # Řekne runneru, že starší položky má jen označit jako vydané
+    # (State::ActivityLogger#pending_start). Bez toho by RSS vydalo i staré články.
+    def log_start(conn, source_id, init_time)
+      conn.exec_params(
+        "INSERT INTO activity_log (source_id, action, details) VALUES ($1, 'fetch', $2)",
+        [source_id, JSON.generate(start_from: init_time.iso8601)]
+      )
+    end
 
     # Interaktivně zjistí init čas pro source_state.last_check.
     # @return [Time]

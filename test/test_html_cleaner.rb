@@ -38,6 +38,16 @@ test_cases = [
     expected: "První odstavec\n\nDruhý odstavec"
   },
   {
+    name: "Link address cut into spans (Mastodon, Truth Social)",
+    input: '<p>Revealed: <a href="https://a.com/politics/x?a=1&amp;b=2" rel="nofollow"><span class="invisible">https://</span><span class="ellipsis">a.com/politi</span><span class="invisible">cs/x?a=1&amp;b=2</span></a></p>',
+    expected: "Revealed: https://a.com/politics/x?a=1&b=2"
+  },
+  {
+    name: "Link with other text stays text",
+    input: '<a href="https://a.com/x"><b>View</b> image</a>, <a href="https://a.com/y">more</a>',
+    expected: "View image , more"
+  },
+  {
     name: "Soft hyphen removal",
     input: "ne&shy;roz&shy;lu&shy;ci&shy;telny slovo",
     expected: "nerozlucitelny slovo"

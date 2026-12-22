@@ -15,7 +15,7 @@ module Webhook
 
     # Verify HMAC-SHA256 signature for broadcast webhook.
     # Fail-closed: bez nastaveného secretu odmítá všechny requesty.
-    # bin/ifttt_webhook.rb zabrání startu serveru pokud TLAMBOT_WEBHOOK_SECRET
+    # bin/webhook_server.rb zabrání startu serveru pokud TLAMBOT_WEBHOOK_SECRET
     # chybí, takže v reálném provozu sem secret nil nikdy nepřijde — defense
     # in depth pro případy, že by někdo vytvořil route programaticky.
     def verify_broadcast_signature(body, signature_header, secret:)

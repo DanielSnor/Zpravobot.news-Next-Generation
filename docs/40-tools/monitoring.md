@@ -56,7 +56,6 @@ Podrobné thresholdy jsou v [sekci 5 — Alerting pravidla](#5-alerting-pravidla
 | Běh pipeline | Pravidelné cron běhy, žádné fatální chyby | Nespouští se, padá opakovaně |
 | Publikace obsahu | Publikace odpovídá aktivitě zdrojů | Dlouhá pauza bez publikace |
 | Stav zdrojů | Jednotlivé chyby jsou normální | Zdroj selhává dlouhodobě nebo více zdrojů naráz |
-| IFTTT queue | Backlog stabilní, nízká latence | Fronta roste, stale pending soubory |
 | Chyby pipeline | Sporadické chyby | Opakující se vzor, stejná chyba napříč zdroji |
 | Serverové zdroje | CPU/RAM/disk v normálu | Vysoký disk, nízká RAM, aktivní swap |
 
@@ -66,7 +65,7 @@ Podrobné thresholdy jsou v [sekci 5 — Alerting pravidla](#5-alerting-pravidla
 
 Monitoring v ZBNW‑NG je realizován nástrojem **Údržbot** (`bin/health_monitor.rb`).
 
-Údržbot provádí **11 zdravotních checků** a posílá alerty na Mastodon.
+Údržbot provádí **10 zdravotních checků** a posílá alerty na Mastodon.
 Podrobné CLI viz [`cli.md`](cli.md).
 
 ### Health checky
@@ -75,14 +74,13 @@ Podrobné CLI viz [`cli.md`](cli.md).
 |---|---|---|
 | 1 | ServerResources | CPU load, disk utilization, dostupná RAM, swap I/O |
 | 2 | LogAnalysis | Error patterny v logu za poslední hodinu |
-| 3 | Webhook | Dostupnost IFTTT webhook serveru (`/health` endpoint) |
+| 3 | Webhook | Dostupnost webhook serveru pro tlambot broadcast (`/health` endpoint) |
 | 4 | Nitter | Dostupnost Nitter instance (rate limit, suspended) |
 | 5 | NitterAccounts | Account-related chyby v activity_log (rate_limit, unauthorized, …) |
-| 6 | Queue | Stáří a velikost IFTTT pending fronty, počet failed |
-| 7 | Processing | Čas od posledního publish, zdroje s chybami, IFTTT aktivita, activity trend |
-| 8 | Mastodon | Dostupnost Mastodon API (`/api/v1/instance`) |
-| 9 | ProblematicSources | Top 10 zdrojů s opakovanými chybami nebo dlouhým výpadkem (viz [konfigurace níže](#problematické-zdroje)) |
-| 10 | RecurringWarnings | Opakující se WARN patterny v logu (normalizované) |
+| 6 | Processing | Čas od posledního publish, zdroje s chybami, activity trend |
+| 7 | Mastodon | Dostupnost Mastodon API (`/api/v1/instance`) |
+| 8 | ProblematicSources | Top 10 zdrojů s opakovanými chybami nebo dlouhým výpadkem (viz [konfigurace níže](#problematické-zdroje)) |
+| 9 | RecurringWarnings | Opakující se WARN patterny v logu (normalizované) |
 | 11 | RunnerHealth | Staleness a po sobě jdoucí crashe cron runneru |
 
 ### Alert úrovně
@@ -99,7 +97,22 @@ Podrobné CLI viz [`cli.md`](cli.md).
 
 - **Nové problémy** → okamžitý alert
 - **Přetrvávající problémy** → opakovací interval: 30 min (7:00–23:00) / 60 min (23:00–7:00)
-- **Vyřešené problémy** → “resolved” alert po stabilizační době 20 min (2 cykly)
+- **Vyřešené problémy** → “resolved” alert po stabilizační době 10 min (2 cykly)
+- **Přechodné problémy** (chyby v logu, opakované warningy, CPU a swap) → alert až po 2 hodinách trvání, připomínka po 6 hodinách; co odezní dřív, je jen v ranním souhrnu
+
+Ranní souhrn (`--heartbeat`, 8:00) odchází vždy, i když něco není v pořádku.
+
+### Hlídání zdrojů (SourceWatch)
+
+Zdroje, které nehlásí chybu, a přesto se chovají jinak než obvykle:
+
+| Co | Kdy | Kam |
+|---|---|---|
+| Vlna | 6+ postů za 15 minut a aspoň dvojnásobek dosavadního maxima zdroje | návrh na pozastavení správci |
+| Nedaří se stáhnout | 5+ chyb po sobě a 3+ dny bez úspěchu | návrh na pozastavení správci |
+| Ticho | 3+ dny bez postu a déle než nejdelší pauza za 120 dní (zdroj s 20+ posty a historií aspoň 14 dní) | ranní souhrn, každé ticho jednou |
+
+Zdroje s `monitoring.ok_if_idle: true` se na ticho nehlídají.
 
 Stav alertů se persistuje v `logs/health/alert_state.json`.
 
@@ -120,7 +133,21 @@ Spouští se každých 5 minut jako cron job (`cron_command_listener.sh`).
 | `@udrzbot detail` | Plný report s remediací |
 | `@udrzbot heartbeat` | Status + problematické zdroje |
 | `@udrzbot sources` | Výpis problematických zdrojů s @mentions |
-| `@udrzbot check server` | Detail konkrétního checku (server/webhook/nitter/queue/…) |
+| `@udrzbot check server` | Detail konkrétního checku (server/webhook/nitter/…) |
+| `@udrzbot ticho` | Zdroje, které ztichly nebo dlouho nic nevydaly |
+| `@udrzbot proč <odkaz>` | Kde příspěvek vyšel, nebo proč nevyšel |
+
+Zásahy smí jen účty z `command_listener.action_accounts`; ostatní povolené účty jen čtou:
+
+| Příkaz | Co udělá |
+|---|---|
+| `@udrzbot pozastav <zdroj> [důvod]` | Jako `manage_source.rb pause` |
+| `@udrzbot obnov <zdroj>` | Jako `manage_source.rb resume` od teď |
+| `@udrzbot spusť <zdroj>` | Zdroj se stáhne v nejbližším běhu |
+| `@udrzbot sync <zdroj>` | Srovná profil bota |
+| `@udrzbot návrhy`, `ano 3`, `ne 3` | Vyřízení návrhů |
+
+Místo ID zdroje jde napsat i jméno bota; má-li víc zdrojů, údržbot je vypíše. Provedené zásahy se zapisují do `logs/health/actions.jsonl`, otevřené návrhy do `logs/health/proposals.json`. Mazat posty ani vyřazovat zdroje údržbot neumí.
 
 ---
 
@@ -172,7 +199,7 @@ Monitoring říká „něco není v pořádku” — řešení je jinde:
 
 - **CLI** (`health_monitor.rb --details`) → ruční diagnostika
 - **DB** (`source_state.error_count`) → stav zdrojů
-- **Logy** (`runner_YYYYMMDD.log`, `ifttt_processor.log`) → detail chyb
+- **Logy** (`runner_YYYYMMDD.log`, `webhook_server.log`) → detail chyb
 
 Monitoring **nesmí blokovat pipeline** ani měnit chování systému.
 I při selhání monitoringu musí pipeline fungovat normálně.

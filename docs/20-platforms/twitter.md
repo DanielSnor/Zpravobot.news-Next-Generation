@@ -4,9 +4,9 @@
 
 Twitter/X v kontextu ZBNW‑NG představuje:
 
-- **Zdroj dat** – tweety přes IFTTT webhook nebo Nitter RSS polling
-- **Integrační vrstvu** – `TwitterAdapter` / `TwitterNitterAdapter` s 5-tierovým fallbackem
-- **Platform-specific chování** – vlákna, editace, retweets, quotes, hybridní enrichment (Nitter + Syndication API)
+- **Zdroj dat** – tweety přes Nitter polling (`/with_replies/rss`)
+- **Integrační vrstvu** – `TwitterAdapter` + `TwitterTweetProcessor`; když se stránka tweetu nenačte, použijí se data z Nitter RSS
+- **Platform-specific chování** – vlákna, editace, retweets, quotes, enrichment z Nitteru
 - **Konfigurační jednotku** – definovanou v YAML (`config/sources/*.yml`)
 
 Platforma je vždy vstupní bod systému, izolovaná adapterem a sjednocená do modelu `Post`.
@@ -41,184 +41,83 @@ bez oficiálního API a nutnost fallback chování.
 
 ## 2. Integrační model
 
-Z pohledu platformy je Twitter/X integrován kombinací **trigger a enrichment vrstvy**.
-
-Trigger vrstva má **dva alternativní vstupní kanály**:
+Twitter/X je integrován jako **pull model**: runner periodicky stahuje timeline
+zdroje z Nitteru a jednotlivé tweety obohacuje.
 
 | Vrstva | Komponenta | Role | Kdy se použije |
 |---|---|---|---|
-| Trigger (push) | IFTTT | Push notifikace o novém obsahu | Zdroje s IFTTT appletem |
-| Trigger (pull) | Nitter RSS | Periodický polling RSS feedu | Zdroje bez IFTTT; menší projekty |
-| Enrichment | Nitter (integrační nástroj) | Kompletní data — plný text, vlákna, média | Pokud `nitter_processing: true` |
-| Enrichment | Syndication API | Média bez vlastní infrastruktury | Alternativa nebo fallback |
+| Trigger (pull) | Nitter `/with_replies/rss` | Timeline zdroje, nové tweety | Každý twitterový zdroj |
+| Enrichment | Nitter HTML (`TweetDetail`) | Plný text, vlákna, média | Každý nový tweet |
+| Fallback | Položka z RSS | Text a příznaky z timeline | Když se stránka tweetu nenačte |
 
 Základní principy:
 
 - platforma negarantuje plnohodnotný přístup k datům bez oficiálního API
-- každý tweet dorazí přes jeden z trigger kanálů, obohacení proběhne podle konfigurace a dostupnosti
-- **po vstupu do systému je zpracování obou cest identické** — Tier logika, pipeline, publikování
+- každý tweet projde stejným stažením, pipeline a publikováním
 - downstream zpracování je sjednoceno na úrovni `Post`
 
-Podrobné odůvodnění tohoto modelu je v [`decisions.md`](../90-meta/decisions.md) (ADR‑015, ADR‑017, ADR‑021).
+Do prosince 2026 přicházely tweety přes IFTTT webhooky; ty jsou vypnuté a kód
+odstraněn (ADR‑056). Webhook server dál běží jen pro tlambot broadcast.
+
+Podrobné odůvodnění modelu je v [`decisions.md`](../90-meta/decisions.md) (ADR‑056, ADR‑057).
 
 ---
 
-## 3. Vstupní kanály
-
-### 3.1 IFTTT webhook a fronta
-
-Twitter/X data přicházejí do systému přes **IFTTT webhook**.
-
-Architektura vstupního kanálu:
-
-```
-Twitter API
-    │
-    ▼
-  IFTTT  ──webhook──▶  Webhook Server
-                              │
-                              ▼
-                        Fronta (pending/)
-                              │
-                              ▼
-                      Queue Processor
-                              │
-                    TwitterTweetProcessor
-                    (Tier logika + pipeline)
-```
-
-Charakteristiky:
-
-- IFTTT detekuje nové tweety a doručí payload na webhook server
-- webhook server data přijme a uloží do fronty (persistentní buffer)
-- queue processor frontu periodicky zpracovává
-- v tomto kroku dochází k volbě Tieru a případnému enrichmentu
-
-Každý IFTTT zdroj (`bot_id`) je párován s YAML konfigurací zdroje. Toto párování
-je klíčové pro správné směrování webhooků — `bot_id` v payloadu musí odpovídat
-hodnotě `id:` ve zdrojovém YAML.
-
-Tato architektura se označuje jako **queue-based webhook pipeline** — viz
-[`../40-tools/integration.md`](../40-tools/integration.md).
-
-### 3.2 Nitter RSS polling
-
-Alternativní vstupní kanál bez IFTTT — systém **periodicky polluje Nitter RSS feed** zdroje.
+## 3. Vstupní kanál: Nitter polling
 
 ```
 Nitter instance
-    │  (RSS feed)
+    │  /<handle>/with_replies/rss (stránkování přes min-id)
     ▼
-TwitterNitterAdapter
+TwitterAdapter#fetch_timeline
     │
     ▼
+Orchestrator#process_twitter_polling
+    │  evidence twitter_seen_tweets (co už bylo vidět)
+    ▼
 TwitterTweetProcessor
-(Tier logika + pipeline)
+(stránka tweetu + pipeline)
 ```
 
 Charakteristiky:
 
-- funguje jako pull model — stejně jako ostatní RSS‑based platformy
-- vhodné pro menší projekty (desítky zdrojů) nebo zdroje bez IFTTT appletu
-- žádná závislost na IFTTT infrastruktuře
-- mírně vyšší latence oproti IFTTT push (dáno intervalem pollingu)
-
-**Po vstupu do systému je zpracování identické s IFTTT cestou** — volba Tieru,
-enrichment, Tier logika, pipeline, publikování.
-
-### IFTTT payload struktura
-
-IFTTT applet posílá JSON body s těmito poli:
-
-```json
-{
-  "text": "<<<{{Text}}>>>",
-  "embed_code": "<<<{{TweetEmbedCode}}>>>",
-  "link_to_tweet": "{{LinkToTweet}}",
-  "first_link_url": "{{FirstLinkUrl}}",
-  "username": "{{UserName}}",
-  "bot_id": "nazev_z_yaml_konfigurace"
-}
-```
-
-| Pole | Obsah |
-|---|---|
-| `text` | Text tweetu — `<<<>>>` chrání JSON před speciálními znaky |
-| `embed_code` | HTML embed kód (detekce médií: `pbs.twimg.com/media` = obrázek) |
-| `link_to_tweet` | URL tweetu (zdroj tweet ID) |
-| `first_link_url` | První odkaz v tweetu (detekce obrázků/videí) |
-| `username` | Twitter username (vyplní IFTTT automaticky) |
-| `bot_id` | Statický string — přesně odpovídá hodnotě `id:` v source YAML |
-
-**`bot_id` routing:** Systém hledá YAML konfiguraci v pořadí: explicitní `bot_id` → username → handle fallback → aggregator fallback. Nesprávný `bot_id` způsobí, že post skončí na fallback aggregátoru bez filtrů.
-
-**Více appletů pro jeden účet:** Každý applet musí mít unikátní `bot_id` — umožňuje paralelní sledování jednoho Twitter účtu s různými filtry (např. `ct24_twitter` a `ct24_vystrahy_twitter`).
+- runner (`cron_zbnw.sh`) bere všechny zapnuté twitterové zdroje podle intervalu priority
+- o novosti tweetu rozhoduje evidence `twitter_seen_tweets`, ne čas
+  (retweet nese datum původního tweetu)
+- první běh zdroje jen označí tweety na první stránce jako viděné, nic nepublikuje
+- cizí odpovědi se přeskočí ještě před stažením detailu z Nitteru
+- tweety se zpracují od nejstaršího; strop na běh zbytek jen odloží
+- při rate limitu Mastodonu zůstane zbytek neviděný a přijde v dalším běhu
+- tweet, který Mastodon nepřijal (timeout, chyba), zůstane neviděný a zkouší se
+  znovu nejvýš 12 hodin (`PUBLISH_RETRY_SECONDS`); hlavička `Idempotency-Key`
+  brání duplicitě, když Mastodon post přijal a jen neodpověděl
 
 ---
 
-## 4. Pětistupňový Tier systém
+## 4. Zdroj dat tweetu
 
-Zpracování každého tweetu probíhá v jednom z pěti Tierů, které se liší
-zdrojem dat, dostupností médií a počtem HTTP požadavků.
+| Pořadí | Zdroj | Média | Kdy |
+|---|---|---|---|
+| 1 | Stránka tweetu z Nitteru (3 pokusy) | fotky, mp4 ve všech kvalitách | vždy |
+| 2 | Položka z Nitter RSS | podle feedu | stránka se nenačetla |
 
-| Tier | Zdroj dat | Média | Plný text | Kdy se použije |
-|---|---|---|---|---|
-| **1** | IFTTT | ❌ | ✅ krátký | `nitter_processing: true` + krátký tweet bez médií |
-| **1.5** | Syndication API | ✅ mp4/foto | ⚠️ možná zkrácený | `nitter_processing: false` |
-| **2** | Nitter + Syndication | ✅ mp4/foto | ✅ | `nitter_processing: true` + média/dlouhý text/RT/vlákno |
-| **3.5** | Syndication API | ✅ mp4/foto | ⚠️ možná zkrácený | fallback po selhání Nitteru |
-| **3** | IFTTT | ❌ | ⚠️ zkrácený | finální fallback (Nitter i Syndication selhaly) |
+Příznaky typu postu (retweet, citace) z položky RSS opraví výsledek ze stránky
+tweetu, pokud je Nitter HTML nezachytil.
 
-> Detailní zdůvodnění fallback modelu a volby jednotlivých Tierů viz [`decisions.md`](../90-meta/decisions.md) (ADR‑015, ADR‑021).
-
-### Rozhodovací logika (pro `nitter_processing: true`)
-
-Systém zvolí Tier 2 pokud tweet:
-- je retweet (IFTTT zkracuje RT)
-- je self‑reply (součást vlákna)
-- obsahuje obrázky nebo video
-- má zkrácený text (≥ 257 znaků bez přirozeného zakončení nebo s `…`)
-
-Ve všech ostatních případech zvolí Tier 1.
-
-### `nitter_processing` konfigurace
-
-| Nastavení | Výchozí Tier | Typické použití |
-|---|---|---|
-| `enabled: true` (default) | Tier 1 nebo 2 dle rozhodovací logiky | zpravodajské zdroje, Twitter Blue účty, vlákna |
-| `enabled: false` | Tier 1.5 (Syndication) | high‑volume zdroje, sportovní boty, zdroje kde média > text |
-
-Při `nitter_processing: false` odpadá závislost na Nitter instanci a klesá počet
-HTTP požadavků, ale systém nezíská plný text pro Twitter Blue tweety.
-
-### Syndication API
-
-Twitter Syndication API je neoficiální endpoint používaný pro embed widgety.
-ZBNW‑NG ho využívá jako:
-
-- **Tier 1.5** — primární zdroj pro `nitter_processing: false`
-- **Tier 3.5** — záchranný fallback po výpadku Nitteru
-- **Video enrichment** — v Tier 2 doplní přehratelné mp4 pokud Nitter poskytl jen thumbnail
-
-Limitace Syndication API: neoficiální; pro Twitter Blue tweety text zkracuje na ~280 znaků; bez thread kontextu.
+Do prosince 2026 existovaly Tiery 1.5 a 3.5 přes Syndication API a přepínač
+`nitter_processing`. Obojí je zrušené (ADR‑057); klíč `nitter_processing`
+ve starších konfiguracích zdrojů se ignoruje.
 
 ### Indikace zkráceného textu
 
-Tweety, které dorazí zkrácené (Syndication ~280 znaků, IFTTT 257 znaků v Tier 3),
+Texty, které ze zdroje dorazí zkrácené (~280 znaků),
 jsou v pipeline označeny tečkovou trojtečkou `…` a flagem `force_read_more`,
 který způsobí přidání read‑more URL k Mastodon postu. Detekce probíhá v kroku 6
 pipeline (`PostProcessor#mark_source_truncation` → `Utils::TruncationDetector`)
-a je sdílená napříč všemi Tiery. Heuristika: text ≥ práh **a** chybí přirozený
+a text ze stránky tweetu vynechává (Nitter ho dává celý). Heuristika: text ≥ práh **a** chybí přirozený
 terminátor (interpunkce, emoji, hashtag, mention, URL) **nebo** text končí
 holým `t.co/…` odkazem. Práh i zapnutí jsou konfigurovatelné per‑zdroj
 přes `processing.truncation_indicator` (viz [Konfigurace](#13-konfigurace)).
-
-**Note Tweets (Twitter Blue)**: Syndication API u Note Tweetů vrací pole
-`note_tweet` (jen GraphQL ID, plný text endpoint neposkytuje — to je za
-autentizovaným API mimo náš dosah). Přítomnost pole je ale **definitivní signál**,
-že `data['text']` je uťatý. `SyndicationMediaFetcher` propaguje `is_note_tweet:`
-flag až do `post.raw`, kde `mark_source_truncation` heuristiku obejde a označí
-text bezpodmínečně — i kdyby náhodou končil tečkou.
 
 ---
 
@@ -228,8 +127,8 @@ Získávání Twitter/X obsahu probíhá vícefázově.
 
 Z pohledu architektury:
 
-- systém obdrží informaci o existenci nového postu (IFTTT)
-- podle konfigurace a zvoleného Tieru se pokusí získat kompletní kontext
+- systém zjistí nový post z timeline (Nitter RSS)
+- ze stránky tweetu na Nitteru získá kompletní kontext
 - získaná data jsou sjednocena do modelu `Post`
 
 Ne všechny vstupy poskytují:
@@ -248,7 +147,7 @@ Integrace je proto navržena tak, aby:
 
 ## 6. Mapování na interní model `Post`
 
-Bez ohledu na Tier jsou Twitter/X příspěvky mapovány na jednotný objekt `Post`.
+Bez ohledu na zdroj dat jsou Twitter/X příspěvky mapovány na jednotný objekt `Post`.
 
 Typicky vyplňované atributy zahrnují:
 
@@ -288,7 +187,7 @@ Z hlediska architektury:
 - případné nespojení vlákna není považováno za chybu
 - systém preferuje publikaci neúplného obsahu před jeho ztrátou
 
-Threading vyžaduje `nitter_processing: true` — Syndication API thread context neposkytuje.
+Bez stránky tweetu z Nitteru není kontext vlákna.
 
 ---
 
@@ -296,22 +195,23 @@ Threading vyžaduje `nitter_processing: true` — Syndication API thread context
 
 Twitter/X umožňuje editaci již publikovaných postů do 1 hodiny od zveřejnění.
 
-IFTTT zachytí jak původní tweet, tak editovanou verzi jako samostatné triggery.
+Timeline obsahuje původní tweet i editovanou verzi jako samostatné položky.
 Bez detekce by systém publikoval obě verze jako nezávislé posty.
 
 ZBNW‑NG s editacemi pracuje takto:
 
 - `EditDetector` porovnává obsah nově příchozího tweetu s bufferem posledních publikací
 - při detekci podobnosti ≥ 80 % je tweet označen jako editace
+- stejný text s jiným odkazem nebo citací a tweet bez vlastních slov editace nejsou, vyjdou samostatně
+- post, jehož text má méně než 60 % délky toho druhého, editace není (krátký popisek po dlouhém postu)
 
-Strategie aktualizace závisí na přítomnosti médií:
+Editace přepíše stávající post na Mastodonu (`PUT /api/v1/statuses/:id`), i když
+má média: nahrají se znovu a připojí k úpravě. Nový post vyjde, jen když není
+známé ID původního postu nebo Mastodon úpravu odmítne (post už neexistuje, úprava
+není povolená nebo neplatná). Když Mastodon neodpoví, vrátí chybu serveru nebo
+limit, úprava se zkusí znovu v dalším běhu, aby nevznikla duplicita.
 
-| Situace | Akce |
-|---|---|
-| Editace bez médií | `UPDATE` — Mastodon edit (zachová historii verzí) |
-| Editace s médii | `DELETE` + `PUBLISH` — Mastodon Update API neumožňuje změnu médií |
-
-Detekce editací probíhá v rámci queue pipeline a je oddělena od běžné deduplikace.
+Detekce editací probíhá v pipeline a je oddělena od běžné deduplikace.
 Konkrétní prahy a TTL bufferu jsou popsány v [`decisions.md`](../90-meta/decisions.md) (ADR‑012, ADR‑013).
 
 ---
@@ -322,8 +222,8 @@ Twitter/X posty mohou obsahovat obrázky, videa nebo jejich kombinace.
 
 Specifika práce s médii:
 
-- obrázky jsou stahovány přímo z Nitteru nebo přes Syndication API
-- videa jsou obohacena o přehratelné mp4 (Tier 2 video enrichment, Tier 1.5)
+- obrázky jsou stahovány podle odkazů z Nitteru
+- Nitter dává všechny mp4 kvality videa; nahraje se největší, která projde limitem, jinak náhled s odkazem
 - kombinace více než 4 médií je ořezána (limit Mastodon API)
 - pokud post obsahuje video, obrázky jsou zahozeny (Mastodon odmítá mixed-media)
 
@@ -333,39 +233,49 @@ Specifika práce s médii:
 
 `TwitterFormatter` transformuje `Post` na text pro Mastodon. Výstupní formát závisí na typu postu:
 
-**Běžný tweet:**
+**Běžný tweet** (bez odkazu na originál):
 ```
 Text tweetu
-
-https://xcancel.com/user/status/123
 ```
+
+Odkaz se přidá jen ke kartě odkazu (adresa článku), k anketě a ke zkrácenému textu.
 
 **Repost:**
 ```
-SourceBot 𝕏🔁 @author:
+SourceBot 𝕏🔁 @author@twitter.com:
 
 Text původního tweetu
 
-https://xcancel.com/author/status/123
+https://x.com/author/status/99
 ```
 
 **Quote:**
 ```
-SourceBot 𝕏💬 @quoted_author:
+SourceBot 𝕏💬:
 
-Text tweetu s citací
+Text tweetu
 
-https://xcancel.com/quoted_author/status/123
+↪️ Jméno Autora (@author@twitter.com):
+„Celý citovaný tweet
+na dva řádky“
+
+https://x.com/user/status/123
 ```
 
-**Video (Tier 3 fallback — bez přímého mp4):**
-```
-Text tweetu…
+Citovaný tweet je celý v uvozovkách a nad ním je jeho autor
+(`Formatters::QuoteBlock`), hlavička ho proto neopakuje. Když se post nevejde do
+limitu, zkracuje se nejdřív citace, vlastní slova bota zůstávají. Vypíná se přes
+`formatting.include_quoted_text: false`.
 
-🎬 + 📖➡️ https://xcancel.com/user/status/123
+**Video bez přímého mp4 (jen data z RSS, zkrácený text):**
+```
+Text tweetu
+
+🎬 + 📖➡️ https://x.com/user/status/123
 ```
 
-URL cíle je konfigurováno přes `url_domain` — výchozí hodnota je `xcancel.com` (veřejná Twitter proxy).
+Odkazy na Twitter míří na `x.com` (`formatting.url_domain`); přepisují se i
+adresy `twitter.com`, `xcancel.com`, `nitter.net` a vlastního Nitteru.
 
 ---
 
@@ -381,11 +291,11 @@ dle platformového nastavení.
 | `domain_suffix_with_local` | `@ct24@zpravobot.news` | `@ct24zive@twitter.com` |
 | `local_or_domain_suffix` | `@ct24` (holý — Mastodon resolvne lokálně) | `@ct24zive@twitter.com` |
 
-**Aktuální nastavení pro Twitter platformu:** `local_or_domain_suffix`
+**Aktuální nastavení pro Twitter platformu:** `domain_suffix`, které
+`ConfigLoader#enrich_mentions_config` při načtení rozšíří na `domain_suffix_with_local`.
 
-Lokální zpravobot.news účty tak dostávají holý `@mastodon_id`, který Mastodon
-resolvne jako klikatelný lokální profil a případně vytvoří notifikaci.
-Ostatní Twitter handles jsou formátovány jako `@handle@twitter.com`.
+Účet, který má na zpravobot.news bota, se tak zapíše jako `@bot@zpravobot.news`,
+ostatní jako `@handle@twitter.com`.
 
 Mapa lokálních handles se automaticky sestavuje z Twitter zdrojů s `mastodon_instance: https://zpravobot.news`.
 
@@ -428,37 +338,45 @@ Cron konfigurace profile syncu viz [`../40-tools/runtime.md`](../40-tools/runtim
 
 ### Platform defaults (`config/platforms/twitter.yml`)
 
+Výběr klíčů, úplný a okomentovaný je přímo v souboru:
+
 ```yaml
-platform: twitter
+source:
+  nitter_instance: "http://xn.zpravobot.news:8080"
 
 filtering:
   skip_replies: true
+  skip_self_replies: false
   skip_retweets: false
   skip_quotes: false
 
 formatting:
-  platform_emoji: "𝕏"
   prefix_repost: "𝕏🔁"
   prefix_quote: "𝕏💬"
   prefix_video: "🎬"
-  move_url_to_end: true
+  move_url_to_end: false
+  include_quoted_text: true
+  url_domain: "x.com"
+
+url:
+  replace_to: "https://x.com/"
+  replace_from: ["https://twitter.com/", "https://x.com/", "https://xcancel.com/", "https://nitter.net/"]
 
 mentions:
-  type: local_or_domain_suffix
+  type: "domain_suffix"
   value: "twitter.com"
 
 processing:
   max_length: 2400
-  trim_strategy: smart
-
-url:
-  domain: "xcancel.com"
-  rewrite_domains:
-    - twitter.com
-    - x.com
+  trim_strategy: "smart"
+  max_video_size_mb: 10
 
 scheduling:
   priority: normal
+  priority_intervals:   # minuty
+    high: 10
+    normal: 20
+    low: 50
 ```
 
 ### Per-source konfigurace
@@ -469,9 +387,8 @@ Klíčové per-source přepisy:
 |---|---|
 | `source.handle` | Twitter handle sledovaného účtu |
 | `target.mastodon_account` | Cílový Mastodon účet |
-| `nitter_processing.enabled` | `true` (default) nebo `false` (Syndication only) |
 | `processing.truncation_indicator.enabled` | Přepis platformového defaultu (Twitter = `true`); vypnutí pro zdroj, který dodává plný text vlastní cestou |
-| `processing.truncation_indicator.threshold` | Délka, od níž se hledá chybějící terminátor (default 270 pro Twitter, 257 pro IFTTT‑only Tier 3) |
+| `processing.truncation_indicator.threshold` | Délka, od níž se hledá chybějící terminátor (default 270 pro Twitter) |
 | `profile_sync.enabled` | Zapnutí/vypnutí profile syncu |
 | `profile_sync.language` | Jazyk metadata polí (`cs`, `sk`, `en`) |
 | `profile_sync.retention_days` | Retence dat v Mastodon profilu (7/30/90/180 dní) |
@@ -485,14 +402,14 @@ Klíčové per-source přepisy:
 Známé architektonické limity Twitter/X integrace:
 
 - ne vždy dostupný kompletní kontext vlákna
-- Syndication API není oficiální — může se změnit bez varování
+- Nitter je jediný zdroj dat z X — bez něj twitterové zdroje stojí
 - Nitter je best‑effort — výpadky jsou normální součástí provozu
 - změny chování platformy bez předchozího oznámení
 
 Tyto limity jsou:
 
 - akceptované
-- ošetřené fallback mechanismy (Tier systém)
+- ošetřené opakováním a náhradou z RSS
 - dokumentované formou ADR
 
 ---
@@ -506,8 +423,8 @@ Twitter/X integrace v ZBNW‑NG:
 - preferuje konzistentní chování systému před dokonalostí obsahu
 - nezavádí platformně‑specifickou logiku do core pipeline
 
-Hybridní model (IFTTT + Nitter + Syndication) maximalizuje dostupnost dat
-při zachování provozní odolnosti.
+Vše z X jde jednou cestou přes vlastní Nitter; položka z RSS je náhrada, když se
+stránka tweetu nenačte.
 
 > Bez ohledu na zdroj dat nebo kvalitu vstupu jsou všechny příspěvky převedeny
 > na model `Post`, který vstupuje do jednotné pipeline.

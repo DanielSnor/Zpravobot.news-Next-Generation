@@ -23,10 +23,7 @@ module HealthChecks
       # 2. Zdroje s chybami
       results << check_error_sources
 
-      # 3. IFTTT webhook aktivita
-      results << check_ifttt_activity
-
-      # 4. Trend oproti baseline (přeskočit v nočních hodinách — false positive)
+      # 3. Trend oproti baseline (přeskočit v nočních hodinách — false positive)
       current_hour = Time.now.hour
       if current_hour < 6
         results << CheckResult.new(
@@ -137,70 +134,6 @@ module HealthChecks
           level: :ok,
           message: "\u017d\u00e1dn\u00e9 zdroje s opakovan\u00fdmi chybami"
         )
-      end
-    end
-
-    def check_ifttt_activity
-      result = @conn.exec(<<~SQL)
-        SELECT MAX(created_at) as last_webhook
-        FROM activity_log
-        WHERE action = 'webhook_received'
-        OR (action = 'fetch' AND details::text LIKE '%ifttt%')
-      SQL
-
-      if result[0]['last_webhook'].nil?
-        queue_dir = @config[:queue_dir]
-        processed_dir = File.join(queue_dir, 'processed')
-
-        if Dir.exist?(processed_dir)
-          latest_file = Dir.glob(File.join(processed_dir, '*.json'))
-                           .max_by { |f| File.mtime(f) }
-
-          if latest_file
-            last_time = File.mtime(latest_file)
-            minutes_ago = ((Time.now - last_time) / 60).to_i
-
-            if minutes_ago > @config.threshold('ifttt_no_webhook_minutes')
-              return CheckResult.new(
-                name: 'IFTTT Activity',
-                level: :warning,
-                message: "Posledn\u00ed IFTTT webhook p\u0159ed #{minutes_ago} min",
-                remediation: "Zkontrolovat IFTTT applety: https://ifttt.com/my_applets\nTestovat webhook: curl -X POST http://localhost:8080/api/ifttt/twitter -d '{}'"
-              )
-            else
-              return CheckResult.new(
-                name: 'IFTTT Activity',
-                level: :ok,
-                message: "Posledn\u00ed webhook p\u0159ed #{minutes_ago} min"
-              )
-            end
-          end
-        end
-
-        CheckResult.new(
-          name: 'IFTTT Activity',
-          level: :warning,
-          message: "\u017d\u00e1dn\u00e1 IFTTT aktivita",
-          remediation: "Zkontrolovat IFTTT applety a webhook server"
-        )
-      else
-        last_time = Time.parse(result[0]['last_webhook'])
-        minutes_ago = ((Time.now - last_time) / 60).to_i
-
-        if minutes_ago > @config.threshold('ifttt_no_webhook_minutes')
-          CheckResult.new(
-            name: 'IFTTT Activity',
-            level: :warning,
-            message: "Posledn\u00ed webhook p\u0159ed #{minutes_ago} min (>#{@config.threshold('ifttt_no_webhook_minutes')} min)",
-            remediation: "Zkontrolovat IFTTT applety: https://ifttt.com/my_applets\nWebhook server: curl http://localhost:8080/health"
-          )
-        else
-          CheckResult.new(
-            name: 'IFTTT Activity',
-            level: :ok,
-            message: "Posledn\u00ed webhook p\u0159ed #{minutes_ago} min"
-          )
-        end
       end
     end
 

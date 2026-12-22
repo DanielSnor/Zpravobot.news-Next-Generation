@@ -36,19 +36,6 @@ thread_handling:
   cache_ttl_hours: 2                # TTL cache v hodinách
 
 # ------------------------------------------------------------
-# NITTER PROCESSING - Zpracování přes Nitter (Tier 2)
-# ------------------------------------------------------------
-# Tier 2 (Nitter fetch) lze zakázat pro zdroje, kde stačí Tier 1
-# Použití: sportovní boty, méně důležité zdroje, snížení zátěže
-#
-# enabled: true   - Nitter fetch povolen (default)
-# enabled: false  - Pouze Tier 1 (IFTTT data), žádné Nitter requesty
-#                   Výhody: rychlejší, nulová zátěž Nitter
-#                   Nevýhody: max 1 obrázek, možné zkrácené texty
-nitter_processing:
-  enabled: true
-
-# ------------------------------------------------------------
 # FORMATTING - Formátování výstupu
 # ------------------------------------------------------------
 # Sjednocená struktura postů napříč platformami:
@@ -73,8 +60,7 @@ formatting:
   prefix_post_url: "\n"             # Prefix před URL
   
   # Zpracování citovaných tweetů
-  include_quoted_text: false        # Zahrnout text citovaného tweetu
-  quoted_text_max_chars: 80         # Max délka citovaného textu
+  include_quoted_text: true         # Celý citovaný tweet pod komentářem (autor a „text“)
   
   # Lokalizované texty pro self-reference
   self_reference_texts:
@@ -83,22 +69,28 @@ formatting:
     en: "own post"
 
   # URL rewriting
-  url_domain: "nitter.net"
+  url_domain: "x.com"
   rewrite_domains:
     - "twitter.com"
     - "x.com"
     - "xn.zpravobot.news"
     - "xcancel.com"
+    - "nitter.net"
 
 # ------------------------------------------------------------
 # URL - Úprava odkazů
 # ------------------------------------------------------------
+# Cíl odkazů je x.com — nitter.net i xcancel.com od 24. 8. 2026 neběží
+# (cease and desist od X Corp), obě domény vracejí HTTP 200 s právním
+# oznámením, takže rozbitý odkaz nepozná ani monitoring.
+# Klíč `domain:` byl odstraněn — nečetl ho žádný kód.
 url:
-  domain: "nitter.net"
+  replace_to: "https://x.com/"
   replace_from:
     - "https://twitter.com/"
     - "https://x.com/"
-  replace_to: "https://nitter.net/"
+    - "https://xcancel.com/"
+    - "https://nitter.net/"
 
 # ------------------------------------------------------------
 # MENTIONS - Zpracování zmínek
@@ -122,7 +114,12 @@ processing:
 # ------------------------------------------------------------
 scheduling:
   priority: normal
-  interval_minutes: 15
+  # Interval podle priority zdroje (minuty). Vlastní `interval_minutes`
+  # ve zdroji má přednost. high = 10 odpovídá mezipaměti Nitteru (rssMinutes).
+  priority_intervals:
+    high: 10
+    normal: 20
+    low: 50
   max_posts_per_run: 10
 
 # ------------------------------------------------------------

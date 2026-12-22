@@ -39,15 +39,21 @@ module Syncers
   class ImageCacheManager
     include Support::Loggable
 
-    IMAGE_CACHE_TTL = 86_400 * 7 # 7 days in seconds
+    # 14 dní: Twitter se synchronizuje po skupinách jednou týdně, takže TTL 7 dní
+    # vypršelo přesně v okamžiku dalšího běhu a cache nikdy nezabrala.
+    IMAGE_CACHE_TTL = 86_400 * 14 # 14 days in seconds
     DEFAULT_CACHE_DIR = (ENV['ZBNW_DIR'] ? "#{ENV['ZBNW_DIR']}/cache/profiles" : 'cache/profiles').freeze
 
-    def initialize(source_handle:, cache_dir:, use_cache:, download_options: {}, validate_content_type: false)
+    # @param upload_scope [String, nil] rozliší záznamy o uploadu pro stejný handle
+    #   na různých platformách (typicky platform_key syncera)
+    def initialize(source_handle:, cache_dir:, use_cache:, download_options: {}, validate_content_type: false,
+                   upload_scope: nil)
       @source_handle = source_handle
       @cache_dir = cache_dir
       @use_cache = use_cache
       @download_options = download_options
       @validate_content_type = validate_content_type
+      @upload_scope = upload_scope
 
       ensure_cache_dir if use_cache
     end
@@ -70,6 +76,49 @@ module Syncers
 
       write_image_cache(cache_key, image_data[:data], image_data[:content_type], image_data[:filename])
       image_data.merge(from_cache: false)
+    end
+
+    # ============================================
+    # Záznam o naposledy nahraném obrázku
+    # ============================================
+    #
+    # Mastodon při každém uploadu avataru/banneru vytvoří nový soubor a starý
+    # smaže, i když jsou bajty totožné. Aby URL avatarů zůstávaly stabilní
+    # (katalog, sdílecí stuby), nahrává se obrázek jen když se změnil jeho
+    # SHA256 proti poslednímu úspěšnému uploadu. Záznam žije vedle cache
+    # v souboru <type>_<handle>[.<scope>].uploaded, nezávisle na URL obrázku.
+
+    # @param type [String] 'avatar' nebo 'banner'
+    # @param data [String] binární obsah obrázku
+    # @return [Boolean] true, když byl přesně tento obsah už úspěšně nahrán
+    def unchanged_since_upload?(type, data)
+      return false unless @use_cache
+
+      uploaded_digest(type) == self.class.digest(data)
+    end
+
+    # Zapíše digest po úspěšném uploadu.
+    def record_upload(type, data)
+      return unless @use_cache
+
+      Utils::AtomicFile.write(uploaded_digest_path(type), self.class.digest(data))
+    rescue StandardError => e
+      log "  ⚠️ Upload record write error: #{e.message}", level: :warn
+    end
+
+    # @return [String, nil] digest posledního uploadu, nil když záznam chybí
+    def uploaded_digest(type)
+      path = uploaded_digest_path(type)
+      return nil unless File.exist?(path)
+
+      value = File.read(path).strip
+      value.empty? ? nil : value
+    rescue StandardError
+      nil
+    end
+
+    def self.digest(data)
+      Digest::SHA256.hexdigest(data.to_s)
     end
 
     # ============================================
@@ -98,7 +147,43 @@ module Syncers
           end
         end
 
+        # Záznamy o posledním uploadu — po vyčištění cache se obrázek nahraje znovu.
+        %w[avatar banner].each do |type|
+          Dir.glob(File.join(cache_dir, "#{type}_#{handle_key}{,.*}.uploaded")).each do |f|
+            File.delete(f) rescue nil
+          end
+        end
+
         deleted
+      end
+
+      # Delete cached images older than the TTL. read_image_cache would refuse
+      # them anyway, but only deletes those it is asked for again. Upload records
+      # (.uploaded) stay: without them every avatar would be uploaded again.
+      #
+      # @return [Array(Integer, Integer)] deleted files, freed bytes
+      def prune_expired(cache_dir: DEFAULT_CACHE_DIR, max_age: IMAGE_CACHE_TTL)
+        return [0, 0] unless Dir.exist?(cache_dir)
+
+        cutoff = Time.now - max_age
+        deleted = 0
+        bytes = 0
+        Dir.each_child(cache_dir) do |name|
+          next if name.end_with?('.uploaded')
+
+          path = File.join(cache_dir, name)
+          begin
+            stat = File.stat(path)
+            next unless stat.file? && stat.mtime < cutoff
+
+            File.delete(path)
+            deleted += 1
+            bytes += stat.size
+          rescue SystemCallError
+            next
+          end
+        end
+        [deleted, bytes]
       end
 
       # Get cache statistics
@@ -107,7 +192,7 @@ module Syncers
       def cache_stats(cache_dir: DEFAULT_CACHE_DIR)
         FileUtils.mkdir_p(cache_dir) unless Dir.exist?(cache_dir)
 
-        files = Dir.glob(File.join(cache_dir, '*')).reject { |f| f.end_with?('.meta') }
+        files = Dir.glob(File.join(cache_dir, '*')).reject { |f| f.end_with?('.meta', '.uploaded') }
         total_size = files.sum { |f| File.size(f) rescue 0 }
 
         {
@@ -129,6 +214,13 @@ module Syncers
       hash = Digest::SHA256.hexdigest(url)[0, 16]
       handle_key = @source_handle.gsub(/[^a-zA-Z0-9]/, '_')
       "#{prefix}_#{handle_key}_#{hash}"
+    end
+
+    def uploaded_digest_path(type)
+      handle_key = @source_handle.gsub(/[^a-zA-Z0-9]/, '_')
+      scope = @upload_scope.to_s.gsub(/[^a-zA-Z0-9]/, '_')
+      name = scope.empty? ? "#{type}_#{handle_key}.uploaded" : "#{type}_#{handle_key}.#{scope}.uploaded"
+      File.join(@cache_dir, name)
     end
 
     def cache_path(key)
@@ -156,8 +248,7 @@ module Syncers
         data: data,
         content_type: meta[:content_type],
         filename: meta[:filename],
-        from_cache: true,
-        cached_at: File.mtime(path)
+        from_cache: true
       }
     rescue StandardError => e
       log "  ⚠️ Cache read error: #{e.message}", level: :warn

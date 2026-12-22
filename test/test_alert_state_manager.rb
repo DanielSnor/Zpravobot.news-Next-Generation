@@ -426,23 +426,6 @@ test("flow: should_alert true for resolved", true, analysis_flow3[:should_alert]
 File.delete(path_flow) rescue nil
 
 # =============================================================================
-# clear_state
-# =============================================================================
-section("clear_state")
-
-path10 = tmp_state_file
-mgr10 = AlertStateManager.new(path10)
-r10 = [make_result(name: 'Z', level: :critical, message: 'fail')]
-a10 = mgr10.analyze(r10)
-mgr10.update_state(r10, a10)
-test("has problems before clear", true, mgr10.has_previous_problems?)
-
-mgr10.clear_state
-test("no problems after clear_state", false, mgr10.has_previous_problems?)
-
-File.delete(path10) rescue nil
-
-# =============================================================================
 # Summary
 # =============================================================================
 puts
