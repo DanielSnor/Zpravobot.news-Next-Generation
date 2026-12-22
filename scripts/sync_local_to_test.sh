@@ -169,11 +169,11 @@ do_rsync \
 echo ""
 
 # ============================================================
-# 10. Gemfile
+# 10. Gemfile, Gemfile.lock
 # ============================================================
-echo -e "${CYAN}=== Gemfile ===${NC}"
+echo -e "${CYAN}=== Gemfile* ===${NC}"
 do_rsync \
-    "$LOCAL_DIR/Gemfile" "$REMOTE:$TEST_DIR/Gemfile"
+    "$LOCAL_DIR/Gemfile" "$LOCAL_DIR/Gemfile.lock" "$REMOTE:$TEST_DIR/"
 echo ""
 
 # ============================================================

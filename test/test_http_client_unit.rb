@@ -231,7 +231,9 @@ port = server.addr[1]
 get_picture = ->(host) { HttpClient.download("http://#{host}:#{port}/a.png", max_size: 1000) }
 
 { 'loopback' => '127.0.0.1', 'private' => '10.0.0.5', 'metadata' => '169.254.169.254', 'IPv6 loopback' => '::1',
-  'IPv4 inside IPv6' => '::ffff:127.0.0.1' }.each do |name, ip|
+  'IPv4 inside IPv6' => '::ffff:127.0.0.1', 'NAT64' => '64:ff9b::7f00:1', '6to4' => '2002:7f00:1::',
+  'reserved' => '240.0.0.1', 'broadcast' => '255.255.255.255', 'benchmarking' => '198.18.0.1',
+  'IETF assignments' => '192.0.0.1', 'IPv6 multicast' => 'ff02::1', 'IPv6 site-local' => 'fec0::1' }.each do |name, ip|
   addresses['inner.example'] = [ip]
   test("#{name}: refused", nil, get_picture.('inner.example'))
 end

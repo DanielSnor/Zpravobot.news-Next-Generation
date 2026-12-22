@@ -20,6 +20,8 @@ unless defined?(PG)
       def initialize(*); end
     end
     class Error < StandardError; end
+    class ConnectionBad < Error; end
+    class UniqueViolation < Error; end
   end
   $LOADED_FEATURES << 'pg.rb'
 end
@@ -584,6 +586,92 @@ card_blocker = Processors::PostProcessor.allocate
 test('hlavička se jménem na bsky.social dostane proužek', true, card_blocker.send(:contains_mention?, "Jana (https://jana.bsky.social) 🦋:\n\nAhoj"))
 test('hlavička s adresou profilu taky', true, card_blocker.send(:contains_mention?, "Jana (https://bsky.app/profile/jana.cz) 🦋:\n\nAhoj"))
 test('jiný odkaz ne', false, card_blocker.send(:contains_mention?, 'Čtěte https://jana.bsky.social.example.cz/clanek a https://netflix.com/x'))
+
+# Post vyšel, ale databáze ho nezapsala: nesmí se tvářit jako hotový
+class BrokenConnection
+  attr_reader :calls
+
+  def initialize(*errors)
+    @errors = errors
+    @calls = 0
+  end
+
+  def conn = self
+
+  def exec_params(*)
+    @calls += 1
+    error = @errors.shift
+    raise error if error
+  end
+end
+
+record = lambda do |*errors|
+  db = BrokenConnection.new(*errors)
+  repository = State::PublishedPostsRepository.new(db)
+  %i[log_error log_warn].each { |name| repository.define_singleton_method(name) { |*| nil } }
+  [repository.mark_published('s', 'p', mastodon_status_id: '1'), db.calls]
+end
+lost = PG::ConnectionBad.new('lost')
+test('zápis projde napoprvé', [true, 1], record.call)
+test('ztracené spojení: zápis se zopakuje', [true, 2], record.call(lost))
+test('selže i podruhé: přizná to', [false, 2], record.call(lost, lost))
+test('už zapsaný pod jiným ID není chyba', [true, 1], record.call(PG::UniqueViolation.new('uq')))
+
+class ForgetfulState
+  attr_reader :recorded, :extended
+
+  def initialize(*answers)
+    @answers = answers
+    @recorded = []
+    @extended = []
+  end
+
+  def published?(*) = false
+  def mark_published(_id, post_id, mastodon_status_id: nil, **) = answer([post_id, mastodon_status_id])
+  def mark_updated(mastodon_id, post_id, **) = answer([post_id, mastodon_id])
+  def extend_edit_window(*args) = @extended << args
+  def method_missing(*, **) = nil
+  def respond_to_missing?(*) = true
+
+  private
+
+  def answer(row)
+    ok = @answers.shift
+    @recorded << row unless ok == false
+    ok
+  end
+end
+
+# Stejně jako Mastodon: týž klíč dostane týž post
+published = {}
+crashing_run = lambda do |state|
+  processor = Processors::PostProcessor.new(state_manager: state, config_loader: nil)
+  processor.define_singleton_method(:publish_post) do |_text, post, config, **|
+    key = "#{config[:id]}:#{post.id}"
+    { success: true, mastodon_id: published[key] ||= "m#{published.size + 1}" }
+  end
+  %i[log_error log_warn log_info].each { |name| processor.define_singleton_method(name) { |*| nil } }
+  post = Post.new(platform: 'rss', id: 'g1', url: 'https://example.com/1', text: 'Text', published_at: Time.now,
+                  author: Author.new(username: 'a', full_name: 'A'))
+  processor.process(post, { id: 's', platform: 'rss', target: { mastodon_account: 'a' }, filtering: {}, formatting: {}, processing: {} })
+end
+state = ForgetfulState.new(false, true)
+first = crashing_run.call(state)
+test('nezapsaný post se hlásí jako nedokončený', [:failed, 'm1'], [first.status, first.mastodon_id])
+second = crashing_run.call(state)
+test('další běh ho dokončí a nevydá podruhé', [:published, 'm1', 1, [%w[g1 m1]]],
+     [second.status, second.mastodon_id, published.size, state.recorded])
+
+update = lambda do |*answers|
+  state = ForgetfulState.new(*answers)
+  pp = processor(Object.new, state)
+  pp.define_singleton_method(:update_mastodon_status) { |*| { success: true } }
+  %i[log_error log_warn log_info].each { |name| pp.define_singleton_method(name) { |*| nil } }
+  result = pp.send(:process_as_update, tweet('Upravený text'), CONFIG, EDIT, {})
+  [result.status, result.mastodon_id, state.extended]
+end
+test('nezapsaná úprava se zkusí znovu', [:failed, 'm1', [%w[98 m1]]], update.call(false))
+test('zapsaná úprava je hotová', [:published, 'm1', []], update.call(true))
 
 puts
 puts "Passed: #{$passed}, Failed: #{$failed}"

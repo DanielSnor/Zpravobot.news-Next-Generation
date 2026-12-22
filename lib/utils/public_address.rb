@@ -14,10 +14,18 @@ module Utils
       IPAddr.new('169.254.0.0/16'),  # link-local + AWS/GCP/Azure metadata (169.254.169.254)
       IPAddr.new('172.16.0.0/12'),   # private (RFC 1918)
       IPAddr.new('192.168.0.0/16'),  # private (RFC 1918)
+      IPAddr.new('192.0.0.0/24'),    # IETF protocol assignments
+      IPAddr.new('198.18.0.0/15'),   # benchmarking
       IPAddr.new('224.0.0.0/4'),     # multicast
+      IPAddr.new('240.0.0.0/4'),     # reserved + broadcast
       IPAddr.new('::/127'),          # IPv6 unspecified + loopback
       IPAddr.new('fc00::/7'),        # IPv6 ULA (zahrnuje fd00::/8)
-      IPAddr.new('fe80::/10')        # IPv6 link-local
+      IPAddr.new('fe80::/10'),       # IPv6 link-local
+      IPAddr.new('fec0::/10'),       # IPv6 site-local (zrušené)
+      IPAddr.new('ff00::/8'),        # IPv6 multicast
+      IPAddr.new('64:ff9b::/96'),    # NAT64, nese v sobě IPv4
+      IPAddr.new('64:ff9b:1::/48'),  # místní NAT64
+      IPAddr.new('2002::/16')        # 6to4, nese v sobě IPv4
     ].freeze
 
     module_function

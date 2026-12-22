@@ -214,7 +214,8 @@ module Processors
 
       # Step 9: Mark as published
       mastodon_id = publish_result[:mastodon_id]
-      mark_published(source_id, post, mastodon_id)
+      return unrecorded(source_id, mastodon_id) unless mark_published(source_id, post, mastodon_id)
+
       remember_for_edits(source_id, post, mastodon_id) if @edit_step.enabled?(platform) && mastodon_id
 
       # Step 9b: Store video fingerprint after successful publication.
@@ -349,7 +350,10 @@ module Processors
         # UPDATE the existing record: replace original post_id with the edited post_id.
         # mark_published would INSERT a new row with the same mastodon_id → violates
         # uq_published_mastodon_status. mark_updated correctly changes post_id in-place.
-        @state_manager.mark_updated(mastodon_id, post.id, new_post_url: post.url)
+        if @state_manager.mark_updated(mastodon_id, post.id, new_post_url: post.url) == false
+          @state_manager.extend_edit_window(edit_result[:original_post_id], mastodon_id)
+          return unrecorded(source_id, mastodon_id)
+        end
         @state_manager.log_publish(source_id, post_id: post.id, post_url: post.url, mastodon_status_id: mastodon_id)
 
         remember_for_edits(source_id, post, mastodon_id)
@@ -374,7 +378,8 @@ module Processors
 
         if publish_result[:success]
           new_mastodon_id = publish_result[:mastodon_id]
-          mark_published(source_id, post, new_mastodon_id)
+          return unrecorded(source_id, new_mastodon_id) unless mark_published(source_id, post, new_mastodon_id)
+
           remember_for_edits(source_id, post, new_mastodon_id)
           log_info("[#{source_id}] Published (fallback): #{new_mastodon_id}")
           Result.new(status: :published, mastodon_id: new_mastodon_id)
@@ -799,18 +804,27 @@ module Processors
     # Step 9: State Management
     # ============================================
 
+    # The post is out, but the database does not know it. The next run sends it
+    # again with the same Idempotency-Key, gets this very status and records it.
+    def unrecorded(source_id, mastodon_id)
+      log_error("[#{source_id}] Published as #{mastodon_id}, but not recorded; the next run completes it")
+      Result.new(status: :failed, mastodon_id: mastodon_id, error: 'published, but not recorded')
+    end
+
+    # @return [Boolean] false when the database did not take the record
     def mark_published(source_id, post, mastodon_id)
       # For Bluesky, post.id is the AT URI (at://did:plc:.../app.bsky.feed.post/...)
       # Store it as platform_uri for thread linking
       platform_uri = post.bluesky? ? post.id : nil
 
-      @state_manager.mark_published(
+      recorded = @state_manager.mark_published(
         source_id,
         post.id,
         post_url: post.url,
         mastodon_status_id: mastodon_id,
         platform_uri: platform_uri
       )
+      return false if recorded == false
 
       @state_manager.log_publish(
         source_id,
@@ -818,6 +832,7 @@ module Processors
         post_url: post.url,
         mastodon_status_id: mastodon_id
       )
+      true
     end
 
     def mark_skipped(source_id, post_id, reason)
