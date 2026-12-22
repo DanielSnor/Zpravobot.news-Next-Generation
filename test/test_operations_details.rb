@@ -188,6 +188,23 @@ end
 check('resume: komentář za enabled nevadí', [true, true]) { resume.call('resume1', "id: a\nenabled: false # zatím\nod: 2026-12-01\n") }
 check('resume: co neumí zapnout, to ohlásí', [false, false]) { resume.call('resume2', "id: a\n\"enabled\": false\n") }
 
+check('průvodce i resume předají runneru začátek', [['ct24_twitter', '2026-12-22T20:00:00Z']] * 2) do
+  start = Time.utc(2026, 12, 22, 20)
+  logged = []
+  conn = Object.new
+  conn.define_singleton_method(:exec) { |_sql| nil }
+  conn.define_singleton_method(:close) { nil }
+  conn.define_singleton_method(:exec_params) { |sql, params| logged << [params[0], JSON.parse(params[1])['start_from']] if sql.include?('activity_log') }
+  m, = manager('resume_start', { 'sources/ct24_twitter.yml' => RETIRE_YAML.sub('true', 'false') }, conn: conn)
+  m.define_singleton_method(:ask_init_time) { start }
+  m.resume('ct24_twitter')
+  g = SourceGenerator.allocate
+  g.instance_variable_set(:@db_schema, 'zpravobot_test')
+  g.define_singleton_method(:get_db_connection) { conn }
+  g.send(:init_source_state, 'ct24_twitter', start)
+  logged
+end
+
 accounts = lambda do |name, yaml|
   m, config = manager(name, { 'mastodon_accounts.yml' => yaml })
   m.send(:remove_from_mastodon_accounts, 'ct24')

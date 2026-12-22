@@ -69,6 +69,7 @@ class MemoryState
     @published = Set.new(published)
   end
 
+  def pending_start(_id) = nil
   def get_source_state(_id) = @last_success && { last_success: @last_success, last_check: Time.now - 86_400 }
   def mark_check_success(_id, posts_published:) = @last_success = Time.now
   def mark_check_incomplete(_id, posts_published: 0, error: nil) = nil
@@ -160,7 +161,7 @@ Dir.mktmpdir do |dir|
   File.write(File.join(dir, 'sources', 'zb.yml'), "id: zb\nenabled: false\n")
   sql = nil
   conn = Object.new
-  conn.define_singleton_method(:exec_params) { |query, _params| sql = query }
+  conn.define_singleton_method(:exec_params) { |query, _params| sql = "#{sql}#{query}" }
   manager = SourceManager.new(config_dir: dir, db_schema: 'zpravobot_test')
   manager.define_singleton_method(:ask_init_time) { Time.now }
   manager.define_singleton_method(:with_db) { |&block| block.call(conn) }

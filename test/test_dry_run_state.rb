@@ -54,6 +54,7 @@ class RecordingState
   def initialize = @writes = []
   def connect = nil
   def disconnect = nil
+  def pending_start(_id) = nil
   def get_source_state(_id) = { last_success: Time.now - 7200, last_check: Time.now - 7200 }
   def twitter_seen_any?(_id) = true
   def twitter_seen_ids(_id, ids) = Set.new(ids) & Set['1']

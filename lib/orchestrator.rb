@@ -301,6 +301,7 @@ end
 
     adapter = create_adapter(source)
     posts = adapter.fetch_posts(since: since && since - LATE_POST_SECONDS[source.platform.to_s])
+    posts = leave_out_old(source, posts, state)
     posts = posts.reject { |post| dealt_with?(source, post, since) } if since
 
     log_info("[#{source.id}] Fetched #{posts.length} posts")
@@ -345,6 +346,23 @@ end
     @state_manager.mark_check_error(source.id, e.message)
     @state_manager.log_activity(source.id, 'error', { message: e.message, backtrace: e.backtrace.first(3) })
     @stats.increment(:errors)
+  end
+
+  # First run of a new or resumed source: what is older than the chosen start is
+  # only marked as published, so that no later run brings it either.
+  def leave_out_old(source, posts, state)
+    start = @state_manager.pending_start(source.id)
+    start = extract_since_time(state) if start == :never
+    return posts unless start
+
+    old, new = posts.partition { |post| undated?(post) || post.published_at <= start }
+    old.each { |post| @state_manager.mark_published(source.id, post.id || post.url, post_url: post.url) }
+    log_info("[#{source.id}] Starting from #{start}: #{old.length} older posts left out")
+    new
+  end
+
+  def undated?(post)
+    post.published_at.nil? || (post.raw.is_a?(Hash) && post.raw[:undated])
   end
 
   # A post older than the last check that has already been published or filtered out

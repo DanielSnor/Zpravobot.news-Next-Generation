@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'json'
+require 'time'
 require_relative 'base_repository'
 
 module State
@@ -26,6 +27,26 @@ module State
     # Convenience methods for common log actions
     def log_fetch(source_id, posts_found:)
       log_activity(source_id, 'fetch', { posts_found: posts_found })
+    end
+
+    # The time a new or resumed source is to start from. The wizard keeps it as
+    # a fetch (InitTimeHelpers#log_start): the next real one puts it out of force.
+    # @return [Symbol, Time, nil] :never = nothing fetched so far, Time = start set
+    #   and not used yet, nil = a source in operation
+    def pending_start(source_id)
+      result = @db.conn.exec_params(
+        <<~SQL,
+          SELECT details->>'start_from' AS start_from FROM activity_log
+          WHERE source_id = $1 AND action = 'fetch'
+          ORDER BY created_at DESC, id DESC
+          LIMIT 1
+        SQL
+        [source_id]
+      )
+      return :never if result.ntuples.zero?
+
+      start_from = result[0]['start_from']
+      start_from && Time.parse(start_from)
     end
 
     def log_publish(source_id, post_id:, post_url: nil, mastodon_status_id: nil)

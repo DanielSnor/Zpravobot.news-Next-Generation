@@ -140,18 +140,6 @@ tests:
     tags: [offline, formatter]
     description: "Domain suffix matching in mentions"
 
-  test_domain_fixes:
-    file: test/test_domain_fixes.rb
-    category: unit
-    tags: [offline, processor]
-    description: "URL domain fix rules (old vs new)"
-
-  test_url_domain_fixes:
-    file: test/test_url_domain_fixes.rb
-    category: unit
-    tags: [offline, processor]
-    description: "URL domain fix integration"
-
   test_repost_quote_format:
     file: test/test_repost_quote_format.rb
     category: unit
@@ -163,12 +151,6 @@ tests:
     category: unit
     tags: [offline, formatter]
     description: "Max length enforcement in formatters"
-
-  test_truncation:
-    file: test/test_truncation.rb
-    category: unit
-    tags: [offline, formatter, twitter]
-    description: "Smart truncation for 500-char limit"
 
   test_truncation_detector:
     file: test/test_truncation_detector.rb
@@ -205,18 +187,6 @@ tests:
     category: unit
     tags: [offline, formatter, twitter, bluesky, ifttt]
     description: "IFTTT parity: self-reference, URL replace, domain fixes"
-
-  test_facets:
-    file: test/test_facets.rb
-    category: unit
-    tags: [offline, bluesky]
-    description: "Bluesky facet resolution"
-
-  test_facet_expansion:
-    file: test/test_facet_expansion.rb
-    category: unit
-    tags: [offline, bluesky]
-    description: "Bluesky facet link expansion"
 
   test_formatter_mentions:
     file: test/test_formatter_mentions.rb
@@ -789,12 +759,6 @@ tests:
     category: network
     tags: [bluesky, formatter, visual]
     description: "Visual: formatter with real Bluesky posts"
-
-  test_zaletsi_expansion:
-    file: test/test_zaletsi_expansion.rb
-    category: network
-    tags: [bluesky, processor]
-    description: "Zaletsi.cz URL expansion via Bluesky feed"
 
   # =====================================================
   # DATABASE TESTS (need PostgreSQL)

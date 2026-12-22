@@ -216,6 +216,7 @@ class FakeState
   def publish_failing_for(_sid, post_id) = @failing_for[post_id]
   def log_publish_failure(_sid, post_id:) = @failures << post_id
   def mark_check_incomplete(_sid, posts_published: 0, error: nil) = @incomplete << [posts_published, error]
+  def pending_start(_id) = nil
   def get_source_state(_sid) = nil
 
   def twitter_seen_any?(_sid) = !@seen.empty?

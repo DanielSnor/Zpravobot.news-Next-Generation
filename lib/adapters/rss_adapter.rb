@@ -246,7 +246,8 @@ module Adapters
         raw: {
           entry_class: entry.class.name,
           categories: entry_categories(entry),
-          feed_title: feed_title(feed)
+          feed_title: feed_title(feed),
+          undated: own_time(entry).nil?
         }
       )
     end
@@ -373,23 +374,21 @@ module Adapters
 
     # Extract published/updated time
     def entry_time(entry)
-      time = if entry.respond_to?(:published) && entry.published
-               entry.published
-             elsif entry.respond_to?(:updated) && entry.updated
-               entry.updated
-             elsif entry.respond_to?(:pubDate) && entry.pubDate
-               entry.pubDate
-             elsif entry.respond_to?(:dc_date) && entry.dc_date
-               entry.dc_date
-             else
-               @undated_times&.dig(entry.object_id) || Time.now
-             end
-
+      time = own_time(entry) || @undated_times&.dig(entry.object_id) || Time.now
       time.is_a?(Time) ? time : Time.parse(time.to_s)
     rescue ArgumentError
       source_id = @source_name || 'unknown'
       log "[#{source_id}] Could not parse time, using current time", level: :warn
       Time.now
+    end
+
+    # @return [Object, nil] nil = the feed gives no date for the entry
+    def own_time(entry)
+      %i[published updated pubDate dc_date].each do |name|
+        time = entry.respond_to?(name) && entry.public_send(name)
+        return time if time
+      end
+      nil
     end
 
     # Extract author information

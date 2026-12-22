@@ -101,6 +101,7 @@ class SourceGenerator
         SQL
         [source_id, init_time]
       )
+      log_start(conn, source_id, init_time)
 
       puts "  ✅ DB: source_state inicializován (last_check: #{init_time.strftime('%Y-%m-%d %H:%M')})"
     rescue PG::Error => e

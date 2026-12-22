@@ -92,6 +92,7 @@ class SourceManager
         SQL
         [source_id, init_time]
       )
+      log_start(conn, source_id, init_time)
     end
 
     puts

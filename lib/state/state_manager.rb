@@ -144,6 +144,10 @@ module State
       @activity.log_fetch(source_id, posts_found: posts_found)
     end
 
+    def pending_start(source_id)
+      @activity.pending_start(source_id)
+    end
+
     def log_publish(source_id, post_id:, post_url: nil, mastodon_status_id: nil)
       @activity.log_publish(source_id, post_id: post_id,
         post_url: post_url, mastodon_status_id: mastodon_status_id)

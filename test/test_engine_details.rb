@@ -147,6 +147,9 @@ class FeedState
   def log_fetch(*, **) = nil
   def published?(_id, post_id) = @published.include?(post_id)
   def skipped_recently?(_id, post_id) = @skipped.include?(post_id)
+  attr_accessor :pending_start
+  def pending_start(_id = nil) = @pending_start
+  def mark_published(_id, post_id, **) = @published << post_id
 end
 
 FeedItem = Struct.new(:id, :published_at) do
@@ -189,6 +192,24 @@ check('RSS se podle času nefiltruje', [nil]) { run_source('rss', FeedState.new(
 check('nejstarší post jde první', %w[a b c]) do
   run_source('rss', FeedState.new(last_success: now - 600), [['c', 1], ['a', 3], ['b', 2]].map { |id, h| FeedItem.new(id, now - h * 3600) }).first
 end
+
+# Volba „Nyní“ v průvodci a po obnovení zdroje
+DatedItem = Struct.new(:id, :published_at, :raw) do
+  def url = id
+end
+feed = [DatedItem.new('stary', now - 2400), DatedItem.new('bez data', now, { undated: true }), DatedItem.new('novy', now - 60)]
+%w[rss youtube bluesky].each do |platform|
+  { 'zadaný začátek' => now - 600, 'zdroj, který ještě nic nestahoval' => :never }.each do |name, start|
+    check("#{platform}, #{name}: vyjde jen nové, staré je vyřízené", [['novy'], ['bez data', 'stary']]) do
+      state = FeedState.new(last_success: now - 600)
+      state.pending_start = start
+      done, = run_source(platform, state, feed)
+      [done, state.published.sort]
+    end
+  end
+end
+check('běžící RSS zdroj vydá i článek s datem před poslední kontrolou', ['stary']) { run_source('rss', FeedState.new(last_success: now - 600), feed.first(1)).first }
+check('adaptér pozná položku bez data', [true, false]) { [undated, dublin].map { |f| rss_posts(f).first.raw[:undated] } }
 
 $shutdown_requested = false
 state = FeedState.new(last_success: before = now - 600)
@@ -398,6 +419,9 @@ check('odhad rodiče jen z posledních 24 hodin', true) do
   db = SqlLog.new({ 'mastodon_status_id' => 'm' })
   State::PublishedPostsRepository.new(db).find_recent_thread_parent('s')
   db.sql.last.include?("INTERVAL '24 hours'")
+end
+check('zadaný začátek zdroje platí do prvního stažení', [:never, Time.utc(2026, 12, 22, 20), nil]) do
+  [SqlLog.new, SqlLog.new({ 'start_from' => '2026-12-22T20:00:00Z' }), SqlLog.new({ 'start_from' => nil })].map { |db| State::ActivityLogger.new(db).pending_start('s') }
 end
 check('chyba zdroje neposune last_success', false) do
   db = SqlLog.new
