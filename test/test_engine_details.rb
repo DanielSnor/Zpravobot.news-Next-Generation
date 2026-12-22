@@ -119,6 +119,14 @@ end
 
 undated = rss((1..3).map { |i| "<item><title>#{i}</title><guid>g#{i}</guid></item>" }.join)
 check('bez data platí pořadí feedu: první je nejnovější', %w[g1 g2 g3]) { rss_posts(undated).sort_by(&:published_at).reverse.map(&:id) }
+# D = s datem, N = bez data; pořadí feedu, dny zpátky
+mixed = lambda do |*items|
+  rss(items.map { |id, days| "<item><title>#{id}</title><guid>#{id}</guid>#{days && "<pubDate>#{(Time.now - days * 86_400).httpdate}</pubDate>"}</item>" }.join)
+end
+newest = ->(feed, count) { rss_posts(feed).sort_by(&:published_at).reverse.first(count).map(&:id) }
+check('články s datem i bez data: rozhoduje pořadí feedu', %w[D1 N1 D2 N2]) { newest.call(mixed.call(['D1', 1], ['N1'], ['D2', 5], ['N2'], ['N3']), 4) }
+check('nejnovější bez data je první', %w[N1 D1]) { newest.call(mixed.call(['N1'], ['D1', 1], ['N2']), 2) }
+check('připnutý starý článek nahoře nové neschová', %w[D1 N1]) { newest.call(mixed.call(['PIN', 300], ['N1'], ['D1', 1], ['D2', 9]), 2).sort }
 dublin = rss('<item><title>a</title><guid>1</guid><dc:date>2026-12-01T10:00:00Z</dc:date></item>')
          .sub('<rss ', '<rss xmlns:dc="http://purl.org/dc/elements/1.1/" ')
 check('datum v dc:date', Time.utc(2026, 12, 1, 10)) { rss_posts(dublin).first.published_at.utc }

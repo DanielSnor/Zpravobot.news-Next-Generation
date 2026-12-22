@@ -366,10 +366,21 @@ module Adapters
       truncated
     end
 
-    # Feeds list the newest entry first; entries without a date keep that order
+    # Feeds list the newest entry first, so an entry without a date is about as old
+    # as the dated ones around it. The newer of the two: an old one may be pinned
+    # on top. With "now" the undated ones would take all the places in every run
+    # and those with a date would never come out.
     def undated_times(entries)
-      now = Time.now
-      entries.each_with_index.to_h { |entry, index| [entry.object_id, now - index] }
+      dates = entries.map { |entry| own_time(entry) && entry_time(entry) }
+      newer = nil
+      before = dates.map { |date| newer = date || newer }
+      older = nil
+      after = dates.reverse.map { |date| older = date || older }.reverse
+
+      entries.each_with_index.to_h do |entry, index|
+        around = before[index] ? [before[index], after[index]].compact.max : Time.now
+        [entry.object_id, around - (index + 1) / 1000.0]
+      end
     end
 
     # Extract published/updated time
