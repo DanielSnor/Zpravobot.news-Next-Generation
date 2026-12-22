@@ -68,7 +68,7 @@ FakePost = Struct.new(:raw)
   test "#{source}: no ellipsis", LONG, PROCESSOR.send(:mark_source_truncation, LONG, post, CONFIG)
   test "#{source}: no forced read-more", nil, post.raw[:force_read_more]
 end
-%w[syndication ifttt].each do |source|
+%w[other].each do |source|
   test "#{source}: ellipsis stays", "#{LONG}…",
        PROCESSOR.send(:mark_source_truncation, LONG, FakePost.new({ source: source }), CONFIG)
 end

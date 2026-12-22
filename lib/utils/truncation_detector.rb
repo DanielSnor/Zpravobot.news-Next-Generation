@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
-# Detects source-side truncation (Syndication API ~280 chars)
+# Detects source-side truncation (a text cut at ~280 chars)
 # and marks text with a trailing ellipsis as a reader-facing indicator.
 #
 # Stateless. Idempotent — re-running on already-marked text is a no-op.
 #
 # Threshold:
-#   SYNDICATION_THRESHOLD = 270 (CDN syndication endpoint truncation point ~280)
+#   DEFAULT_THRESHOLD = 270 (sources cut at ~280)
 #
 # Calibrated below the actual cut so we err on adding the indicator
 # only when a natural terminator is also missing.
@@ -14,7 +14,7 @@ module Utils
   module TruncationDetector
     module_function
 
-    SYNDICATION_THRESHOLD = 270
+    DEFAULT_THRESHOLD = 270
 
     # Patterns that signal "text ended naturally" — no ellipsis needed.
     TERMINATOR_PATTERNS = {
@@ -45,21 +45,6 @@ module Utils
       return blank_result(text) unless truncated
 
       new_text = already_marked ? text : "#{text.rstrip}…"
-      { text: new_text, truncated: true, ellipsis_added: !already_marked }
-    end
-
-    # Unconditionally mark text as truncated (idempotent).
-    # Use when the caller has a definitive truncation signal from the source
-    # (e.g. Syndication API's `note_tweet` field = "this IS a Note Tweet, body
-    # is cut at ~280") and the heuristic would be redundant or wrong.
-    #
-    # @param text [String]
-    # @return [Hash] { text: String, truncated: Boolean, ellipsis_added: Boolean }
-    def mark_as_truncated(text)
-      return blank_result(text) if text.nil? || text.empty?
-
-      already_marked = text.match?(/…\s*\z/)
-      new_text       = already_marked ? text : "#{text.rstrip}…"
       { text: new_text, truncated: true, ellipsis_added: !already_marked }
     end
 

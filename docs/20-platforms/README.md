@@ -11,7 +11,7 @@ Společný základ (Post model, pipeline) je popsán v [`../10-system/zbnw-ng-sy
 
 ## Dokumenty
 
-- [`twitter.md`](twitter.md) — Nitter polling, Tier fallback, Syndication API, threading, profile sync
+- [`twitter.md`](twitter.md) — Nitter polling, zdroj dat tweetu, threading, profile sync
 - [`bluesky.md`](bluesky.md) — AT Protocol API, feed pagination, thread detection přes AT URI
 - [`facebook.md`](facebook.md) — RSS.app bridge, FacebookProcessor, profile sync přes Browserless
 - [`instagram.md`](instagram.md) — RSS.app bridge, InstagramProcessor (rekonstrukce captionů), profile sync přes Browserless

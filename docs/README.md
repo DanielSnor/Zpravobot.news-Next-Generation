@@ -100,7 +100,7 @@ Každá vrstva odpovídá na jinou otázku:
 
 | Soubor | Obsah |
 |---|---|
-| [twitter.md](20-platforms/twitter.md) | Nitter polling, Tier fallback, Syndication API, threading, profile sync |
+| [twitter.md](20-platforms/twitter.md) | Nitter polling, zdroj dat tweetu, threading, profile sync |
 | [bluesky.md](20-platforms/bluesky.md) | AT Protocol API, feed pagination, thread detection přes AT URI |
 | [facebook.md](20-platforms/facebook.md) | RSS.app bridge, FacebookProcessor, profile sync přes Browserless |
 | [instagram.md](20-platforms/instagram.md) | RSS.app bridge, InstagramProcessor (rekonstrukce captionů), profile sync přes Browserless |

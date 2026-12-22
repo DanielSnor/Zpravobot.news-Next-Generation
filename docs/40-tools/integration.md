@@ -212,7 +212,6 @@ Integrační vrstva využívá specializované komponenty mezi platformou a adap
 | Nástroj | Platforma | Model | Role |
 |---|---|---|---|
 | Nitter | Twitter/X | Pull (HTTP) | Timeline (`/with_replies/rss`) a enrichment tweetů — viz [`nitter.md`](nitter.md) |
-| Twitter Syndication API | Twitter/X | Pull (HTTP) | Fallback pro média a plný text, nevyžaduje auth |
 | RSS.app | Facebook, Instagram | Pull (RSS) | Generuje RSS feed z platforem bez veřejného API |
 | Browserless.io | Facebook, Instagram, YouTube | Pull (headless) | Headless browser pro profile sync (EU consent bypass) |
 

@@ -84,18 +84,9 @@ class SourceGenerator
       data[:content_mode] = 'text'
     end
 
-    # Vychozi hodnoty pro nitter_processing (Twitter only)
-    if data[:platform] == 'twitter' && data[:nitter_processing_enabled].nil?
-      data[:nitter_processing_enabled] = false  # default: zakazano
-    end
-
     # Vychozi hodnoty pro thread_handling
     if %w[twitter bluesky].include?(data[:platform]) && data[:thread_handling_enabled].nil?
-      if data[:platform] == 'twitter' && data[:nitter_processing_enabled] == false
-        data[:thread_handling_enabled] = false
-      else
-        data[:thread_handling_enabled] = true  # default: povoleno
-      end
+      data[:thread_handling_enabled] = true  # default: povoleno
     end
 
     data
@@ -387,25 +378,10 @@ class SourceGenerator
     data[:banned_phrases] = banned.split(',').map { |p| p.strip.gsub(/["']/, '') }.reject(&:empty?) unless banned.empty?
     puts
 
-    # Nitter Processing (jen pro Twitter)
-    if data[:platform] == 'twitter'
-      separator('Nitter Processing')
-      puts '  Nitter processing umožňuje získat plný text a všechny obrázky.'
-      puts '  Pro sportovní boty a high-volume zdroje lze zakázat.'
-      puts
-      data[:nitter_processing_enabled] = ask_yes_no('Povolit Nitter processing (Tier 2)?', default: false)
-      puts
-    end
-
     # Thread Handling (pro Twitter/Bluesky)
     if %w[twitter bluesky].include?(data[:platform])
       separator('Thread Handling')
-      if data[:platform] == 'twitter' && data[:nitter_processing_enabled] == false
-        puts '  ⚠️  Nitter processing je vypnutý → vlákna automaticky vypnuta'
-        data[:thread_handling_enabled] = false
-      else
-        data[:thread_handling_enabled] = ask_yes_no('Povolit zpracování vláken?', default: true)
-      end
+      data[:thread_handling_enabled] = ask_yes_no('Povolit zpracování vláken?', default: true)
       puts
     end
 

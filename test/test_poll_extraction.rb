@@ -1,13 +1,12 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Test: Twitter Poll Extraction from Nitter HTML and Syndication API
+# Test: Twitter Poll Extraction from Nitter HTML
 # Run: ruby test/test_poll_extraction.rb
 
 $LOAD_PATH.unshift File.expand_path('../lib', __dir__)
 
 require_relative '../lib/adapters/twitter_adapter'
-require_relative '../lib/services/syndication_media_fetcher'
 require_relative '../lib/models/post'
 require_relative '../lib/formatters/universal_formatter'
 
@@ -104,92 +103,6 @@ test("2-choice poll: votes", "500 votes", poll_2[:votes])
 test("no poll returns nil", nil, adapter.send(:extract_poll_from_html, '<div class="tweet-content">Just text</div>'))
 test("empty string returns nil", nil, adapter.send(:extract_poll_from_html, ''))
 test("nil returns nil", nil, adapter.send(:extract_poll_from_html, nil))
-
-# =============================================================================
-section("Syndication: extract_poll_data")
-# =============================================================================
-
-fetcher = Services::SyndicationMediaFetcher.new('0')
-
-# 4-choice poll from real API response
-syndication_data = {
-  'card' => {
-    'name' => 'poll4choice_text_only',
-    'binding_values' => {
-      'choice1_label' => { 'string_value' => 'India 🇮🇳', 'type' => 'STRING' },
-      'choice1_count' => { 'string_value' => '503', 'type' => 'STRING' },
-      'choice2_label' => { 'string_value' => 'China 🇨🇳', 'type' => 'STRING' },
-      'choice2_count' => { 'string_value' => '679', 'type' => 'STRING' },
-      'choice3_label' => { 'string_value' => 'European Union 🇪🇺', 'type' => 'STRING' },
-      'choice3_count' => { 'string_value' => '685', 'type' => 'STRING' },
-      'choice4_label' => { 'string_value' => 'USA 🇺🇸', 'type' => 'STRING' },
-      'choice4_count' => { 'string_value' => '607', 'type' => 'STRING' },
-      'counts_are_final' => { 'boolean_value' => false, 'type' => 'BOOLEAN' }
-    }
-  }
-}
-
-spoll = fetcher.send(:extract_poll_data, syndication_data)
-
-test("syndication poll is not nil", true, !spoll.nil?)
-test("syndication 4 choices", 4, spoll[:choices].length)
-test("syndication first option", "India 🇮🇳", spoll[:choices][0][:option])
-
-# Total = 503 + 679 + 685 + 607 = 2474
-# India: 503/2474 = 20.33% → 20%
-test("syndication first value (percentage)", "20%", spoll[:choices][0][:value])
-test("syndication first not leader", false, spoll[:choices][0][:leader])
-
-# EU has highest count (685)
-test("syndication EU is leader", true, spoll[:choices][2][:leader])
-test("syndication EU value", "28%", spoll[:choices][2][:value])
-
-test("syndication total votes", "2,474 votes", spoll[:votes])
-
-# 2-choice poll
-syndication_2 = {
-  'card' => {
-    'name' => 'poll2choice_text_only',
-    'binding_values' => {
-      'choice1_label' => { 'string_value' => 'Yes', 'type' => 'STRING' },
-      'choice1_count' => { 'string_value' => '750', 'type' => 'STRING' },
-      'choice2_label' => { 'string_value' => 'No', 'type' => 'STRING' },
-      'choice2_count' => { 'string_value' => '250', 'type' => 'STRING' }
-    }
-  }
-}
-
-spoll_2 = fetcher.send(:extract_poll_data, syndication_2)
-
-test("syndication 2-choice: 2 choices", 2, spoll_2[:choices].length)
-test("syndication 2-choice: Yes is leader", true, spoll_2[:choices][0][:leader])
-test("syndication 2-choice: Yes = 75%", "75%", spoll_2[:choices][0][:value])
-test("syndication 2-choice: total", "1,000 votes", spoll_2[:votes])
-
-# No card
-test("no card returns nil", nil, fetcher.send(:extract_poll_data, {}))
-
-# Non-poll card (e.g. link card)
-non_poll_card = { 'card' => { 'name' => 'summary_large_image', 'binding_values' => {} } }
-test("non-poll card returns nil", nil, fetcher.send(:extract_poll_data, non_poll_card))
-
-# Zero votes edge case
-zero_votes = {
-  'card' => {
-    'name' => 'poll2choice_text_only',
-    'binding_values' => {
-      'choice1_label' => { 'string_value' => 'A', 'type' => 'STRING' },
-      'choice1_count' => { 'string_value' => '0', 'type' => 'STRING' },
-      'choice2_label' => { 'string_value' => 'B', 'type' => 'STRING' },
-      'choice2_count' => { 'string_value' => '0', 'type' => 'STRING' }
-    }
-  }
-}
-
-spoll_zero = fetcher.send(:extract_poll_data, zero_votes)
-test("zero votes: value = 0%", "0%", spoll_zero[:choices][0][:value])
-test("zero votes: no leader", false, spoll_zero[:choices][0][:leader])
-test("zero votes: total", "0 votes", spoll_zero[:votes])
 
 # =============================================================================
 section("Post#has_poll?")

@@ -258,7 +258,8 @@ module Processors
       result = publisher.publish(
         text,
         media_ids: media_ids,
-        in_reply_to_id: in_reply_to_id
+        in_reply_to_id: in_reply_to_id,
+        idempotency_key: "#{source_id}:#{tweet_id}"
       )
       
       mastodon_id = result['id']

@@ -84,7 +84,7 @@ module Formatters
     # Platform-specific defaults
     #
     # truncation_indicator gating: PostProcessor#mark_source_truncation reads this
-    # to decide whether to detect source-side truncation (Syndication ~280)
+    # to decide whether to detect source-side truncation (~280 chars)
     # and append `…`. ON for Twitter (sources truncate); OFF for Bluesky/RSS/YouTube
     # (sources deliver full content). Threshold matches the upstream cut point.
     PLATFORM_DEFAULTS = {

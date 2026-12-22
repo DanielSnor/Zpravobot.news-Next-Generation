@@ -5,7 +5,7 @@
 # Categories: unit, network, e2e, db
 #
 # Tags: offline, bluesky, twitter, rss, youtube, facebook,
-#       nitter, syndication, mastodon, interactive, visual,
+#       nitter, mastodon, interactive, visual,
 #       diagnostic, publish, processor, formatter, config, ifttt
 #
 # exit_code_reliable: true if the test correctly exits 1 on failure
@@ -221,13 +221,6 @@ tests:
     tags: [offline, adapter, formatter]
     exit_code_reliable: true
     description: "Citovaný tweet vypsaný celý, s úplnými odkazy, zkracuje se jako první"
-
-  test_syndication_fetcher:
-    file: test/test_syndication_fetcher.rb
-    category: unit
-    tags: [offline, service]
-    exit_code_reliable: true
-    description: "Syndication API: jeden pokus, neúspěch jen jako varování"
 
   test_nitter_video:
     file: test/test_nitter_video.rb
@@ -539,7 +532,7 @@ tests:
     category: unit
     tags: [offline, twitter, processor, nitter]
     exit_code_reliable: true
-    description: "TwitterTweetProcessor: tier determination, Nitter retry, syndication fallback, threading, PostProcessor result propagation (TASK-10)"
+    description: "TwitterTweetProcessor: Nitter retry, RSS fallback, threading, PostProcessor result propagation (TASK-10)"
 
   test_command_listener:
     file: test/test_command_listener.rb
@@ -693,7 +686,7 @@ tests:
     category: unit
     tags: [offline, twitter, poll, formatter]
     exit_code_reliable: true
-    description: "Twitter poll extraction from Nitter HTML and Syndication API"
+    description: "Twitter poll extraction from Nitter HTML"
 
   test_ogp_fetcher:
     file: test/test_ogp_fetcher.rb
@@ -802,27 +795,6 @@ tests:
     exit_code_reliable: true
     description: "Live video tweet fetch from Nitter"
 
-  test_syndication_api:
-    file: test/test_syndication_api.rb
-    category: network
-    tags: [twitter, syndication, diagnostic]
-    exit_code_reliable: false
-    description: "Twitter syndication API single tweet (needs tweet ID arg)"
-
-  test_syndication_batch:
-    file: test/test_syndication_batch.rb
-    category: network
-    tags: [twitter, syndication]
-    exit_code_reliable: false
-    description: "Twitter syndication API batch reliability"
-
-  test_syndication_video:
-    file: test/test_syndication_video.rb
-    category: network
-    tags: [twitter, syndication, visual]
-    exit_code_reliable: false
-    description: "Syndication API video tweet structure"
-
   test_tco_expand:
     file: test/test_tco_expand.rb
     category: network
@@ -871,13 +843,6 @@ tests:
     tags: [bluesky, processor]
     exit_code_reliable: false
     description: "Zaletsi.cz URL expansion via Bluesky feed"
-
-  test_tier1_5:
-    file: test/test_tier1_5.rb
-    category: network
-    tags: [twitter, syndication]
-    exit_code_reliable: false
-    description: "Tier 1.5 syndication media fetcher"
 
   # =====================================================
   # DATABASE TESTS (need PostgreSQL)

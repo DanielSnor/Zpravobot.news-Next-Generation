@@ -19,12 +19,12 @@ Nitter je **self-hosted alternativní frontend pro Twitter/X**, který ZBNW‑NG
 | Role | Popis |
 |---|---|
 | **Timeline zdroje** | `fetch_timeline()` — `/<handle>/with_replies/rss` se stránkováním; zdroj nových tweetů pro runner |
-| **Tweet enrichment (Tier 2)** | `fetch_single_post()` — HTML parsing konkrétního tweetu pro plný text, média a kontext vlákna |
+| **Tweet enrichment** | `fetch_single_post()` — HTML parsing konkrétního tweetu pro plný text, média a kontext vlákna |
 | **Profile sync** | Scraping profilové stránky pro synchronizaci avataru, banneru a bio na Mastodon |
 
 > **Důležité:** Od prosince 2026 je Nitter jediným zdrojem nových tweetů (IFTTT webhooky jsou vypnuté, ADR-056). Bez Nitteru nepřijde ani timeline, nejen obohacení.
 
-Zapojení do Twitter Tier systému viz [`../20-platforms/twitter.md`](../20-platforms/twitter.md).
+Zapojení do zpracování tweetů viz [`../20-platforms/twitter.md`](../20-platforms/twitter.md).
 
 ---
 
@@ -37,7 +37,7 @@ Zapojení do Twitter Tier systému viz [`../20-platforms/twitter.md`](../20-plat
 | Bezpečnost | Třetí strana vidí provoz | IP whitelist — pouze Cloudron server |
 | Spolehlivost | Monitorovatelnost nulová | Monitorována Údržbotem |
 
-Vlastní instance je nutná pro produkční spolehlivost Tier 2 enrichmentu.
+Vlastní instance je nutná pro produkční spolehlivost — je to jediný zdroj dat z X.
 
 ---
 
@@ -46,7 +46,7 @@ Vlastní instance je nutná pro produkční spolehlivost Tier 2 enrichmentu.
 ```
 ZBNW‑NG (Cloudron)
        │
-       │ HTTP (Tier 2 + profile sync)
+       │ HTTP (tweety + profile sync)
        ▼
   Nitter VPS
   ┌─────────────────────────────┐
@@ -70,7 +70,7 @@ Nitter slouží jako proxy vrstva — ZBNW‑NG komunikuje s Nitterem přes HTTP
 
 | Endpoint | Účel |
 |---|---|
-| `/{handle}/status/{tweet_id}` | HTML single tweet fetch (Tier 2 enrichment) |
+| `/{handle}/status/{tweet_id}` | HTML single tweet fetch |
 | `/{handle}` | HTML profil pro profile sync |
 | `/pic/...` | Proxy obrázků (standardní rozlišení) |
 | `/pic/orig/...` | Proxy obrázků (full resolution) |
@@ -163,7 +163,7 @@ Nitter může selhat:
 
 **Důsledky:**
 
-- Tier 2 enrichment se nezdaří → systém propadne na Tier 3.5 (Syndication API) nebo Tier 3 (položka z RSS timeline)
+- stránka tweetu se nenačte → použije se položka z RSS timeline
 - timeline se nestáhne → nové tweety počkají do obnovení Nitteru (evidence viděných tweetů nic neztratí, dokud jsou na stažených stránkách)
 - Profile sync selže → `error_count` roste, next run zkusí znovu
 
@@ -175,7 +175,7 @@ Výpadek Nitteru **neblokuje** ostatní platformy — Twitter zdroje během něj
 
 Nitter v ZBNW‑NG:
 
-- je kritická součást Tier 2 Twitter enrichmentu
+- je jediný zdroj dat z Twitteru/X
 - zprostředkovává full text a média pro tweety bez přístupu k oficiálnímu API
 - je self-hosted pro zajištění spolehlivosti a bezpečnosti
 - je monitorován Údržbotem (NitterCheck + NitterAccountsCheck)

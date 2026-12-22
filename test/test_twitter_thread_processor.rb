@@ -235,7 +235,7 @@ require_relative '../lib/models/author'
 class RecordingPublisher
   attr_reader :published
   def initialize = @published = []
-  def publish(text, media_ids: [], in_reply_to_id: nil)
+  def publish(text, media_ids: [], in_reply_to_id: nil, idempotency_key: nil)
     @published << text
     { 'id' => "m#{@published.length}" }
   end
@@ -398,7 +398,7 @@ end
 
 class ReplyRecordingPublisher < RecordingPublisher
   attr_reader :replies
-  def publish(text, media_ids: [], in_reply_to_id: nil)
+  def publish(text, media_ids: [], in_reply_to_id: nil, idempotency_key: nil)
     (@replies ||= []) << in_reply_to_id
     super
   end

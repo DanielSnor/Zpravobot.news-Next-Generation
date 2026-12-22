@@ -479,22 +479,6 @@ module Config
       @data.dig(:thread_handling, :show_indicator) != false
     end
     # ============================================
-    # Nitter processing configuration (Twitter only)
-    # ============================================
-    # Check if Nitter processing (Tier 2) is enabled
-    # Default: true (Nitter enabled)
-    # Set to false for sources where the Nitter RSS data is sufficient
-    # @return [Boolean]
-    def nitter_processing_enabled?
-      @data.dig(:nitter_processing, :enabled) != false
-    end
-
-    # Get full nitter_processing configuration
-    # @return [Hash]
-    def nitter_processing
-      @data[:nitter_processing] || {}
-    end
-    # ============================================
     # Processing
     # ============================================
     def processing
@@ -576,7 +560,6 @@ module Config
         },
         content: content_config,
         thread_handling: thread_handling,
-        nitter_processing: nitter_processing,
         url: url_config,
         rss_source_type: rss_source_type,
         mentions: mentions || self.mentions || {},

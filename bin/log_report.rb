@@ -131,10 +131,10 @@ LOG_LINE_RE = /^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\]\s*(?:INFO|ERROR|WARN|DEB
 
 # Source-less helpery, které sub-stepují publish a v jejichž log řádcích nefiguruje source_id.
 # Jejich chyby je třeba korelovat časem k source chybě (PostProcessor Publish failed).
-INFRA_LOGGERS = %w[MastodonPublisher SyndicationMediaFetcher].freeze
+INFRA_LOGGERS = %w[MastodonPublisher].freeze
 
 # ERROR/WARN řádky z infra loggerů bez source_id.
-# - Standardní infra loggery: [MastodonPublisher], [SyndicationMediaFetcher]
+# - Standardní infra loggery: [MastodonPublisher]
 # - Speciál: [PostProcessor] následovaný 2+ mezerami = "Dummy image upload failed"
 #   (běžné PostProcessor řádky mají [PostProcessor] [source_id] s jednou mezerou).
 INFRA_LINE_RE = /\] (?:ERROR|WARN): (?:\[(?:#{INFRA_LOGGERS.join('|')})\]|\[PostProcessor\] {2,})/

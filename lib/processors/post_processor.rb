@@ -161,8 +161,11 @@ module Processors
           return Result.new(status: :skipped, skipped_reason: 'older_version')
 
         when :update_existing
-          log_info("[#{source_id}] Detected edit: #{post_id} updates #{edit_result[:original_post_id]} (#{(edit_result[:similarity] * 100).round}% similar)")
-          return process_as_update(post, source_config, edit_result, options)
+          if edit_result[:mastodon_id]
+            log_info("[#{source_id}] Detected edit: #{post_id} updates #{edit_result[:original_post_id]} (#{(edit_result[:similarity] * 100).round}% similar)")
+            return process_as_update(post, source_config, edit_result, options)
+          end
+          log_warn("[#{source_id}] Edit detected but no mastodon_id available, publishing as new")
         end
         # :publish_new continues below
       end
@@ -171,7 +174,7 @@ module Processors
       @format_step.call(ctx)
       formatted_text = ctx.formatted_text
 
-      # Step 4.5: Mark source-side truncation (Syndication API ~280).
+      # Step 4.5: Mark source-side truncation.
       # Adds `…` and sets force_read_more so the formatter appends a read-more URL.
       # Runs BEFORE process_content so trim does not interact with the marker.
       formatted_text = mark_source_truncation(formatted_text, post, source_config)
@@ -311,12 +314,6 @@ module Processors
       source_id = source_config[:id]
       mastodon_id = edit_result[:mastodon_id]
 
-      # Guard: if mastodon_id is missing, we can't update — publish as new instead
-      unless mastodon_id
-        log_warn("[#{source_id}] Edit detected but no mastodon_id available, publishing as new")
-        return nil
-      end
-
       # Format the new text (Steps 3–4)
       update_ctx = ProcessingContext.new(
         post: post, source_config: source_config, options: options,
@@ -409,7 +406,7 @@ module Processors
     # Step 4.5: Source Truncation Indicator
     # ============================================
 
-    # Detect that the source delivered an incomplete body (Syndication API cuts at ~280)
+    # Detect that the source delivered an incomplete body
     # and append `…` so the reader sees that the text was cut.
     # Also flips post.raw[:force_read_more] so UniversalFormatter appends a read-more URL.
     #
@@ -423,15 +420,7 @@ module Processors
       cfg = resolve_truncation_indicator_config(source_config)
       return text unless cfg[:enabled]
 
-      # Definitive cut-off signal from source (Syndication API's note_tweet field):
-      # bypass heuristic — text IS truncated even if it happens to end with a period.
-      definitive = post.respond_to?(:raw) && post.raw.is_a?(Hash) && post.raw[:is_note_tweet] == true
-
-      result = if definitive
-                 Utils::TruncationDetector.mark_as_truncated(text)
-               else
-                 Utils::TruncationDetector.detect_and_mark(text, threshold: cfg[:threshold])
-               end
+      result = Utils::TruncationDetector.detect_and_mark(text, threshold: cfg[:threshold])
       return text unless result[:truncated]
 
       post.raw = {} unless post.raw.is_a?(Hash)
@@ -459,7 +448,7 @@ module Processors
 
       {
         enabled:   src_cfg.fetch(:enabled,   platform_def.fetch(:enabled,   false)),
-        threshold: src_cfg.fetch(:threshold, platform_def.fetch(:threshold, Utils::TruncationDetector::SYNDICATION_THRESHOLD))
+        threshold: src_cfg.fetch(:threshold, platform_def.fetch(:threshold, Utils::TruncationDetector::DEFAULT_THRESHOLD))
       }
     end
 
@@ -624,6 +613,7 @@ module Processors
 
     def publish_post(text, post, source_config, in_reply_to_id: nil, video_data_cache: nil)
       publisher = get_publisher(source_config)
+      idempotency_key = "#{source_config[:id]}:#{post.id || post.url}"
       visibility = source_config.dig(:target, :visibility) || 'public'
 
       max_video_mb = source_config.dig(:processing, :max_video_size_mb)
@@ -633,14 +623,11 @@ module Processors
       media_ids = upload_media(publisher, post, video_data_cache: video_data_cache, max_size: max_size)
 
       # Video fallback: pokud měl post video (type: 'video' v media NEBO post.has_video) ale upload selhal,
-      # zkus nejdřív nahrát thumbnail ze Syndication API jako náhradní obrázek;
+      # zkus nejdřív nahrát náhled jako náhradní obrázek;
       # pokud to nejde (nebo thumbnail není k dispozici), přidej odkaz na originál.
-      # Z Nitteru video_thumbnail_url v raw není — náhled je v post.media.
       has_real_video = post.media.any? { |m| m.type == 'video' } || post.has_video
       if media_ids.empty? && has_real_video
-        # Zkus thumbnail jako náhradní obrázek (pouze pbs.twimg.com URL ze Syndication API)
-        thumbnail_url = (post.raw.is_a?(Hash) && post.raw[:video_thumbnail_url]) ||
-                        post.media.find { |m| m.type == 'video_thumbnail' }&.url
+        thumbnail_url = post.media.find { |m| m.type == 'video_thumbnail' }&.url
         if thumbnail_url
           begin
             thumbnail_id = publisher.upload_media_from_url(thumbnail_url, description: post.text.to_s.strip)
@@ -670,15 +657,13 @@ module Processors
         return { success: false, skipped: true, error: 'empty_content' }
       end
     
-      # Video shown as a still: a thumbnail or preview frame went up instead of the video
-      # (Syndication gave no mp4, or did not answer at all). media_ids is not empty, so the
+      # Video shown as a still: only a preview frame went up. media_ids is not empty, so the
       # block above was skipped and the formatter added no URL — the reader would not know
       # there is a video, nor where to watch it.
-      video_thumbnail_only = post.raw.is_a?(Hash) && post.raw[:video_thumbnail_only]
       still_instead_of_video = !media_ids.empty? &&
                                (has_real_video || post.media.any? { |m| m.type == 'video_thumbnail' }) &&
                                post.media.none? { |m| m.type == 'video' }
-      if video_thumbnail_only || still_instead_of_video
+      if still_instead_of_video
         video_url_already_added_th = post.raw.is_a?(Hash) && post.raw[:video_url_added]
         raw_url_th = post.url.to_s
         url_th = build_trim_fallback_url(post, source_config) || raw_url_th
@@ -703,7 +688,8 @@ module Processors
           text,
           media_ids: media_ids,
           visibility: visibility,
-          in_reply_to_id: in_reply_to_id
+          in_reply_to_id: in_reply_to_id,
+          idempotency_key: idempotency_key
         )
       rescue StandardError => e
         # Fallback: if parent post doesn't exist, retry as standalone
@@ -712,7 +698,8 @@ module Processors
           result = publisher.publish(
             text,
             media_ids: media_ids,
-            visibility: visibility
+            visibility: visibility,
+            idempotency_key: idempotency_key
           )
         else
           raise

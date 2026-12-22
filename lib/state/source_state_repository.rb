@@ -41,6 +41,28 @@ module State
       )
     end
 
+    # The source was read, but some of its posts did not go out. last_success stays:
+    # Bluesky fetches only posts newer than that, so moving it would drop them.
+    # @param error [String, nil] nil when the posts were only deferred (rate limit)
+    def mark_check_incomplete(source_id, posts_published: 0, error: nil)
+      @db.conn.exec_params(
+        <<~SQL,
+          INSERT INTO source_state (source_id, last_check, posts_today, last_reset, error_count, last_error)
+          VALUES ($1, NOW(), $2, CURRENT_DATE, CASE WHEN $3::text IS NULL THEN 0 ELSE 1 END, $3::text)
+          ON CONFLICT (source_id) DO UPDATE SET
+          last_check = NOW(),
+          posts_today = CASE
+            WHEN source_state.last_reset < CURRENT_DATE THEN $2
+            ELSE source_state.posts_today + $2
+          END,
+          last_reset = CURRENT_DATE,
+          error_count = CASE WHEN $3::text IS NULL THEN 0 ELSE source_state.error_count + 1 END,
+          last_error = $3::text
+        SQL
+        [source_id, posts_published, error]
+      )
+    end
+
     # Update source state after failed check
     # @param source_id [String] Source identifier
     # @param error_message [String] Error description

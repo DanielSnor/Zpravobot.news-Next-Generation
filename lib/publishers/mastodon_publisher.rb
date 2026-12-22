@@ -54,8 +54,10 @@ module Publishers
     # @param media_ids [Array<String>] Optional media IDs from upload_media
     # @param visibility [String] public, unlisted, private, or direct
     # @param in_reply_to_id [String, nil] Mastodon status ID to reply to (for threading)
+    # @param idempotency_key [String, nil] Same key within an hour = Mastodon returns the
+    #   status it already has. Makes a retry after a timeout safe.
     # @return [Hash] Response with 'url' and 'id' of created status
-    def publish(text, media_ids: [], visibility: 'public', in_reply_to_id: nil)
+    def publish(text, media_ids: [], visibility: 'public', in_reply_to_id: nil, idempotency_key: nil)
       raise_if_rate_limited!
 
       if (text.nil? || text.strip.empty?) && media_ids.empty?
@@ -72,7 +74,8 @@ module Publishers
       params[:media_ids] = media_ids unless media_ids.empty?
       params[:in_reply_to_id] = in_reply_to_id if in_reply_to_id
 
-      response = api_post('/api/v1/statuses', params)
+      headers = idempotency_key ? { 'Idempotency-Key' => idempotency_key } : {}
+      response = api_post('/api/v1/statuses', params, headers: headers)
       code = response.code.to_i
 
       if code == 429
@@ -546,9 +549,9 @@ module Publishers
       HttpClient.get(url, headers: auth_headers)
     end
 
-    def api_post(path, params)
+    def api_post(path, params, headers: {})
       url = "#{instance_url}#{path}"
-      HttpClient.post_json(url, params, headers: auth_headers)
+      HttpClient.post_json(url, params, headers: auth_headers.merge(headers))
     end
 
     def api_put(path, params)

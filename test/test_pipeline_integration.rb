@@ -89,7 +89,7 @@ module Publishers
       @counter = 0
     end
 
-    def publish(text, media_ids: [], visibility: 'public', in_reply_to_id: nil)
+    def publish(text, media_ids: [], visibility: 'public', in_reply_to_id: nil, idempotency_key: nil)
       @counter += 1
       id = "mastodon_#{@counter}"
       @published_posts << {

@@ -16,7 +16,7 @@ Tento changelog je psaný **chronologicky po měsících** (projekt nepoužívá
 ---
 
 ---
-## 2026-12 — Twitter jen přes Nitter polling, konec IFTTT
+## 2026-12 — Twitter jen přes Nitter, konec IFTTT a Syndication API
 
 Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje). Po smazání IFTTT appletů a týdnu bez webhooků je IFTTT kód odstraněn. Viz ADR-056.
 
@@ -24,6 +24,7 @@ Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje)
 - Zpracovatel IFTTT fronty (`IftttQueueProcessor` a webhook handlery), IFTTT trasa webhook serveru, hybridní `TwitterNitterAdapter` s tiery, `bin/retry_failed_queue.rb`, crony `cron_ifttt.sh` a `cron_retry_failed.sh`
 - Údržbot: checky IFTTT aktivity a fronty, čtení `ifttt_processor.log`; `instance_status.rb` a `log_report.rb` bez IFTTT sekcí
 - Přepínač `nitter_polling.sources` v `global.yml`: runner bere všechny twitterové zdroje
+- **Syndication API** (`SyndicationMediaFetcher`, Tiery 1.5 a 3.5, doplňování videa) a přepínač `nitter_processing`. Od 18. 12. vrací na vše 403, videa ve všech kvalitách dává vlastní Nitter. Každý tweet teď jde stejnou cestou: stránka tweetu z Nitteru, a když se nenačte, položka z Nitter RSS. Mění se jen `phonearena`, `pocketlint` a `rainmaker1973`, které měly Nitter vypnutý. Klíč `nitter_processing` ve starších konfiguracích se ignoruje. Viz ADR-057
 
 ### Změněno
 - Webhook server obsluhuje jen tlambot broadcast; spouštěč `bin/ifttt_webhook.rb` → `bin/webhook_server.rb`, startuje bez `IFTTT_AUTH_TOKEN`. Stará IFTTT cesta vrací 404. Test `test_ifttt_shutdown`
@@ -36,6 +37,9 @@ Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje)
 - **Report nových a smazaných botů** (`source_report`) dělí vlákno podle limitu zpravobot.news 2500 znaků (2450 s rezervou) místo 490. Dnešní hlášení o 48 nových botech má 3 posty místo 16. Test `test_source_report`.
 
 ### Opraveno
+- **Posty, které Mastodon nepřijal, se tiše ztrácely.** Neúspěšný tweet se označil jako viděný a u Bluesky se posunul `last_success`, takže se k nim runner nevrátil; zdroj se přitom hlásil jako úspěšný. Teď tweet zůstane neviděný, `last_success` stojí (`mark_check_incomplete`, platí i pro posty odložené rate limitem) a selhání je v `activity_log` i v `last_error`. Zkouší se nejvýš 12 hodin (`PUBLISH_RETRY_SECONDS`). Publikace nese `Idempotency-Key`, aby opakování po timeoutu neudělalo duplicitu; Mastodon klíč drží hodinu. Testy `test_nitter_polling`, `test_post_processor`, `test_mastodon_publisher`
+- **Úprava postu bez známého ID na Mastodonu** skončila chybou místo publikace nového postu. Test `test_post_processor`
+- **Chyba při skládání vlákna** zahodila celý tweet; teď vyjde z RSS bez vlákna. Test `test_twitter_tweet_processor`
 - **Dvojité stahování z Nitteru.** Dva zdroje čtou týž účet na X (`chmuchmi` + `vystrahy_chmuchmi`, `mzvcr` + `drozd_mzvcr`) a každý si stahoval stejnou stránku sám. Úspěšná odpověď se teď 2 minuty drží v procesu (`TwitterAdapter.cached_response`), druhý zdroj ji použije. O novosti tweetu dál rozhoduje evidence viděných tweetů každého zdroje zvlášť, chyby se nedrží. Cache sama ale nestačí: zdroje téhož účtu mají stejný interval, jenže jinou fázi, a dnes se do 2 minut potkal 1 stahování z 54. Proto jsou teď zdroje čtoucí týž účet přes týž Nitter skupina (`Orchestrator#group_twitter_sources`): když je na řadě kterýkoli, běží všichni, hned za sebou. Důsledek: pomalý zdroj (`mzvcr_twitter`, dřív 1× za 50 min) se kontroluje s rychlým (`drozd_mzvcr_twitter`, 10 min) a ke stažení se použije jedno. Testy `test_twitter_response_cache`, `test_twitter_source_grouping`.
 - **Citovaný tweet** má nad sebou jméno autora (`↪️ Jméno (@účet):`) a celý je v uvozovkách „…“ místo řádků s `>`; hlavička pak autora neopakuje.
 - **Zdroj bez klíče `enabled` se potichu nezpracovával.** Loader ho přeskočil, `manage_source.rb status` ho hlásil jako pozastavený a `pause` do něj nic nezapsal. Teď platí všude totéž co v `enabled?`: bez klíče je zapnutý.

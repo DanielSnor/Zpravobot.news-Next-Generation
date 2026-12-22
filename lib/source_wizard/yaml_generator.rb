@@ -76,14 +76,6 @@ class SourceGenerator
       lines << ''
     end
 
-    # Nitter Processing (jen pro Twitter)
-    if data[:platform] == 'twitter'
-      lines << '# Nitter processing (Tier 2)'
-      lines << 'nitter_processing:'
-      lines << "  enabled: #{data[:nitter_processing_enabled].nil? ? true : data[:nitter_processing_enabled]}"
-      lines << ''
-    end
-
     # Thread Handling (pro Twitter/Bluesky)
     if %w[twitter bluesky].include?(data[:platform])
       lines << '# Vlákna'

@@ -490,6 +490,23 @@ V repu zůstával nepoužívaný IFTTT kód (~2 500 řádků) a přepínač
 
 ---
 
+### ADR-057: Syndication API odstraněno, Nitter je jediný zdroj dat z X
+
+**Datum:** prosinec 2026
+
+**Kontext:**
+Syndication API sloužilo jako náhrada za Nitter (Tier 3.5), jako hlavní zdroj pro zdroje s `nitter_processing: false` (Tier 1.5) a dodávalo mp4 k videím. Od 18. 12. 2026 vrací na všechny dotazy 403. Vlastní Nitter mezitím dává všechny kvality videí a Nitter měly vypnutý jen 3 zdroje.
+
+**Rozhodnutí:**
+Odstranit Syndication API i přepínač `nitter_processing`. Tweet se čte ze stránky na Nitteru, a když se nenačte, použije se položka z Nitter RSS.
+
+**Důsledky:**
+- ✅ Jedna cesta pro všechny tweety, o ~1 000 řádků méně
+- ✅ Všechny zdroje mají plný text a videa
+- ❌ Při úplném výpadku Nitteru není pro X žádná náhrada; tweety se doženou po obnovení, dokud jsou na stažených stránkách timeline
+
+---
+
 ### ADR-049: IFTTT Failed Queue — `DEAD_` prefix místo mazání selhavších webhooků
 
 **Datum:** únor 2026

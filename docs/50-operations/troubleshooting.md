@@ -46,7 +46,7 @@ ruby bin/run_zbnw.rb --source <source_id> --dry-run
 
 ---
 
-### Tier 2 selhává (Nitter nedostupný)
+### Stránka tweetu se nenačte (Nitter nedostupný)
 
 **Příčiny:**
 - Nitter instance je nedostupná
@@ -59,7 +59,7 @@ curl "$NITTER_INSTANCE/ct24zive/status/1"
 docker compose logs nitter --tail 50
 ```
 
-**Chování systému:** Tier 2 automaticky fallbackuje na Tier 3.5 (Syndication) nebo Tier 3 (položka z RSS timeline).
+**Chování systému:** po 3 pokusech se použije položka z RSS timeline.
 Pokud Nitter neodpovídá vůbec, nepřijde ani timeline a nové tweety se zpracují až po jeho obnovení.
 Post se publikuje s nižší kvalitou dat — žádná akce potřeba pokud je Nitter dočasně nedostupný.
 
@@ -67,26 +67,9 @@ Post se publikuje s nižší kvalitou dat — žádná akce potřeba pokud je Ni
 
 ---
 
-### Tier 1.5 / 3.5 selhává (Syndication API)
-
-**Příčiny:**
-- Syndication API dočasně nedostupné
-- Tweet byl smazán nebo je soukromý
-- Rate limiting
-
-**Diagnostika:**
-```bash
-curl -A "Googlebot/2.1" "https://cdn.syndication.twimg.com/tweet-result?id=TWEET_ID&token=TOKEN"
-```
-
-**Chování systému:**
-- Tier 1.5 i 3.5 automaticky fallbackují na Tier 3 (položka z RSS timeline)
-
----
-
 ### Tweet smazán před stažením z Nitteru
 
-**Příčina:** Autor smazal tweet mezi stažením timeline a Tier 2 Nitter fetchem.
+**Příčina:** Autor smazal tweet mezi stažením timeline a stažením stránky tweetu.
 
 **Diagnostika:**
 ```bash
@@ -133,7 +116,6 @@ grep "Threading.*Cached\|in_reply_to\|chain extraction" logs/runner_$(date +%Y%m
 
 **Poznámky k implementaci:**
 - Thread cache používá dvouúrovňovou strukturu `{source_id => {username => mastodon_id}}`
-- Threading vyžaduje `nitter_processing: true` — Syndication API thread context neposkytuje
 - `mark_published()` ukládá `platform_uri` pro Bluesky reply chain lookup
 
 ---

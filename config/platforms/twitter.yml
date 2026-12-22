@@ -36,19 +36,6 @@ thread_handling:
   cache_ttl_hours: 2                # TTL cache v hodinách
 
 # ------------------------------------------------------------
-# NITTER PROCESSING - Zpracování přes Nitter (Tier 2)
-# ------------------------------------------------------------
-# Tier 2 (Nitter fetch) lze zakázat pro zdroje, kde stačí data z RSS
-# Použití: sportovní boty, méně důležité zdroje, snížení zátěže
-#
-# enabled: true   - Nitter fetch povolen (default)
-# enabled: false  - Pouze data z Nitter RSS, žádné další Nitter requesty
-#                   Výhody: rychlejší, nulová zátěž Nitter
-#                   Nevýhody: max 1 obrázek, možné zkrácené texty
-nitter_processing:
-  enabled: true
-
-# ------------------------------------------------------------
 # FORMATTING - Formátování výstupu
 # ------------------------------------------------------------
 # Sjednocená struktura postů napříč platformami:

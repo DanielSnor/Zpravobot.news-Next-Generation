@@ -63,7 +63,7 @@ test 'two videos keep their own qualities', [['a1', %w[a1 a2]], ['b1', %w[b1 b2]
 
 processor = Processors::TwitterTweetProcessor.allocate
 enriched = Struct.new(:media, :text, :raw).new(adapter.send(:extract_media_from_html, qualities.call('hi', 'lo')), 'text', {})
-processor.send(:enrich_video_from_syndication, enriched, '1', { id: 's' })
+processor.send(:describe_videos, enriched)
 test 'enrichment keeps the qualities', 2, enriched.media.find { |m| m.type == 'video' }.url_variants.size
 
 class ThreadPublisher

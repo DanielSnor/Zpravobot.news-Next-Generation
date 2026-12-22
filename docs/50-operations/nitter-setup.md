@@ -5,7 +5,7 @@
 Nitter slouží jako **proxy vrstva** pro přístup k Twitter/X datům bez oficiálního API:
 
 - **Timeline zdrojů** — `/with_replies/rss`, z něj runner bere nové tweety
-- **Tier 2 enrichment** — fetchuje plný text tweetu, média a thread kontext
+- **Tweet enrichment** — fetchuje plný text tweetu, média a thread kontext
 - **Profile sync** — scraping profilové stránky pro synchronizaci avataru, banneru a bio na Mastodon
 
 Nitter je **kritická komponenta** pro Twitter/X ingest: od prosince 2026 (konec IFTTT) je jediným zdrojem nových tweetů. Při jeho výpadku Twitter zdroje nepublikují, ostatní platformy běží dál.
@@ -34,7 +34,7 @@ Nitter by měl běžet na **odděleném serveru** od ZBNW‑NG (Cloudron):
 ```
 ZBNW‑NG (Cloudron)
        │
-       │ HTTP (Tier 2 + profile sync)
+       │ HTTP (tweety + profile sync)
        ▼
   Nitter VPS
   ┌─────────────────────────────┐
@@ -114,13 +114,13 @@ Po instalaci ověř, že ZBNW‑NG instanci skutečně používá:
 # Na ZBNW-NG serveru: ověř dostupnost a zdraví instance
 curl "$NITTER_INSTANCE/settings"
 
-# Spusť Tier 2 enrichment pro konkrétní tweet
+# Spusť stažení stránky tweetu pro konkrétní tweet
 ruby bin/run_zbnw.rb --source <twitter_source_id> --dry-run
 ```
 
 Očekávaný výsledek v logu:
 ```
-Tier 2: ✅ Nitter fetch OK for <tweet_id>
+✅ Nitter fetch OK for <tweet_id>
 ```
 
 Zdravotní stav průběžně monitoruje Údržbot (NitterCheck + NitterAccountsCheck) — viz [`../40-tools/monitoring.md`](../40-tools/monitoring.md).
@@ -132,7 +132,7 @@ Zdravotní stav průběžně monitoruje Údržbot (NitterCheck + NitterAccountsC
 ### Aktualizace Nitteru
 
 Nitter parsuje HTML Twitter/X — **změna struktury HTML na straně Twitteru může rozbít parsing** bez varování. Doporučení:
-- po aktualizaci ověř Tier 2 enrichment na vzorkovém tweetu
+- po aktualizaci ověř stažení stránky tweetu na vzorkovém tweetu
 - pokud parsing přestane fungovat, zkontroluj nejprve verzi Nitteru před laděním ZBNW‑NG kódu
 
 Upstream vývoj po cease and desist skončil, nové opravy odjinud nepřijdou.

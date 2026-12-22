@@ -53,6 +53,11 @@ module Orchestrator
   ACTIVITY_LOG_RETENTION_ACTIONS = %w[fetch].freeze
   ACTIVITY_LOG_RETENTION_DAYS = 90
 
+  # A post Mastodon did not take (timeout, error) is tried again in the next runs.
+  # After this long it is given up, so that a post that can never pass does not
+  # come back forever.
+  PUBLISH_RETRY_SECONDS = 12 * 3600
+
   # Cron pouští runner v pevném taktu, ale last_check se zapisuje až po zpracování
   # zdroje — o pár sekund později než minule. Bez tolerance pak „uplynulo 599 s
   # z 600" zdroj odloží o celý další takt (změřeno 8. 12. 2026: Bluesky s 10 min
@@ -295,17 +300,21 @@ end
     posts = posts.sort_by { |p| p.published_at || Time.at(0) }.last(max_posts)
 
     published_count = 0
+    failed_count = 0
+    deferred = false
     posts.each do |post|
     break if $shutdown_requested
     result = process_post(source, post)
     published_count += 1 if result == :published
+    failed_count += 1 if result == :failed && retry_later?(source, post.id || post.url)
     if result == :rate_limited
+      deferred = true
       log_warn("[#{source.id}] Rate limited — deferring remaining #{posts.length - posts.index(post) - 1} posts")
       break
     end
     end
 
-    @state_manager.mark_check_success(source.id, posts_published: published_count)
+    finish_check(source, published: published_count, failed: failed_count, deferred: deferred)
   rescue Adapters::YouTubeTransientError => e
     log_warn("[#{source.id}] #{e.message}")
     @state_manager.log_transient_error(source.id, message: e.message)
@@ -314,6 +323,28 @@ end
     @state_manager.mark_check_error(source.id, e.message)
     @state_manager.log_activity(source.id, 'error', { message: e.message, backtrace: e.backtrace.first(3) })
     @stats.increment(:errors)
+  end
+
+  # Record a failed publication and decide whether the post gets another try.
+  # @return [Boolean] false once it has been failing for PUBLISH_RETRY_SECONDS
+  def retry_later?(source, post_id)
+    failing_for = @state_manager.publish_failing_for(source.id, post_id)
+    @state_manager.log_publish_failure(source.id, post_id: post_id)
+    return true if failing_for.nil? || failing_for < PUBLISH_RETRY_SECONDS
+
+    log_error("[#{source.id}] Giving up on #{post_id}: not published for #{(failing_for / 3600).round} h")
+    false
+  end
+
+  def finish_check(source, published:, failed:, deferred: false)
+    if failed.positive?
+      log_warn("[#{source.id}] #{failed} posts not published, trying again next run")
+      @state_manager.mark_check_incomplete(source.id, posts_published: published, error: "#{failed} posts not published")
+    elsif deferred
+      @state_manager.mark_check_incomplete(source.id, posts_published: published)
+    else
+      @state_manager.mark_check_success(source.id, posts_published: published)
+    end
   end
 
   # ============================================
@@ -366,11 +397,11 @@ end
   # Process a single Twitter post via unified TwitterTweetProcessor
   #
   # Replaces the old flow (maybe_fetch_thread_context + resolve_thread_parent + PostProcessor)
-  # for Twitter sources. TwitterTweetProcessor handles Nitter fetch, Syndication fallback,
-  # threading, and PostProcessor internally.
+  # for Twitter sources. TwitterTweetProcessor handles Nitter fetch, threading,
+  # and PostProcessor internally.
   #
   # @param source [Config::SourceConfig]
-  # @param rss_post [Post]  RSS post from TwitterAdapter (used as Tier 3 fallback)
+  # @param rss_post [Post]  RSS post from TwitterAdapter (used when the tweet page does not load)
   # @return [Symbol]  :published, :skipped, or :failed
   def process_twitter_post(source, rss_post)
     post_id = extract_post_id_from_url(rss_post.url)
@@ -417,6 +448,7 @@ end
   # - zpracování od nejstaršího, bez zahazování; strop TWITTER_MAX_NEW_PER_RUN
   #   jen odkládá zbytek do dalšího běhu
   # - rate limit Mastodonu: zbytek zůstane neviděný a přijde příště
+  # - neúspěšná publikace: tweet zůstane neviděný a zkusí se znovu (PUBLISH_RETRY_SECONDS)
   def process_twitter_polling(source)
     adapter = create_adapter(source)
     seeded = @state_manager.twitter_seen_any?(source.id)
@@ -463,6 +495,7 @@ end
     log_info("[#{source.id}] Timeline: #{posts.length} items, #{candidates.length} new, #{external.length} external replies skipped")
 
     published_count = 0
+    failed_count = 0
     candidates.each_with_index do |post, index|
       break if $shutdown_requested
 
@@ -471,12 +504,16 @@ end
         log_warn("[#{source.id}] Rate limited — #{candidates.length - index} tweets left for next run")
         break
       end
+      if result == :failed && retry_later?(source, post.id.to_s)
+        failed_count += 1
+        next
+      end
 
       @state_manager.touch_twitter_seen(source.id, [post.id.to_s])
       published_count += 1 if result == :published
     end
 
-    @state_manager.mark_check_success(source.id, posts_published: published_count)
+    finish_check(source, published: published_count, failed: failed_count)
   end
 
   def cleanup_twitter_seen

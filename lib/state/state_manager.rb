@@ -108,6 +108,10 @@ module State
       @source_state.mark_check_success(source_id, posts_published: posts_published)
     end
 
+    def mark_check_incomplete(source_id, posts_published: 0, error: nil)
+      @source_state.mark_check_incomplete(source_id, posts_published: posts_published, error: error)
+    end
+
     def mark_check_error(source_id, error_message)
       @source_state.mark_check_error(source_id, error_message)
     end
@@ -155,6 +159,14 @@ module State
 
     def log_transient_error(source_id, message:)
       @activity.log_transient_error(source_id, message: message)
+    end
+
+    def log_publish_failure(source_id, post_id:)
+      @activity.log_publish_failure(source_id, post_id: post_id)
+    end
+
+    def publish_failing_for(source_id, post_id)
+      @activity.publish_failing_for(source_id, post_id)
     end
 
     def recent_activity(source_id, limit: 50)

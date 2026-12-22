@@ -33,7 +33,7 @@ Zatímco původní projekt využíval IFTTT filtrové skripty, ZBNW-NG tohle cel
 
 | Omezení (původní IFTTT přístup) | Řešení (ZBNW-NG) |
 |---|---|
-| Ořezaný text (>257 znaků) | Plný text přes Nitter scraping + Syndication API |
+| Ořezaný text (>257 znaků) | Plný text přes Nitter scraping |
 | Max 1 obrázek na post | Až 4 mediální přílohy |
 | Žádný kontext vlákna | Plná podpora vláken s in-memory cache + DB lookup |
 | Žádná detekce editací | Detekce editací na bázi podobnosti, aktualizace Mastodon statusu |
@@ -57,14 +57,8 @@ Zatímco původní projekt využíval IFTTT filtrové skripty, ZBNW-NG tohle cel
 ### Twitter/X přes Nitter
 
 Runner periodicky stahuje timeline zdroje z Nitteru (`/with_replies/rss`) a každý
-nový tweet obohatí s postupným fallbackem:
-
-| Tier | Zdroj dat | Média | Plný text | Kdy |
-|------|-----------|-------|-----------|-----|
-| **2** | Nitter HTML (+ Syndication pro video) | ✅ | ✅ | `nitter_processing: true` (default) |
-| **1.5** | Syndication API | ✅ | ⚠️ možná zkrácený | `nitter_processing: false` |
-| **3.5** | Syndication fallback | ✅ | ⚠️ možná zkrácený | Nitter selhal |
-| **3** | Položka z RSS timeline | ⚠️ | ⚠️ možná zkrácený | Finální degradovaný režim |
+nový tweet doplní ze stránky tweetu (plný text, fotky, videa, vlákno). Když se stránka
+nenačte, použije položku z RSS timeline.
 
 Do prosince 2026 přicházely tweety přes IFTTT webhooky; ty jsou vypnuté a kód odstraněn.
 
@@ -335,7 +329,7 @@ Sources → Adapters → Unified Post Model → Orchestrator → PostProcessor (
 | **YouTube** | `YouTubeAdapter` | YouTube RSS |
 | **RSS/Atom** | `RssAdapter` | Standard feeds |
 
-Twitter timelines are polled from Nitter (`/with_replies/rss`); each new tweet is enriched with a fallback chain: Nitter HTML → Syndication API → the RSS item itself. IFTTT webhooks were retired in December 2026.
+Twitter timelines are polled from Nitter (`/with_replies/rss`); each new tweet is enriched from its Nitter page, with the RSS item itself as the fallback. IFTTT webhooks were retired in December 2026.
 
 ## Key Components
 

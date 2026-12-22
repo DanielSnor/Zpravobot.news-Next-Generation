@@ -269,14 +269,6 @@ module Processors
     end
 
     def fetch_ogp_image_for_post(post, processed_text, source_id = nil)
-      if post.raw.is_a?(Hash)
-        card_image = post.raw[:card_image]
-        if card_image.to_s.start_with?('https://')
-          log_info("[#{source_id}] OGP: card image ze Syndication API → #{card_image}") if source_id
-          return card_image
-        end
-      end
-
       article_url = nil
       raw_link = post.raw.is_a?(Hash) ? post.raw[:link_card_url].to_s : ''
       if raw_link.start_with?('http://', 'https://')

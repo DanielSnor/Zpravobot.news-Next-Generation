@@ -121,7 +121,7 @@ end
 MockHttpResponse = Struct.new(:code, :body) unless defined?(MockHttpResponse)
 def make_stub_publisher(instance_url:, access_token:)
   pub = Publishers::MastodonPublisher.new(instance_url: instance_url, access_token: access_token)
-  pub.define_singleton_method(:api_post) do |_path, _params|
+  pub.define_singleton_method(:api_post) do |_path, _params, **_opts|
     MockHttpResponse.new('200', '{"id":"123","url":"https://example.com/123"}')
   end
   pub
@@ -282,6 +282,28 @@ test("file + image/png -> file.png", 'file.png',
 # Unknown content type — no change
 test("image.jpg + text/html -> image.jpg (unknown)", 'image.jpg',
      pub7.send(:correct_filename_extension, 'image.jpg', 'text/html'))
+
+# =============================================================================
+# Idempotency-Key
+# =============================================================================
+section("publish — Idempotency-Key")
+
+sent_headers = []
+original_post_json = HttpClient.method(:post_json)
+HttpClient.define_singleton_method(:post_json) do |_url, _body = nil, headers: {}, **_opts|
+  sent_headers << headers
+  Struct.new(:code, :body).new('200', '{"id":"1","url":"u"}')
+end
+begin
+  key_publisher = Publishers::MastodonPublisher.new(instance_url: 'https://test.social', access_token: 'x')
+  key_publisher.publish('text', idempotency_key: 'src:1')
+  key_publisher.publish('text')
+ensure
+  HttpClient.define_singleton_method(:post_json, original_post_json)
+end
+test("key is sent as a header", 'src:1', sent_headers[0]['Idempotency-Key'])
+test("authorization stays", true, sent_headers[0].key?('Authorization'))
+test("no key, no header", false, sent_headers[1].key?('Idempotency-Key'))
 
 # =============================================================================
 # Summary

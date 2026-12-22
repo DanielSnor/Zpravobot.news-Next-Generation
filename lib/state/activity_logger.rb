@@ -48,6 +48,27 @@ module State
       log_activity(source_id, 'transient_error', { message: message })
     end
 
+    PUBLISH_FAILED = 'publish failed'
+
+    def log_publish_failure(source_id, post_id:)
+      log_activity(source_id, 'error', { message: PUBLISH_FAILED, post_id: post_id.to_s })
+    end
+
+    # @return [Float, nil] seconds since the post first failed to publish
+    def publish_failing_for(source_id, post_id)
+      result = @db.conn.exec_params(
+        <<~SQL,
+          SELECT EXTRACT(EPOCH FROM NOW() - MIN(created_at)) AS age
+          FROM activity_log
+          WHERE source_id = $1 AND action = 'error'
+            AND created_at > NOW() - INTERVAL '7 days'
+            AND details->>'message' = $2 AND details->>'post_id' = $3
+        SQL
+        [source_id, PUBLISH_FAILED, post_id.to_s]
+      )
+      result[0]['age']&.to_f
+    end
+
     # Delete rows of the given actions older than retention_days, oldest first.
     # At most batch_size rows per call: a backlog is worked off over several
     # runs instead of one long DELETE.

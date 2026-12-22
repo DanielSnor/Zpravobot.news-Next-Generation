@@ -203,12 +203,20 @@ end
 section('Orchestrator#process_twitter_polling')
 
 class FakeState
-  attr_reader :seen, :checks
+  attr_reader :seen, :checks, :incomplete, :failures
 
-  def initialize(seen = [])
+  def initialize(seen = [], failing_for: {})
     @seen = Set.new(seen.map(&:to_s))
     @checks = []
+    @incomplete = []
+    @failures = []
+    @failing_for = failing_for
   end
+
+  def publish_failing_for(_sid, post_id) = @failing_for[post_id]
+  def log_publish_failure(_sid, post_id:) = @failures << post_id
+  def mark_check_incomplete(_sid, posts_published: 0, error: nil) = @incomplete << [posts_published, error]
+  def get_source_state(_sid) = nil
 
   def twitter_seen_any?(_sid) = !@seen.empty?
   def twitter_seen_ids(_sid, ids) = Set.new(ids.map(&:to_s).select { |i| @seen.include?(i) })
@@ -225,8 +233,8 @@ end
 POLL_SOURCE = Config::SourceConfig.new(id: 'zbtest_twitter', platform: 'twitter', source: { handle: HANDLE })
 
 # @return [Hash] { processed: [ids v pořadí zpracování], state: FakeState, requests: [...] }
-def poll(pages, seen: [], results: {})
-  state = FakeState.new(seen)
+def poll(pages, seen: [], results: {}, failing_for: {})
+  state = FakeState.new(seen, failing_for: failing_for)
   processed = []
   requests = nil
   runner = Orchestrator::Runner.new(config_dir: 'config', schema: 'zpravobot_test')
@@ -287,6 +295,45 @@ feed = (660).downto(601).map { |i| { id: i } } + [{ id: 200 }]
 r = poll({ nil => [feed, nil] }, seen: %w[200])
 test("strop #{Orchestrator::Runner::TWITTER_MAX_NEW_PER_RUN} — zpracuje nejstarší", (601..650).map(&:to_s), r[:processed])
 test('zbytek nad stropem zůstane neviděný', false, r[:state].seen.include?('651'))
+
+# 3f. Mastodon post nevzal (timeout, chyba) → tweet nesmí zmizet
+feed = [{ id: 703 }, { id: 702 }, { id: 701 }, { id: 200 }]
+r = poll({ nil => [feed, nil] }, seen: %w[200], results: { '702' => :failed })
+test('selhání nezastaví ostatní tweety', %w[701 702 703], r[:processed])
+test('neúspěšný tweet zůstane neviděný → zkusí se příště', false, r[:state].seen.include?('702'))
+test('selhání se zapíše', %w[702], r[:state].failures)
+test('kontrola zdroje není úspěšná', [[], [[2, '1 posts not published']]], [r[:state].checks, r[:state].incomplete])
+
+r = poll({ nil => [feed, nil] }, seen: %w[200], results: { '702' => :failed }, failing_for: { '702' => 11 * 3600.0 })
+test('po 11 h se ještě zkouší', false, r[:state].seen.include?('702'))
+r = poll({ nil => [feed, nil] }, seen: %w[200], results: { '702' => :failed }, failing_for: { '702' => 13 * 3600.0 })
+test('po 13 h se vzdá, aby se nevracel donekonečna', true, r[:state].seen.include?('702'))
+test('po vzdání je zdroj zase v pořádku', [2], r[:state].checks)
+
+# =============================================================================
+# 4. Ostatní platformy: Bluesky bere jen posty novější než last_success
+# =============================================================================
+section('Orchestrator#process_source: neúspěšná publikace')
+
+def check_source(results)
+  state = FakeState.new
+  runner = Orchestrator::Runner.new(config_dir: 'config', schema: 'zpravobot_test')
+  runner.instance_variable_set(:@state_manager, state)
+  posts = results.keys.map { |id| Struct.new(:id, :url, :published_at).new(id, nil, NOW) }
+  runner.define_singleton_method(:create_adapter) do |_source|
+    Object.new.tap { |a| a.define_singleton_method(:fetch_posts) { |since: nil| posts } }
+  end
+  runner.define_singleton_method(:process_post) { |_source, post| results[post.id] }
+  source = Config::SourceConfig.new(id: 'zb_bluesky', platform: 'bluesky', source: { handle: 'zb.test' })
+  quietly { runner.send(:process_source, source) }
+  state
+end
+
+test('vše vyšlo → úspěch', [[1], []], check_source('a' => :published).then { |s| [s.checks, s.incomplete] })
+test('selhání → last_success se neposune', [[], [[1, '1 posts not published']]],
+     check_source('a' => :published, 'b' => :failed).then { |s| [s.checks, s.incomplete] })
+test('rate limit → last_success se neposune, ale není to chyba', [[], [[1, nil]]],
+     check_source('a' => :published, 'b' => :rate_limited).then { |s| [s.checks, s.incomplete] })
 
 # =============================================================================
 # 5. Interval podle priority (scheduling.priority_intervals platformy)

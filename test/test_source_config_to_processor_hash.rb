@@ -57,7 +57,6 @@ FULL_DATA = {
   },
   content: { combine_title_and_content: true },
   thread_handling: { mode: 'context', show_indicator: true },
-  nitter_processing: { enabled: true },
   url: { shorten: false },
   rss_source_type: 'rss',
   mentions: { type: 'local_or_domain_suffix' }
@@ -73,7 +72,7 @@ h = sc.to_processor_hash
 
 EXPECTED_KEYS = %i[
   id platform source formatting filtering processing
-  target content thread_handling nitter_processing
+  target content thread_handling
   url rss_source_type mentions _mastodon_token
 ].freeze
 
@@ -145,7 +144,6 @@ section('Misc fields')
 
 test('content propagates', { combine_title_and_content: true }, h[:content])
 test('thread_handling propagates', { mode: 'context', show_indicator: true }, h[:thread_handling])
-test('nitter_processing propagates', { enabled: true }, h[:nitter_processing])
 test('url propagates', { shorten: false }, h[:url])
 test('rss_source_type propagates', 'rss', h[:rss_source_type])
 test('_mastodon_token propagates', 'secret_token', h[:_mastodon_token])
