@@ -19,6 +19,11 @@ class AlertStateManager
 
   # Stabilizacni doba pro "vyreseno" (v minutach)
   RESOLVED_STABILIZATION = 10  # 2 cykly po 5 min
+  # Přechodný problém se ohlásí, až když trvá (v minutách), a pak se jen občas připomene
+  TRANSIENT_ALERT_AFTER = 120
+  TRANSIENT_INTERVAL = 360
+
+  EPISODE_WINDOW = 24 * 3600
 
   def initialize(state_file)
     @state_file = state_file
@@ -26,168 +31,90 @@ class AlertStateManager
   end
 
   # Analyzuje vysledky a vraci co se ma poslat
-  # Returns: { new: [], persisting: [], resolved: [], should_alert: bool }
+  #   new        - poprvé ohlášené problémy
+  #   persisting - trvají a uplynul interval opakování
+  #   resolved   - ohlášené problémy, které skončily
+  #   faded      - přechodné problémy, které skončily dřív, než se ohlásily
+  # Returns: { new: [], persisting: [], resolved: [], faded: [], should_alert: bool }
   def analyze(results)
     current_problems = extract_problems(results)
-    previous_problems = @state['problems'] || {}
     pending_resolved = @state['pending_resolved'] || {}
+    known = pending_resolved.merge(@state['problems'] || {})
     now = Time.now
 
-    analysis = {
-      new: [],
-      persisting: [],
-      resolved: [],
-      should_alert: false
-    }
+    analysis = { new: [], persisting: [], resolved: [], faded: [] }
 
-    # 1. Najit nove problemy (nebyl v problems ani v pending_resolved)
     current_problems.each do |name, info|
-      if !previous_problems.key?(name) && !pending_resolved.key?(name)
-        analysis[:new] << { name: name, **info }
-        analysis[:should_alert] = true
-      end
+      prev = known[name]
+      kind = alert_kind(prev, info, now)
+      next unless kind
+
+      item = { name: name, **info }
+      item[:duration_minutes] = minutes_since(prev['first_seen_at'], now) if kind == :persisting
+      analysis[kind] << item
     end
 
-    # 2. Problemy ktere se vratily z pending_resolved (nehlasime jako nove)
-    current_problems.each do |name, info|
-      if pending_resolved.key?(name) && !previous_problems.key?(name)
-        prev = pending_resolved[name]
-        first_seen = Time.parse(prev['first_seen_at'])
-        duration_minutes = ((now - first_seen) / 60).to_i
-
-        last_alert = Time.parse(prev['last_alert_at'])
-        since_last_alert = ((now - last_alert) / 60).to_i
-        interval = in_day_hours?(now) ? DAY_INTERVAL : NIGHT_INTERVAL
-
-        if since_last_alert >= interval
-          analysis[:persisting] << {
-            name: name,
-            duration_minutes: duration_minutes,
-            **info
-          }
-          analysis[:should_alert] = true
-        end
-      end
-    end
-
-    # 3. Najit pretrvavajici problemy (byl v problems, stale je)
-    current_problems.each do |name, info|
-      next unless previous_problems.key?(name)
-
-      prev = previous_problems[name]
-      first_seen = Time.parse(prev['first_seen_at'])
-      last_alert = Time.parse(prev['last_alert_at'])
-      duration_minutes = ((now - first_seen) / 60).to_i
-      since_last_alert = ((now - last_alert) / 60).to_i
-
-      interval = in_day_hours?(now) ? DAY_INTERVAL : NIGHT_INTERVAL
-
-      if since_last_alert >= interval
-        analysis[:persisting] << {
-          name: name,
-          duration_minutes: duration_minutes,
-          **info
-        }
-        analysis[:should_alert] = true
-      end
-    end
-
-    # 4. Najit vyresene problemy (v pending_resolved dele nez RESOLVED_STABILIZATION)
+    # Vyřešené: v pending_resolved déle než RESOLVED_STABILIZATION
     pending_resolved.each do |name, prev|
-      next if current_problems.key?(name)  # Vratil se, neni resolved
+      next if current_problems.key?(name) # Vratil se, neni resolved
+      next if minutes_since(prev['disappeared_at'], now) < RESOLVED_STABILIZATION
 
-      disappeared_at = Time.parse(prev['disappeared_at'])
-      since_disappeared = ((now - disappeared_at) / 60).to_i
-
-      if since_disappeared >= RESOLVED_STABILIZATION
-        first_seen = Time.parse(prev['first_seen_at'])
-        duration_minutes = ((now - first_seen) / 60).to_i
-        analysis[:resolved] << {
-          name: name,
-          duration_minutes: duration_minutes,
-          level: prev['level'],
-          message: prev['message']
-        }
-        analysis[:should_alert] = true
-      end
+      analysis[prev['last_alert_at'] ? :resolved : :faded] << {
+        name: name,
+        duration_minutes: minutes_since(prev['first_seen_at'], now),
+        level: prev['level'],
+        message: prev['message']
+      }
     end
 
+    analysis[:should_alert] = %i[new persisting resolved].any? { |kind| analysis[kind].any? }
     analysis
   end
 
   # Aktualizuje stav po odeslani alertu
   def update_state(results, analysis)
-    now = Time.now.iso8601
+    time = Time.now
+    now = time.iso8601
     current_problems = extract_problems(results)
     previous_problems = @state['problems'] || {}
     pending_resolved = @state['pending_resolved'] || {}
+    alerted = (analysis[:new] + analysis[:persisting]).map { |p| p[:name] }
 
-    new_problems = {}
-    new_pending_resolved = {}
-
-    # Aktualizovat aktivni problemy
-    current_problems.each do |name, info|
-      if previous_problems.key?(name)
-        was_alerted = analysis[:persisting].any? { |p| p[:name] == name }
-        new_problems[name] = {
-          'first_seen_at' => previous_problems[name]['first_seen_at'],
-          'last_alert_at' => was_alerted ? now : previous_problems[name]['last_alert_at'],
-          'level' => info[:level].to_s,
-          'message' => info[:message]
-        }
-      elsif pending_resolved.key?(name)
-        was_alerted = analysis[:persisting].any? { |p| p[:name] == name }
-        new_problems[name] = {
-          'first_seen_at' => pending_resolved[name]['first_seen_at'],
-          'last_alert_at' => was_alerted ? now : pending_resolved[name]['last_alert_at'],
-          'level' => info[:level].to_s,
-          'message' => info[:message]
-        }
-      else
-        new_problems[name] = {
-          'first_seen_at' => now,
-          'last_alert_at' => now,
-          'level' => info[:level].to_s,
-          'message' => info[:message]
-        }
-      end
+    new_problems = current_problems.to_h do |name, info|
+      prev = previous_problems[name] || pending_resolved[name]
+      [name, {
+        'first_seen_at' => prev ? prev['first_seen_at'] : now,
+        # nil = přechodný problém, který se zatím neohlásil
+        'last_alert_at' => alerted.include?(name) ? now : prev&.fetch('last_alert_at', nil),
+        'level' => info[:level].to_s,
+        'message' => info[:message]
+      }]
     end
 
     # Presunout vyresene problemy do pending_resolved
-    previous_problems.each do |name, prev|
-      next if current_problems.key?(name)
-
-      new_pending_resolved[name] = {
-        'first_seen_at' => prev['first_seen_at'],
-        'last_alert_at' => prev['last_alert_at'],
-        'disappeared_at' => now,
-        'level' => prev['level'],
-        'message' => prev['message']
-      }
-    end
+    gone = previous_problems.reject { |name, _| current_problems.key?(name) }
+                            .transform_values { |prev| prev.merge('disappeared_at' => now) }
 
     # Zachovat pending_resolved ktere jeste nejsou potvrzene a nevratily se
-    pending_resolved.each do |name, prev|
-      next if current_problems.key?(name)
-      next if analysis[:resolved].any? { |r| r[:name] == name }
-
-      new_pending_resolved[name] = prev
-    end
+    finished = (analysis[:resolved] + (analysis[:faded] || [])).map { |r| r[:name] }
+    waiting = pending_resolved.reject { |name, _| current_problems.key?(name) || finished.include?(name) }
 
     @state = {
       'problems' => new_problems,
-      'pending_resolved' => new_pending_resolved,
+      'pending_resolved' => waiting.merge(gone),
+      'episodes' => kept_episodes(time) + faded_episodes(analysis),
       'last_check_at' => now
     }
 
     save_state
   end
 
-  # Vymaze stav (po vyreseni vsech problemu)
-  def clear_state
-    @state = DEFAULT_STATE.dup
-    @state = @state.transform_values { |v| v.is_a?(Hash) ? v.dup : v }
-    save_state
+  # Přechodné problémy, které za posledních 24 hodin odezněly bez upozornění
+  # @return [Array<Hash>] { name:, count:, longest_minutes: }
+  def quiet_episodes(now = Time.now)
+    (@state['episodes'] || []).select { |e| now - Time.parse(e['ended_at']) < EPISODE_WINDOW }
+                              .group_by { |e| e['name'] }
+                              .map { |name, list| { name: name, count: list.size, longest_minutes: list.map { |e| e['minutes'] }.max } }
   end
 
   def has_previous_problems?
@@ -196,6 +123,37 @@ class AlertStateManager
 
   private
 
+  # @return [Symbol, nil] :new, :persisting, nebo nil, když se teď nic neposílá
+  def alert_kind(prev, info, now)
+    return info[:transient] ? nil : :new unless prev
+
+    unless prev['last_alert_at']
+      return :new unless info[:transient]
+
+      return minutes_since(prev['first_seen_at'], now) >= TRANSIENT_ALERT_AFTER ? :persisting : nil
+    end
+
+    interval = if info[:transient] then TRANSIENT_INTERVAL
+               else in_day_hours?(now) ? DAY_INTERVAL : NIGHT_INTERVAL
+               end
+    minutes_since(prev['last_alert_at'], now) >= interval ? :persisting : nil
+  end
+
+  def minutes_since(timestamp, now)
+    ((now - Time.parse(timestamp)) / 60).to_i
+  end
+
+  def kept_episodes(now)
+    (@state['episodes'] || []).select { |e| now - Time.parse(e['ended_at']) < EPISODE_WINDOW }
+  end
+
+  def faded_episodes(analysis)
+    (analysis[:faded] || []).map do |p|
+      { 'name' => p[:name], 'minutes' => [p[:duration_minutes] - RESOLVED_STABILIZATION, 0].max,
+        'message' => p[:message], 'ended_at' => (Time.now - RESOLVED_STABILIZATION * 60).iso8601 }
+    end
+  end
+
   def extract_problems(results)
     problems = {}
     results.each do |result|
@@ -203,7 +161,8 @@ class AlertStateManager
       problems[result.name] = {
         level: result.level,
         message: result.message,
-        remediation: result.remediation
+        remediation: result.remediation,
+        transient: result.transient
       }
     end
     problems

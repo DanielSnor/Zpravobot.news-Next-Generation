@@ -65,10 +65,15 @@ command_listener:
   # Účty s přístupem k příkazům (lokální username nebo user@domain)
   allowed_accounts:
     - 'danielsnor'
-    - 'danielsnor@mastodon.social'
+    - 'danielsnor@mamutovo.cz'
     - 'zpravobot'
     - 'archos@mastodon.arch-linux.cz'
     - 'cynik_obecny@mamutovo.cz'
+
+  # Kdo smí zdroje i měnit (pozastav, obnov, spusť, sync, odpovědi na návrhy).
+  # Musí být i v allowed_accounts. Prvnímu z nich chodí návrhy; bez něj se neposílají.
+  action_accounts:
+    - 'danielsnor@mamutovo.cz'
 
   # Max příkazů na účet za jeden poll cyklus
   rate_limit_per_cycle: 3

@@ -97,7 +97,22 @@ Podrobné CLI viz [`cli.md`](cli.md).
 
 - **Nové problémy** → okamžitý alert
 - **Přetrvávající problémy** → opakovací interval: 30 min (7:00–23:00) / 60 min (23:00–7:00)
-- **Vyřešené problémy** → “resolved” alert po stabilizační době 20 min (2 cykly)
+- **Vyřešené problémy** → “resolved” alert po stabilizační době 10 min (2 cykly)
+- **Přechodné problémy** (chyby v logu, opakované warningy, CPU a swap) → alert až po 2 hodinách trvání, připomínka po 6 hodinách; co odezní dřív, je jen v ranním souhrnu
+
+Ranní souhrn (`--heartbeat`, 8:00) odchází vždy, i když něco není v pořádku.
+
+### Hlídání zdrojů (SourceWatch)
+
+Zdroje, které nehlásí chybu, a přesto se chovají jinak než obvykle:
+
+| Co | Kdy | Kam |
+|---|---|---|
+| Vlna | 6+ postů za 15 minut a aspoň dvojnásobek dosavadního maxima zdroje | návrh na pozastavení správci |
+| Nedaří se stáhnout | 5+ chyb po sobě a 3+ dny bez úspěchu | návrh na pozastavení správci |
+| Ticho | 3+ dny bez postu a déle než nejdelší pauza za 120 dní (zdroj s 20+ posty a historií aspoň 14 dní) | ranní souhrn, každé ticho jednou |
+
+Zdroje s `monitoring.ok_if_idle: true` se na ticho nehlídají.
 
 Stav alertů se persistuje v `logs/health/alert_state.json`.
 
@@ -118,7 +133,21 @@ Spouští se každých 5 minut jako cron job (`cron_command_listener.sh`).
 | `@udrzbot detail` | Plný report s remediací |
 | `@udrzbot heartbeat` | Status + problematické zdroje |
 | `@udrzbot sources` | Výpis problematických zdrojů s @mentions |
-| `@udrzbot check server` | Detail konkrétního checku (server/webhook/nitter/queue/…) |
+| `@udrzbot check server` | Detail konkrétního checku (server/webhook/nitter/…) |
+| `@udrzbot ticho` | Zdroje, které ztichly nebo dlouho nic nevydaly |
+| `@udrzbot proč <odkaz>` | Kde příspěvek vyšel, nebo proč nevyšel |
+
+Zásahy smí jen účty z `command_listener.action_accounts`; ostatní povolené účty jen čtou:
+
+| Příkaz | Co udělá |
+|---|---|
+| `@udrzbot pozastav <zdroj> [důvod]` | Jako `manage_source.rb pause` |
+| `@udrzbot obnov <zdroj>` | Jako `manage_source.rb resume` od teď |
+| `@udrzbot spusť <zdroj>` | Zdroj se stáhne v nejbližším běhu |
+| `@udrzbot sync <zdroj>` | Srovná profil bota |
+| `@udrzbot návrhy`, `ano 3`, `ne 3` | Vyřízení návrhů |
+
+Místo ID zdroje jde napsat i jméno bota; má-li víc zdrojů, údržbot je vypíše. Provedené zásahy se zapisují do `logs/health/actions.jsonl`, otevřené návrhy do `logs/health/proposals.json`. Mazat posty ani vyřazovat zdroje údržbot neumí.
 
 ---
 

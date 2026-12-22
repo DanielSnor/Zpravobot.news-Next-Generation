@@ -589,6 +589,12 @@ tests:
     tags: [offline, processor, rss, bluesky, twitter]
     description: "Menší chyby enginu z prohlídky 12/2026: feedy, opožděné posty, vlákna, úpravy a média, evidence, adresy, krácení, filtry"
 
+  test_udrzbot_actions:
+    file: test/test_udrzbot_actions.rb
+    category: unit
+    tags: [offline, monitoring]
+    description: "Údržbot: přechodné problémy, vlny a ticho zdrojů, příkazy správce, návrhy"
+
   test_operations_details:
     file: test/test_operations_details.rb
     category: unit

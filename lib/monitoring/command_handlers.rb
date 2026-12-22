@@ -14,9 +14,15 @@
 #   heartbeat - heartbeat (status + problematické zdroje)
 #   sources   - problematické zdroje
 #   check X   - detail jednoho checku
+#   ticho     - zdroje, které ztichly
+#   proč URL  - proč příspěvek nevyšel
+# Jen pro správce (command_listener.action_accounts):
+#   pozastav, obnov, spusť, sync ZDROJ
+#   návrhy, ano N, ne N - vyřízení návrhů údržbota
 # ============================================================
 
 require_relative '../support/loggable'
+require_relative 'proposals'
 
 module Monitoring
   class CommandHandlers
@@ -30,8 +36,20 @@ module Monitoring
       'details'   => :handle_detail,
       'heartbeat' => :handle_heartbeat,
       'sources'   => :handle_sources,
-      'check'     => :handle_check
+      'check'     => :handle_check,
+      'ticho'     => :handle_silent,
+      'proc'      => :handle_why,
+      'pozastav'  => :handle_pause,
+      'obnov'     => :handle_resume,
+      'spust'     => :handle_run,
+      'sync'      => :handle_sync,
+      'navrhy'    => :handle_proposals,
+      'ano'       => :handle_yes,
+      'ne'        => :handle_no
     }.freeze
+
+    # Co něco mění, smí jen správce
+    ADMIN_COMMANDS = %w[pozastav obnov spust sync navrhy ano ne].freeze
 
     # Aliasy pro jednotlivé checky (používá příkaz 'check')
     CHECK_ALIASES = {
@@ -45,8 +63,11 @@ module Monitoring
       'sources'    => 'Problematic Sources'
     }.freeze
 
-    def initialize(config)
+    def initialize(config, actions: nil, proposals: nil)
       @config = config
+      @actions = actions
+      @proposals = proposals
+      @context = {}
       @monitor = nil
       @results = nil
     end
@@ -54,10 +75,19 @@ module Monitoring
     # Hlavní dispatch metoda
     # @param command [String] název příkazu (downcased)
     # @param args [String] argumenty
+    # @param account [String, nil] kdo příkaz poslal
+    # @param links [Array<String>] odkazy ze zprávy
+    # @param dry_run [Boolean] příkazy, které něco mění, se neprovedou
     # @return [String] text odpovědi
-    def dispatch(command, args)
+    def dispatch(command, args, account: nil, links: [], dry_run: false)
+      @context = { account: account, links: links }
+      command = without_accents(command)
       method_name = COMMANDS[command]
-      if method_name
+      if ADMIN_COMMANDS.include?(command) && !admin?(account)
+        "Příkaz '#{command}' smí jen správce."
+      elsif ADMIN_COMMANDS.include?(command) && dry_run
+        "[nanečisto] #{command} #{args}".strip
+      elsif method_name
         send(method_name, args)
       else
         handle_unknown(command)
@@ -68,7 +98,7 @@ module Monitoring
 
     # Je příkaz známý?
     def known_command?(command)
-      COMMANDS.key?(command)
+      COMMANDS.key?(without_accents(command))
     end
 
     private
@@ -95,6 +125,17 @@ module Monitoring
       lines << "  heartbeat - heartbeat (status + problematické zdroje)"
       lines << "  sources - problematické zdroje"
       lines << "  check [název] - detail jednoho checku"
+      lines << "  ticho - zdroje, které ztichly"
+      lines << "  proč [odkaz] - proč příspěvek nevyšel"
+      if admin?(@context[:account])
+        lines << ""
+        lines << "Zásahy (zdroj nebo jméno bota):"
+        lines << "  pozastav [zdroj] [důvod]"
+        lines << "  obnov [zdroj] - od teď, bez starých příspěvků"
+        lines << "  spusť [zdroj] - stáhnout v nejbližším běhu"
+        lines << "  sync [zdroj] - srovnat profil"
+        lines << "  návrhy - co čeká na odpověď; ano 3, ne 3"
+      end
       lines << ""
       lines << "Dostupné checky pro 'check':"
       lines << "  #{CHECK_ALIASES.keys.join(', ')}"
@@ -248,6 +289,93 @@ module Monitoring
       lines.join("\n")
     end
 
+    # --- Zdroje ---
+
+    def handle_silent(_args)
+      watch = SourceWatch.new(@config)
+      silent = watch.silent
+      never = watch.never_published
+      lines = [silent.empty? ? '✅ Žádný zdroj neztichl.' : "\u{1F507} Ztichlé zdroje (#{silent.size}):"]
+      silent.each { |s| lines << "  * #{SourceWatch.describe_silent(s)}" }
+      lines << '' << "Za #{SourceWatch::HISTORY_DAYS} dní nevydaly nic (#{never.size}): #{never.join(', ')}" if never.any?
+      lines.join("\n")
+    ensure
+      watch&.close
+    end
+
+    def handle_why(args)
+      url = @context[:links].first || args[%r{https?://\S+}]
+      return 'Pošlete odkaz na původní příspěvek, například: proč https://x.com/ucet/status/123' unless url
+
+      require_relative 'post_lookup'
+      PostLookup.new(@config, actions).explain(url)
+    end
+
+    def handle_pause(args)
+      with_source(args, 'pozastav') { |id, reason| actions.pause(id, reason.empty? ? 'příkaz údržbotovi' : reason, by: @context[:account]) }
+    end
+
+    def handle_resume(args)
+      with_source(args, 'obnov') { |id, _| actions.resume(id, by: @context[:account]) }
+    end
+
+    def handle_run(args)
+      with_source(args, 'spusť') { |id, _| actions.run_soon(id, by: @context[:account]) }
+    end
+
+    def handle_sync(args)
+      with_source(args, 'sync') { |id, _| actions.sync_profile(id, by: @context[:account]) }
+    end
+
+    # Příkaz musí mířit na jeden zdroj; když má bot víc zdrojů, vypíše je
+    def with_source(args, command)
+      # Zmínka se z HTML vrací jako "@ jmeno"
+      name, reason = args.to_s.gsub(/@\s+/, '@').split(/\s+/, 2)
+      return "Chybí zdroj, například: #{command} adent_twitter" unless name
+
+      found = actions.find(name)
+      case found.size
+      when 0 then "Zdroj ani bota '#{name}' neznám."
+      when 1 then yield found.first, reason.to_s
+      else "'#{name}' má víc zdrojů, vyberte jeden:\n#{found.map { |id| "  #{command} #{id}" }.join("\n")}"
+      end
+    end
+
+    # --- Návrhy ---
+
+    def handle_proposals(_args)
+      open = proposals.open
+      return 'Žádný návrh nečeká na odpověď.' if open.empty?
+
+      "Čekají na odpověď (ano 3, ne 3):\n#{open.map { |id, p| "#{id}) pozastavit #{p['source_id']}: #{p['reason']}" }.join("\n")}"
+    end
+
+    def handle_yes(args)
+      answer(args) do |proposal|
+        actions.pause(proposal['source_id'], proposal['reason'], by: @context[:account])
+      end
+    end
+
+    def handle_no(args)
+      answer(args) { |proposal| "#{proposal['source_id']} nechávám běžet." }
+    end
+
+    # Holé „ano“ platí, jen když je jasné, k čemu patří
+    def answer(args)
+      ids = args.to_s.scan(/\d+/).map(&:to_i).uniq
+      if ids.empty?
+        open = proposals.open
+        return handle_proposals(nil) unless open.size == 1
+
+        ids = open.keys
+      end
+
+      ids.map do |id|
+        proposal = proposals.take(id)
+        proposal ? yield(proposal) : "Návrh #{id} už neplatí."
+      end.join("\n")
+    end
+
     def handle_unknown(command)
       "Neznámý příkaz '#{command}'.\n\nPoužijte 'help' pro seznam příkazů."
     end
@@ -258,6 +386,27 @@ module Monitoring
     end
 
     # --- Helpers ---
+
+    def actions
+      @actions ||= begin
+        require_relative 'source_actions'
+        SourceActions.new(@config)
+      end
+    end
+
+    def proposals
+      @proposals ||= Proposals.new(@config[:health_log_dir])
+    end
+
+    # Bez nastaveného správce nesmí měnit nic nikdo
+    def admin?(account)
+      admins = Array(@config[:command_listener]&.fetch(:action_accounts, nil))
+      admins.any? { |a| a.casecmp?(account.to_s) }
+    end
+
+    def without_accents(text)
+      text.to_s.unicode_normalize(:nfd).gsub(/\p{Mn}/, '')
+    end
 
     # Formátuje detail položku do čitelného textu
     # Sub-check hash: {name: "CPU", level: :ok, message: "Load 0.37", details: {...}}

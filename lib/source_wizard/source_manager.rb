@@ -64,8 +64,9 @@ class SourceManager
   # Reaktivuje pozastavený zdroj.
   # YAML: enabled: true, odstraní pause komentáře
   # DB: disabled_at = NULL, error_count = 0, last_check = last_success = init_time
+  # @param init_time [Time, nil] Od kdy zpracovávat; bez něj se zeptá
   # @return [Boolean]
-  def resume(source_id)
+  def resume(source_id, init_time: nil)
     yaml_path = source_yaml_path(source_id)
     return false unless validate_source_exists!(yaml_path, source_id)
 
@@ -74,9 +75,11 @@ class SourceManager
       return false
     end
 
-    puts
-    puts '  Od kdy zpracovávat příspěvky po reaktivaci:'
-    init_time = ask_init_time
+    unless init_time
+      puts
+      puts '  Od kdy zpracovávat příspěvky po reaktivaci:'
+      init_time = ask_init_time
+    end
 
     with_db do |conn|
       conn.exec_params(

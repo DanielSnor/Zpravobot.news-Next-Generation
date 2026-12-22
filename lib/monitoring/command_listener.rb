@@ -17,6 +17,7 @@
 #   - Monitoring::CommandHandlers (from lib/monitoring/)
 # ============================================================
 
+require 'cgi'
 require 'json'
 require 'fileutils'
 require 'time'
@@ -137,7 +138,8 @@ module Monitoring
         log "Příkaz od #{account_acct}: '#{parsed[:command]}' args='#{parsed[:args]}'"
 
         # Dispatch
-        response_text = handlers.dispatch(parsed[:command], parsed[:args])
+        response_text = handlers.dispatch(parsed[:command], parsed[:args],
+                                          account: account_acct, links: extract_links(html_content), dry_run: dry_run)
 
         # Reply
         unless dry_run
@@ -218,7 +220,8 @@ module Monitoring
         parsed = parse_command(status['content'])
         log "Self-příkaz: '#{parsed[:command]}' args='#{parsed[:args]}'"
 
-        response_text = handlers.dispatch(parsed[:command], parsed[:args])
+        response_text = handlers.dispatch(parsed[:command], parsed[:args],
+                                          account: bot_account, links: extract_links(status['content']), dry_run: dry_run)
 
         unless dry_run
           send_self_reply(publisher, status, bot_account, response_text)
@@ -361,13 +364,20 @@ module Monitoring
 
       # Rozdělit na příkaz a argumenty
       parts = text.split(/\s+/, 2)
-      command = (parts[0] || '').downcase
+      command = (parts[0] || '').downcase.sub(/[.,!:]+\z/, '')
       args = (parts[1] || '').strip
 
       # Prázdný nebo neznámý -> help
       command = 'help' if command.empty?
 
       { command: command, args: args }
+    end
+
+    # Celé adresy odkazů: v textu je Mastodon krátí. Zmínky účtů se vynechávají.
+    # @return [Array<String>]
+    def extract_links(html_content)
+      html_content.to_s.scan(/<a\b[^>]*>/i).reject { |tag| tag.match?(/class="[^"]*\b(?:mention|hashtag)\b/) }
+                  .filter_map { |tag| tag[/\bhref="(https?:[^"]+)"/i, 1] }.map { |url| CGI.unescapeHTML(url) }
     end
 
     # ============================================================

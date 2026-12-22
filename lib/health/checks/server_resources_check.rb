@@ -4,6 +4,9 @@ require_relative '../check_result'
 
 module HealthChecks
   class ServerResourcesCheck
+    # Špičky zátěže přejdou samy, plný disk nebo došlá paměť ne
+    TRANSIENT_CHECKS = %w[CPU Swap].freeze
+
     def initialize(config)
       @config = config
     end
@@ -47,7 +50,8 @@ module HealthChecks
           level: level,
           message: problems.map { |r| "#{r.name}: #{r.message}" }.join('; '),
           details: results.map(&:to_h),
-          remediation: problems.map { |r| r.remediation }.compact.join("\n")
+          remediation: problems.map { |r| r.remediation }.compact.join("\n"),
+          transient: problems.all? { |r| TRANSIENT_CHECKS.include?(r.name) }
         )
       end
     rescue StandardError => e

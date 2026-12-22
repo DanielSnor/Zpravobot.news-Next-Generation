@@ -55,6 +55,7 @@ module HealthChecks
         CheckResult.new(
           name: 'Recurring Warnings',
           level: :critical,
+          transient: true,
           message: "#{recurring.size} opakující se warning(y)",
           details: top,
           remediation: format_remediation(recurring)
@@ -64,6 +65,7 @@ module HealthChecks
         CheckResult.new(
           name: 'Recurring Warnings',
           level: :warning,
+          transient: true,
           message: "#{recurring.size} opakující se warning(y)",
           details: top,
           remediation: format_remediation(recurring)
@@ -79,6 +81,7 @@ module HealthChecks
       CheckResult.new(
         name: 'Recurring Warnings',
         level: :warning,
+        transient: true,
         message: "Error: #{e.message}"
       )
     end

@@ -61,6 +61,7 @@ module HealthChecks
         CheckResult.new(
           name: 'Log Errors',
           level: :critical,
+          transient: true,
           message: "#{total_errors} chyb/h (#{format_details(error_details)})",
           details: error_details,
           remediation: "Vysok\u00fd po\u010det chyb!\ntail -100 #{log_dir}/runner_#{today}.log | grep -i error"
@@ -69,6 +70,7 @@ module HealthChecks
         CheckResult.new(
           name: 'Log Errors',
           level: :warning,
+          transient: true,
           message: "#{total_errors} chyb/h (#{format_details(error_details)})",
           details: error_details,
           remediation: "Zv\u00fd\u0161en\u00fd po\u010det chyb.\ngrep -i error #{log_dir}/runner_#{today}.log | tail -20"
@@ -84,6 +86,7 @@ module HealthChecks
       CheckResult.new(
         name: 'Log Errors',
         level: :warning,
+        transient: true,
         message: "Error: #{e.message}"
       )
     end
