@@ -2,7 +2,7 @@
 
 require 'net/http'
 require 'uri'
-require 'ipaddr'
+require_relative 'public_address'
 require 'resolv'
 require_relative '../support/loggable'
 
@@ -32,18 +32,7 @@ module Utils
     # SSRF protection — block requests to private/internal/special-use networks.
     # Resolved IPs are validated PŘED připojením a TCP je pinováno na ověřenou IP,
     # aby DNS rebinding mezi check a connect (TOCTOU) nemohlo přesměrovat na private cíl.
-    PRIVATE_RANGES = [
-      IPAddr.new('0.0.0.0/8'),       # "this network" včetně 0.0.0.0
-      IPAddr.new('10.0.0.0/8'),      # private (RFC 1918)
-      IPAddr.new('100.64.0.0/10'),   # CGNAT — může vést do internal cloud infrastructure
-      IPAddr.new('127.0.0.0/8'),     # loopback
-      IPAddr.new('169.254.0.0/16'),  # link-local + AWS/GCP/Azure metadata (169.254.169.254)
-      IPAddr.new('172.16.0.0/12'),   # private (RFC 1918)
-      IPAddr.new('192.168.0.0/16'), # private (RFC 1918)
-      IPAddr.new('224.0.0.0/4'),    # multicast
-      IPAddr.new('fc00::/7'),        # IPv6 ULA (zahrnuje fd00::/8)
-      IPAddr.new('fe80::/10'),       # IPv6 link-local
-    ].freeze
+    # The ranges are in Utils::PublicAddress.
 
     # Fetch og:image URL from given article URL.
     # Returns absolute og:image URL or nil on any failure (silent degradation).
@@ -142,21 +131,9 @@ module Utils
     #
     # @return [String, nil] IP adresa nebo nil pokud host nelze resolvovat / je private
     def resolve_and_validate(host)
-      ips = Resolv.getaddresses(host)
-      return nil if ips.empty?
-      return nil if ips.any? { |ip| private_ip?(ip) }
-
-      ips.find { |ip| !ip.include?(':') } || ips.first
+      PublicAddress.pick(Resolv.getaddresses(host))
     rescue Resolv::ResolvError
       nil
-    end
-
-    def private_ip?(ip_str)
-      return true if ip_str == '::1'
-      ip = IPAddr.new(ip_str)
-      PRIVATE_RANGES.any? { |range| range.include?(ip) }
-    rescue IPAddr::InvalidAddressError
-      true
     end
 
     # Extract og:image URL from HTML snippet.

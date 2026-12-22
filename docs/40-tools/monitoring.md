@@ -82,6 +82,7 @@ Podrobné CLI viz [`cli.md`](cli.md).
 | 8 | ProblematicSources | Top 10 zdrojů s opakovanými chybami nebo dlouhým výpadkem (viz [konfigurace níže](#problematické-zdroje)) |
 | 9 | RecurringWarnings | Opakující se WARN patterny v logu (normalizované) |
 | 11 | RunnerHealth | Staleness a po sobě jdoucí crashe cron runneru |
+| 12 | Nastavení zdrojů | Překlepy v názvech voleb, chybějící účet, dva zdroje se stejným feedem na stejný účet. Novou volbu je třeba přidat do `Config::SourceCheck::KNOWN` |
 
 ### Alert úrovně
 
