@@ -482,6 +482,8 @@ module Publishers
     # Example:
     #   http://xn.zpravobot.news:8080/pic/orig/media%2FXXX.jpg%3Fname%3Dsmall
     #   → https://pbs.twimg.com/media/XXX.jpg?name=small
+    #   http://xn.zpravobot.news:8080/pic/video.twimg.com%2Ftweet_video%2FXXX.mp4
+    #   → https://video.twimg.com/tweet_video/XXX.mp4
     #
     # @param url [String]
     # @return [String] Direct CDN URL, or original URL if not a Nitter proxy URL
@@ -491,7 +493,11 @@ module Publishers
 
       if (m = url.match(%r{/pic/orig/(.+)$}i) || url.match(%r{/pic/(.+)$}i))
         decoded = URI.decode_www_form_component(m[1])
-        decoded = "https://pbs.twimg.com/#{decoded}" unless decoded.start_with?('http')
+        unless decoded.start_with?('http')
+          # GIFs come with their host (video.twimg.com/tweet_video/X.mp4), images without it
+          decoded = "pbs.twimg.com/#{decoded}" unless decoded.match?(%r{\A[a-z0-9-]+\.twimg\.com/}i)
+          decoded = "https://#{decoded}"
+        end
         log "Nitter proxy → CDN: #{decoded}"
         return decoded
       end

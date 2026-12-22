@@ -306,6 +306,27 @@ test("authorization stays", true, sent_headers[0].key?('Authorization'))
 test("no key, no header", false, sent_headers[1].key?('Idempotency-Key'))
 
 # =============================================================================
+# Nitter proxy → CDN
+# =============================================================================
+section("resolve_nitter_proxy_url")
+
+saved_nitter = ENV['NITTER_INSTANCE']
+ENV['NITTER_INSTANCE'] = 'http://nitter.test:8080'
+{
+  'GIF keeps its own host' =>
+    ['/pic/video.twimg.com%2Ftweet_video%2FABC.mp4', 'https://video.twimg.com/tweet_video/ABC.mp4'],
+  'image goes to pbs.twimg.com' =>
+    ['/pic/orig/media%2FABC.jpg%3Fname%3Dsmall', 'https://pbs.twimg.com/media/ABC.jpg?name=small'],
+  'image with a host is not doubled' =>
+    ['/pic/pbs.twimg.com%2Fmedia%2FABC.jpg', 'https://pbs.twimg.com/media/ABC.jpg'],
+  'full address stays' =>
+    ['/pic/https%3A%2F%2Fvideo.twimg.com%2Fa.mp4', 'https://video.twimg.com/a.mp4']
+}.each do |name, (path, expected)|
+  test(name, expected, pub7.send(:resolve_nitter_proxy_url, "http://nitter.test:8080#{path}"))
+end
+ENV['NITTER_INSTANCE'] = saved_nitter
+
+# =============================================================================
 # Summary
 # =============================================================================
 puts
