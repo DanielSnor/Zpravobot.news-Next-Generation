@@ -172,6 +172,12 @@ ruby bin/instance_status.rb
 Bluesky posty z některých zdrojů obsahují holé domény bez protokolu (`denikn.cz/clanek`).
 `url_domain_fixes` v source YAML říká systému, pro které domény doplnit `https://`.
 
+Od prosince 2026 doplňuje `https://` engine sám (`UrlProcessor#link_bare_addresses`):
+k adresám s `www.`, s cestou (`bit.ly/abc`) a k doménám malými písmeny se známou
+koncovkou (`tnlive.sk`). Názvy jako Seznam.cz nechává být. Post, který už má odkaz
+na článek, se nemění, protože Mastodon dělá náhled z první adresy v textu.
+Seznam `url_domain_fixes` je potřeba jen pro výjimky z těchto pravidel; platí vždy.
+
 `analyze_domain_fixes.rb` tuto konfiguraci automatizuje — stáhne Mastodon profily zdrojů
 a navrhne/aplikuje `url_domain_fixes` dle `web:` pole nebo bio.
 

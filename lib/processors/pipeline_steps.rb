@@ -358,7 +358,7 @@ module Processors
 
       text = url_processor.apply_domain_fixes(text, all_fixes) if all_fixes.any?
 
-      url_processor.process_content(text)
+      url_processor.link_bare_addresses(url_processor.process_content(text))
     end
 
     private

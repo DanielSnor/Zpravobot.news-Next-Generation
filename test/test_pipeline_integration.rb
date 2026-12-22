@@ -48,6 +48,8 @@ module Processors
       @no_trim_domains = no_trim_domains
     end
 
+    def link_bare_addresses(text) = text
+
     def apply_domain_fixes(text, fixes)
       text
     end

@@ -129,6 +129,8 @@ class HtmlCleaner
       text = text.gsub(/<script\b[^>]*>.*?<\/script>/im, ' ')
       text = text.gsub(/<style\b[^>]*>.*?<\/style>/im, ' ')
 
+      text = join_split_links(text)
+
       # 2. Convert line-breaking tags to newlines
       text = text.gsub(/<(?:br|BR)\s*\/?>/, "\n")         # <br> -> newline
       text = text.gsub(/<\/(?:p|P)\s*>/i, "\n\n")        # </p> -> double newline
@@ -136,6 +138,19 @@ class HtmlCleaner
 
       # 3. Remove all remaining tags
       text.gsub(/<[^>]+>/, ' ')
+    end
+
+    # Mastodon and Truth Social cut the visible address into spans:
+    #   <a href="https://a.com/bcd"><span>https://</span><span>a.com/b</span><span>cd</span></a>
+    # Tags turn into spaces later on, so take the address from href.
+    def join_split_links(text)
+      text.gsub(%r{<a\b[^>]*?\bhref=["'](https?://[^"']+)["'][^>]*>(.*?)</a>}im) do |anchor|
+        href = Regexp.last_match(1)
+        label = Regexp.last_match(2)
+        next anchor unless label.include?('<')
+
+        label.gsub(/<[^>]+>/, '').strip == href ? href : anchor
+      end
     end
 
     # Decode all HTML entities (named and numeric)

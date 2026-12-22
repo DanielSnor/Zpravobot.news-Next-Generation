@@ -87,6 +87,29 @@ module Processors
 	# Example: "1158226-trump-chce-od-krajin-miliar…"
 	ORPHAN_SLUG_FRAGMENT_REGEX = /(?<=\s|^)\d+(?:-[a-zA-Z0-9]+){2,}[a-zA-Z0-9-]*#{ELLIPSIS_PATTERN}/i.freeze
 
+	# ==========================================================================
+	# ADDRESSES WITHOUT https:// (Mastodon makes links only of those with it)
+	# ==========================================================================
+	# TLDs a bare name is trusted with ("tnlive.sk"), and those that need a path
+	# ("bit.ly/abc") because they are also words or abbreviations.
+	BARE_TLDS = 'cz|sk|com|org|net|eu|tv|info|news|online|shop|app|io'
+	PATH_TLDS = "#{BARE_TLDS}|ai|at|be|ch|co|de|es|fm|fr|gg|gl|is|it|li|link|live|ly|me|media|nl|pl|ru|sh|store|to|ua|uk|us"
+	BARE_HOST = '(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+'
+	BARE_START = '(?<![\p{L}\p{N}@$#&=._/-])'
+	BARE_END = '(?![\p{L}\p{N}@_-]|\.[\p{L}\p{N}]|/\S)'
+
+	# "www.x.cz", "x.cz/page" in any case; "x.cz" only in lower case, "Seznam.cz" is a name
+	BARE_ADDRESS_REGEX = %r{
+	  #{BARE_START}(?:
+		(?i:www\.#{BARE_HOST}[a-z]{2,}(?:/[^\s…]*+(?!…))?#{BARE_END}) |
+		(?i:#{BARE_HOST}(?:#{PATH_TLDS})/[\p{L}\p{N}][^\s…]*+)(?!…) |
+		(?=[a-z0-9.-]*[a-z][a-z0-9-]*\.[a-z]+#{BARE_END})#{BARE_HOST}(?:#{BARE_TLDS})/?#{BARE_END}
+	  )
+	}x.freeze
+
+	# Links that say nothing in a preview, so another address may come before them
+	NO_PREVIEW_REGEX = %r{\Ahttps?://(?:[a-z0-9-]+\.)*(?:facebook|instagram|threads|twitter|x)\.(?:com|net)(?:[/?]|\z)}i.freeze
+
 	def initialize(no_trim_domains: nil, config: nil, domain_rewrites: nil)
 	  @no_trim_domains = no_trim_domains || load_from_config(config) || DEFAULT_NO_TRIM_DOMAINS
 	  @no_trim_domains = @no_trim_domains.map(&:downcase)
@@ -367,6 +390,22 @@ module Processors
 	  end
 	  
 	  result
+	end
+
+	# Prepend https:// to addresses written without it.
+	# Mastodon previews the first link of a post, so a post that already has a link
+	# worth a preview (an article) stays as it is.
+	# @param text [String]
+	# @return [String]
+	def link_bare_addresses(text)
+	  return text if text.nil? || text.empty?
+
+	  return text if text.scan(URL_REGEX).any? { |url| !url.match?(NO_PREVIEW_REGEX) }
+
+	  # Existing links are matched first and stay untouched
+	  text.gsub(/#{URL_REGEX}|#{BARE_ADDRESS_REGEX}/) do |match|
+		match.match?(%r{\Ahttps?://}i) ? match : "https://#{match}"
+	  end
 	end
 
 	private

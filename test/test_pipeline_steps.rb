@@ -288,6 +288,10 @@ test_no_error("UrlProcessingStep initializes") do
   Processors::UrlProcessingStep.new(MockConfigLoader.new)
 end
 
+require_relative '../lib/processors/url_processor'
+test("UrlProcessingStep links an address without https://", 'Viac na https://tnlive.sk',
+     Processors::UrlProcessingStep.new(MockConfigLoader.new).call('Viac na tnlive.sk', {}))
+
 # =============================================================================
 # 6. MediaEnrichmentStep
 # =============================================================================
