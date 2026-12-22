@@ -488,6 +488,13 @@ tests:
     exit_code_reliable: true
     description: "Cleanup: rotation of undated logs, pruning of expired profile image cache"
 
+  test_shared_connections:
+    file: test/test_shared_connections.rb
+    category: unit
+    tags: [offline, util]
+    exit_code_reliable: true
+    description: "Shared database connection parameters and publisher of a source"
+
   test_sync_lock:
     file: test/test_sync_lock.rb
     category: unit

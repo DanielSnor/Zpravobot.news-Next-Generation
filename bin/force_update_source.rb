@@ -19,23 +19,6 @@
 require 'pg'
 require_relative '../lib/utils/database_helpers'
 
-# Detekce Cloudron nebo lokální databáze
-def get_connection
-  if ENV['CLOUDRON_POSTGRESQL_URL']
-    PG.connect(ENV['CLOUDRON_POSTGRESQL_URL'])
-  elsif ENV['DATABASE_URL']
-    PG.connect(ENV['DATABASE_URL'])
-  else
-    PG.connect(
-      host: ENV.fetch('ZPRAVOBOT_DB_HOST', 'localhost'),
-      port: ENV.fetch('ZPRAVOBOT_DB_PORT', 5432).to_i,
-      dbname: ENV.fetch('ZPRAVOBOT_DB_NAME', 'zpravobot'),
-      user: ENV.fetch('ZPRAVOBOT_DB_USER', 'zpravobot_app'),
-      password: ENV['ZPRAVOBOT_DB_PASSWORD']
-    )
-  end
-end
-
 def force_update(conn, source_id)
   schema = ENV.fetch('ZPRAVOBOT_SCHEMA', 'zpravobot')
   DatabaseHelpers.validate_schema!(schema)
@@ -88,7 +71,7 @@ if ARGV.empty?
 end
 
 begin
-  conn = get_connection
+  conn = DatabaseHelpers.connect
   puts "🔌 Připojeno k databázi"
   puts
   

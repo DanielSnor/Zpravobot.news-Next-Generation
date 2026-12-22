@@ -38,6 +38,7 @@ require_relative '../models/media'
 require_relative '../utils/http_client'
 require_relative 'twitter_thread_processor'
 require_relative 'post_processor'
+require_relative '../publishers/source_publisher'
 
 module Processors
   class TwitterTweetProcessor
@@ -274,26 +275,8 @@ module Processors
       )
     end
 
-    # Sestav MastodonPublisher pro daný source
-    # Mirroruje logiku PostProcessor#get_publisher
     def build_publisher(source_config)
-      account_id = source_config.dig(:target, :mastodon_account)
-
-      # Direct token (z Orchestratoru) má přednost před config_loader
-      token = source_config[:_mastodon_token]
-      unless token
-        account_creds = @config_loader.mastodon_credentials(account_id)
-        token = account_creds[:token]
-      end
-
-      instance_url = source_config.dig(:target, :mastodon_instance) ||
-                     source_config.dig(:mastodon, :instance) ||
-                     @config_loader.load_global_config.dig(:mastodon, :instance)
-
-      Publishers::MastodonPublisher.new(
-        instance_url: instance_url,
-        access_token: token
-      )
+      Publishers::SourcePublisher.build(source_config, @config_loader)
     end
 
     # Nitter carries no alt text for videos; the tweet text stands in.

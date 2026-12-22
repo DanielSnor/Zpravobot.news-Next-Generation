@@ -22,6 +22,7 @@ require_relative '../formatters/quote_block'
 require 'digest'
 require_relative '../support/loggable'
 require_relative '../errors'
+require_relative '../publishers/source_publisher'
 require_relative 'pipeline_steps'
 
 require_relative 'media_dedup'
@@ -170,31 +171,8 @@ module Processors
         # :publish_new continues below
       end
 
-      # Steps 3–4: Format + apply content replacements
-      @format_step.call(ctx)
-      formatted_text = ctx.formatted_text
-
-      # Step 4.5: Mark source-side truncation.
-      # Adds `…` and sets force_read_more so the formatter appends a read-more URL.
-      # Runs BEFORE process_content so trim does not interact with the marker.
-      formatted_text = mark_source_truncation(formatted_text, post, source_config)
-
-      # Step 5: Process content (trim, normalize)
-      fallback_url_for_trim = build_trim_fallback_url(post, source_config)
-      processed_text = process_content(formatted_text, source_config, fallback_url: fallback_url_for_trim)
-
-      # Step 6: Process URLs
-      processed_text = @url_step.call(processed_text, source_config)
-
-      # Step 6.5: Re-trim if URL processing grew the text past the hard instance limit.
-      # url_step applies apply_domain_fixes (prepends https:// to bare domains listed in
-      # processing.url_domain_fixes), which can push the final text past truncation.max_length.
-      # Re-running process_content is idempotent: already-trimmed text stays put, and any
-      # trailing URL is preserved via the existing suffix-extraction regex.
-      processed_text = enforce_hard_limit(processed_text, source_config, fallback_url: fallback_url_for_trim)
-
-      # Callback for verbose logging
-      options[:on_final]&.call(processed_text)
+      # Steps 3–6.5: Final text
+      processed_text = compose_text(ctx)
 
       # Steps 6b-6d: Video dedup, OGP fetch, link card thumbnail
       enrich_result = @media_enrich_step.call(post, source_id, post_id, processed_text, source_config)
@@ -231,15 +209,7 @@ module Processors
       # Step 9: Mark as published
       mastodon_id = publish_result[:mastodon_id]
       mark_published(source_id, post, mastodon_id)
-
-      # Add to edit buffer for future edit detection
-      if @edit_step.enabled?(platform) && mastodon_id
-        begin
-          @edit_step.add_to_buffer(source_id, post, mastodon_id)
-        rescue StandardError => e
-          log_warn("[EditBuffer] Failed to add: #{e.message}")
-        end
-      end
+      remember_for_edits(source_id, post, mastodon_id) if @edit_step.enabled?(platform) && mastodon_id
 
       # Step 9b: Store video fingerprint after successful publication.
       # Only stored when phash is available — records without phash can never trigger dedup.
@@ -309,24 +279,56 @@ module Processors
       fallback
     end
 
+    # Let the edit detector find this post when an edited version arrives
+    def remember_for_edits(source_id, post, mastodon_id)
+      @edit_step.add_to_buffer(source_id, post, mastodon_id)
+    rescue StandardError => e
+      log_warn("[EditBuffer] Failed to add: #{e.message}")
+    end
+
+    # Steps 3–6.5: the text as it goes to Mastodon, the same for a new post and an edit
+    # @param ctx [ProcessingContext]
+    # @return [String]
+    def compose_text(ctx)
+      source_config = ctx.source_config
+
+      # Steps 3–4: Format + apply content replacements
+      @format_step.call(ctx)
+
+      # Step 4.5: Mark source-side truncation.
+      # Adds `…` and sets force_read_more so the formatter appends a read-more URL.
+      # Runs BEFORE process_content so trim does not interact with the marker.
+      text = mark_source_truncation(ctx.formatted_text, ctx.post, source_config)
+
+      # Step 5: Process content (trim, normalize)
+      fallback_url = build_trim_fallback_url(ctx.post, source_config)
+      text = process_content(text, source_config, fallback_url: fallback_url)
+
+      # Step 6: Process URLs
+      text = @url_step.call(text, source_config)
+
+      # Step 6.5: Re-trim if URL processing grew the text past the hard instance limit.
+      # url_step applies apply_domain_fixes (prepends https:// to bare domains listed in
+      # processing.url_domain_fixes), which can push the final text past truncation.max_length.
+      # Re-running process_content is idempotent: already-trimmed text stays put, and any
+      # trailing URL is preserved via the existing suffix-extraction regex.
+      text = enforce_hard_limit(text, source_config, fallback_url: fallback_url)
+
+      # Callback for verbose logging
+      ctx.options[:on_final]&.call(text)
+      text
+    end
+
     # Process post as update to existing Mastodon status
     def process_as_update(post, source_config, edit_result, options)
       source_id = source_config[:id]
       mastodon_id = edit_result[:mastodon_id]
 
-      # Format the new text (Steps 3–4)
       update_ctx = ProcessingContext.new(
         post: post, source_config: source_config, options: options,
         source_id: source_id, post_id: mastodon_id, platform: source_config[:platform]
       )
-      @format_step.call(update_ctx)
-      formatted_text = update_ctx.formatted_text
-      formatted_text = mark_source_truncation(formatted_text, post, source_config)
-      fallback_url_for_trim = build_trim_fallback_url(post, source_config)
-      processed_text = process_content(formatted_text, source_config, fallback_url: fallback_url_for_trim)
-      processed_text = @url_step.call(processed_text, source_config)
-      processed_text = enforce_hard_limit(processed_text, source_config, fallback_url: fallback_url_for_trim)
-      options[:on_final]&.call(processed_text)
+      processed_text = compose_text(update_ctx)
 
       if @dry_run
         log_info("[#{source_id}] DRY RUN - would update #{mastodon_id}: #{processed_text[0..100]}...")
@@ -343,12 +345,7 @@ module Processors
         @state_manager.mark_updated(mastodon_id, post.id, new_post_url: post.url)
         @state_manager.log_publish(source_id, post_id: post.id, post_url: post.url, mastodon_status_id: mastodon_id)
 
-        # Update edit buffer with new version
-        begin
-          @edit_step.add_to_buffer(source_id, post, mastodon_id)
-        rescue StandardError => e
-          log_warn("[EditBuffer] Failed to add: #{e.message}")
-        end
+        remember_for_edits(source_id, post, mastodon_id)
 
         log_info("[#{source_id}] Updated: #{mastodon_id}")
         Result.new(status: :published, mastodon_id: mastodon_id)
@@ -371,11 +368,7 @@ module Processors
         if publish_result[:success]
           new_mastodon_id = publish_result[:mastodon_id]
           mark_published(source_id, post, new_mastodon_id)
-          begin
-            @edit_step.add_to_buffer(source_id, post, new_mastodon_id)
-          rescue StandardError => e
-            log_warn("[EditBuffer] Failed to add: #{e.message}")
-          end
+          remember_for_edits(source_id, post, new_mastodon_id)
           log_info("[#{source_id}] Published (fallback): #{new_mastodon_id}")
           Result.new(status: :published, mastodon_id: new_mastodon_id)
         else
@@ -654,14 +647,7 @@ module Processors
         # Přidej odkaz na originál (pokud ho formatter již nepřidal).
         # Použij rewritten URL (xcancel.com pro Twitter) — stejnou jakou formatter vložil
         # do textu — aby dedup check text.include?(url) správně fungoval.
-        video_url_already_added = post.raw.is_a?(Hash) && post.raw[:video_url_added]
-        raw_url = post.url.to_s
-        url     = build_trim_fallback_url(post, source_config) || raw_url
-        unless video_url_already_added || url.empty? ||
-               text.include?(url) || (!raw_url.empty? && raw_url != url && text.include?(raw_url))
-          video_prefix = source_config.dig(:formatting, :prefix_video) || '🎬'
-          text = enforce_hard_limit("#{text}\n#{video_prefix} #{url}", source_config)
-        end
+        text = add_video_link(text, post, source_config)
       end
 
       # Skip posts with no text and no media — nothing to publish, mark as skipped so runner doesn't retry.
@@ -677,15 +663,7 @@ module Processors
                                (has_real_video || post.media.any? { |m| m.type == 'video_thumbnail' }) &&
                                post.media.none? { |m| m.type == 'video' }
       if still_instead_of_video
-        video_url_already_added_th = post.raw.is_a?(Hash) && post.raw[:video_url_added]
-        raw_url_th = post.url.to_s
-        url_th = build_trim_fallback_url(post, source_config) || raw_url_th
-        unless video_url_already_added_th || url_th.empty? ||
-               text.to_s.include?(url_th) || (!raw_url_th.empty? && raw_url_th != url_th && text.to_s.include?(raw_url_th))
-          video_prefix = source_config.dig(:formatting, :prefix_video) || '🎬'
-          # A bot on a 500-char instance must still fit after the link is added
-          text = enforce_hard_limit("#{text}\n#{video_prefix} #{url_th}", source_config)
-        end
+        text = add_video_link(text, post, source_config)
       end
 
       # Profile card blocker: pokud text obsahuje mention ale nemáme žádná média,
@@ -725,6 +703,19 @@ module Processors
       raise
     rescue StandardError => e
       { success: false, error: e.message }
+    end
+
+    # Link to the original of a video that did not go up, unless the text has it already
+    def add_video_link(text, post, source_config)
+      return text if post.raw.is_a?(Hash) && post.raw[:video_url_added]
+
+      raw_url = post.url.to_s
+      url     = build_trim_fallback_url(post, source_config) || raw_url
+      return text if url.empty? || [url, raw_url].any? { |u| !u.empty? && text.to_s.include?(u) }
+
+      video_prefix = source_config.dig(:formatting, :prefix_video) || '🎬'
+      # A bot on a 500-char instance must still fit after the link is added
+      enforce_hard_limit("#{text}\n#{video_prefix} #{url}", source_config)
     end
 
     def upload_media(publisher, post, video_data_cache: nil, max_size: nil)
@@ -782,25 +773,7 @@ module Processors
     def get_publisher(source_config)
       account_id = source_config.dig(:target, :mastodon_account)
 
-      @publishers[account_id] ||= begin
-        # Try direct token first (from Orchestrator)
-        token = source_config[:_mastodon_token]
-
-        # Fall back to config_loader (caller without a pre-resolved token)
-        unless token
-          account_creds = @config_loader.mastodon_credentials(account_id)
-          token = account_creds[:token]
-        end
-
-        instance_url = source_config.dig(:target, :mastodon_instance) ||
-                       source_config.dig(:mastodon, :instance) ||
-                       @config_loader.load_global_config.dig(:mastodon, :instance)
-
-        Publishers::MastodonPublisher.new(
-          instance_url: instance_url,
-          access_token: token
-        )
-      end
+      @publishers[account_id] ||= Publishers::SourcePublisher.build(source_config, @config_loader)
     end
 
     # ============================================

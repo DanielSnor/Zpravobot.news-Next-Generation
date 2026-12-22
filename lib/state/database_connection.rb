@@ -22,18 +22,8 @@ module State
         { conninfo: url }
       elsif host
         { host: host, port: port, dbname: dbname, user: user, password: password }.compact
-      elsif ENV['CLOUDRON_POSTGRESQL_URL']
-        { conninfo: ENV['CLOUDRON_POSTGRESQL_URL'] }
-      elsif ENV['DATABASE_URL']
-        { conninfo: ENV['DATABASE_URL'] }
       else
-        {
-          host: ENV.fetch('ZPRAVOBOT_DB_HOST', 'localhost'),
-          port: ENV.fetch('ZPRAVOBOT_DB_PORT', 5432).to_i,
-          dbname: ENV.fetch('ZPRAVOBOT_DB_NAME', 'zpravobot'),
-          user: ENV.fetch('ZPRAVOBOT_DB_USER', 'zpravobot_app'),
-          password: ENV['ZPRAVOBOT_DB_PASSWORD']
-        }.compact
+        DatabaseHelpers.connection_params
       end
       @conn = nil
     end
@@ -41,11 +31,7 @@ module State
     def connect
       return @conn if @conn && !@conn.finished?
 
-      if @connection_params[:conninfo]
-        @conn = PG.connect(@connection_params[:conninfo])
-      else
-        @conn = PG.connect(**@connection_params)
-      end
+      @conn = DatabaseHelpers.connect(@connection_params)
 
       DatabaseHelpers.validate_schema!(@schema)
       @conn.exec("SET search_path TO #{@schema}")

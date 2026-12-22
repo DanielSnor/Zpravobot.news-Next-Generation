@@ -270,13 +270,6 @@ module Broadcast
       global = @config_loader.load_global_config
       default_instance = global.dig(:mastodon, :instance)
 
-      # 1. ENV override (same convention as CredentialsResolver)
-      env_token = ENV["ZBNW_MASTODON_TOKEN_#{account_id.upcase}"]
-      if env_token && !env_token.empty?
-        return [env_token, default_instance]
-      end
-
-      # 2. mastodon_accounts.yml
       creds = @config_loader.mastodon_credentials(account_id)
       instance = creds[:instance] || default_instance
       [creds[:token], instance]
