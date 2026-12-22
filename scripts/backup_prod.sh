@@ -91,6 +91,7 @@ if ! tar -czf "$BACKUP_FILE" \
     --exclude='./logs' \
     --exclude='./tmp' \
     --exclude='./.git' \
+    --exclude='env.sh' \
     bin/ \
     lib/ \
     scripts/ \
@@ -98,6 +99,8 @@ if ! tar -czf "$BACKUP_FILE" \
     config/global.yml \
     config/test_catalog.yml \
     config/broadcast.yml \
+    config/health_monitor.yml \
+    Gemfile* \
     db/ \
     docs/ \
     test/ \

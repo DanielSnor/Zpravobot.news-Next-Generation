@@ -20,6 +20,12 @@ module Webhook
       filename
     end
 
+    # @return [Boolean] the post is in the queue or has gone through it. Mastodon
+    #   delivers a webhook again when it does not get the answer in time.
+    def known?(dir:, prefix:, id:)
+      Dir.glob(File.join(dir, '*', "*_#{prefix}_#{sanitize(id, 30)}.json")).any?
+    end
+
     # Sanitize a string for use as a filename segment.
     def sanitize(str, max_len = 100)
       str.to_s.gsub(/[^a-zA-Z0-9_.-]/, '_')[0...max_len]

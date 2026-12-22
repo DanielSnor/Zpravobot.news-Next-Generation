@@ -57,12 +57,12 @@ module Trending
       new_trends = filter_new(trends, state)
 
       if new_trends.empty?
-        update_check_time(state)
+        update_check_time(state) unless @dry_run
         return { checked: trends.size, posted: 0 }
       end
 
       posted = publish_quotes(new_trends, state)
-      save_state(state)
+      save_state(state) unless @dry_run
       { checked: trends.size, posted: posted }
     end
 
@@ -229,7 +229,6 @@ module Trending
           status_text = build_status_text(trend)
           puts "  [DRY RUN] Would quote #{trend['id']}: #{url}"
           puts "  [DRY RUN] Status text:\n#{status_text.gsub(/^/, '    ')}"
-          state['announced_ids'] << trend['id']
           posted += 1
           next
         end
@@ -238,6 +237,7 @@ module Trending
         if result
           state['announced_ids'] << trend['id']
           state['last_post_at'] = Time.now.iso8601
+          save_state(state) # an error at the next one must not repeat this one
           posted += 1
           publish_trend_to_bluesky(trend)
         end

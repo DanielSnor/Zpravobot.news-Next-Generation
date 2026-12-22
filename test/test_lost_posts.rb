@@ -76,6 +76,8 @@ class MemoryState
   def log_fetch(*, **) = nil
   def log_publish_failure(*, **) = nil
   def publish_failing_for(_id, post_id) = @failing.include?(post_id) ? 60.0 : nil
+  def published?(_id, post_id) = @published.include?(post_id)
+  def skipped_recently?(_id, _post_id) = false
   def twitter_seen_any?(_id) = @seen.any?
   def twitter_seen_ids(_id, ids) = Set.new(ids.map(&:to_s)) & @seen
   def touch_twitter_seen(_id, ids) = @seen.merge(ids.map(&:to_s))
@@ -192,7 +194,7 @@ def snowflake(time) = (((time.to_f * 1000).to_i - 1_288_834_974_657) << 22).to_s
 
 chain_state = Object.new
 def chain_state.find_by_post_id(_source, _id) = nil
-threads = Processors::TwitterThreadProcessor.new(state_manager: chain_state, twitter_adapter: nil, publisher: nil,
+threads = Processors::TwitterThreadProcessor.new(state_manager: chain_state, twitter_adapter: nil, publish_post: nil,
                                                  nitter_instance: 'https://nitter.example.com')
 chain_published = []
 threads.define_singleton_method(:publish_chain_tweet) { |_s, _h, id, _r| chain_published << id; "m#{id}" }

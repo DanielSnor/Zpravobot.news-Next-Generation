@@ -199,8 +199,11 @@ module Catalog
       return '' if text.to_s.strip.empty?
 
       html = CGI.escapeHTML(text)
-      html = html.gsub(%r{https?://[^\s<]+}) do |url|
-        %(<a href="#{url}" rel="nofollow noopener" target="_blank">#{url}</a>)
+      html = html.gsub(%r{https?://[^\s<]+}) do |match|
+        # The punctuation of the sentence is not a part of the address
+        url = match.sub(/(?:[.,;:!?]|&quot;|&#39;)+\z/, '')
+        url = url.chop.sub(/[.,;:!?]+\z/, '') while url.end_with?(')') && url.count(')') > url.count('(')
+        %(<a href="#{url}" rel="nofollow noopener" target="_blank">#{url}</a>#{match[url.length..]})
       end
       html = html.gsub(/(^|\s)#(\p{L}[\p{L}\p{N}_]*)/) do
         pre  = Regexp.last_match(1)

@@ -201,6 +201,15 @@ else
 fi
 echo ""
 
+# 11. config/health_monitor.yml
+echo -e "${CYAN}=== config/health_monitor.yml ===${NC}"
+if [ -f "$TEST_DIR/config/health_monitor.yml" ]; then
+    copy_file "$TEST_DIR/config/health_monitor.yml" "$PROD_DIR/config/" "config/health_monitor.yml"
+else
+    echo -e "  ${YELLOW}⭐${NC} config/health_monitor.yml (neexistuje)"
+fi
+echo ""
+
 # ============================================================
 # DATABÁZE
 # ============================================================

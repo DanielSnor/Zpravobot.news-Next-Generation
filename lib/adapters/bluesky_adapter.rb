@@ -556,12 +556,16 @@ module Adapters
     end
     
     def extract_video(embed)
-      [Media.new(
+      video = Media.new(
         type: :video,
         url: embed['playlist'],  # HLS playlist URL
         thumbnail_url: embed['thumbnail'],
         alt_text: embed['alt']
-      )]
+      )
+      return [video] if embed['thumbnail'].to_s.empty?
+
+      # Mastodon cannot take the playlist; the post goes out with this frame and a link
+      [video, Media.new(type: :video_thumbnail, url: embed['thumbnail'], alt_text: embed['alt'])]
     end
     
     def extract_link_card(embed)

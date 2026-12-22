@@ -17,8 +17,14 @@
 #   filter.has_required?(text)     # => true/false  
 #   filter.apply_replacements(text) # => modified text
 
+require 'set'
+require_relative '../logging'
+
 module Processors
   class ContentFilter
+    # Each is reported once per run, filters are built for every post
+    INVALID_PATTERNS = Set.new
+
     CAMEL_TO_SNAKE = {
       contentRegex: :content_regex,
       usernameRegex: :username_regex,
@@ -276,7 +282,9 @@ module Processors
     # Sdíleno mezi precompile (init time) a match fallback (per call).
     def compile_regex(pattern, options)
       Regexp.new(pattern.to_s, options)
-    rescue RegexpError
+    rescue RegexpError => e
+      # Without this a mistyped rule just silently does nothing
+      Logging.warn("[ContentFilter] Invalid pattern #{pattern.inspect}: #{e.message}") if INVALID_PATTERNS.add?(pattern.to_s)
       nil
     end
 

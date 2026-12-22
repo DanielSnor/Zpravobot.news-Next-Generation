@@ -116,23 +116,24 @@ if __FILE__ == $PROGRAM_NAME
     state_manager = AlertStateManager.new(state_file)
     analysis = state_manager.analyze(results)
 
+    # An alert that was not delivered is not remembered, the next run sends it again
     if analysis[:should_alert]
       if status == :ok && analysis[:resolved].any?
         # Vše vyřešeno
         content = monitor.format_all_resolved(analysis)
-        monitor.post_to_mastodon(content, visibility: config[:alert_visibility])
-        state_manager.clear_state
+        sent = monitor.post_to_mastodon(content, visibility: config[:alert_visibility])
+        state_manager.clear_state if sent
       elsif analysis[:new].any? || analysis[:persisting].any?
         # Nové nebo přetrvávající problémy (může obsahovat i resolved)
         content = monitor.format_smart_alert(results, analysis)
-        monitor.post_to_mastodon(content, visibility: config[:alert_visibility])
-        state_manager.update_state(results, analysis)
+        sent = monitor.post_to_mastodon(content, visibility: config[:alert_visibility])
+        state_manager.update_state(results, analysis) if sent
       elsif analysis[:resolved].any?
         # Jen resolved problémy, ale status != :ok
         # (přetrvávající problémy existují, ale interval nevypršel)
         content = monitor.format_smart_alert(results, analysis)
-        monitor.post_to_mastodon(content, visibility: config[:alert_visibility])
-        state_manager.update_state(results, analysis)
+        sent = monitor.post_to_mastodon(content, visibility: config[:alert_visibility])
+        state_manager.update_state(results, analysis) if sent
       end
     else
       # Žádný alert, ale aktualizovat stav

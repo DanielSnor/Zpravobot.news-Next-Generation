@@ -322,7 +322,7 @@ runner_log_files.each do |path|
     next unless in_window?(line, window_from, window_to)
 
     case line
-    when /\[Runner\] Run complete:.*\bpublished: (\d+).*\berrors: (\d+)/
+    when /\[Runner\] (?:Run|Platform) complete:.*\bpublished: (\d+).*\berrors: (\d+)/
       runner_published_total += $1.to_i
       runner_errors_total    += $2.to_i
 

@@ -80,7 +80,7 @@ module Monitoring
       if state['last_notification_id'].nil? && notifications.any?
         highest_id = notifications.last['id']
         log "První spuštění: nastavuji cursor na #{highest_id}, přeskakuji #{notifications.size} historických mentions."
-        save_state({ 'last_notification_id' => highest_id, 'last_run_at' => Time.now.iso8601 })
+        merge_state('last_notification_id' => highest_id, 'last_run_at' => Time.now.iso8601)
         return
       end
 
@@ -153,10 +153,7 @@ module Monitoring
 
       # Uložit nový cursor
       if highest_id && highest_id != state['last_notification_id']
-        save_state({
-          'last_notification_id' => highest_id,
-          'last_run_at' => Time.now.iso8601
-        })
+        merge_state('last_notification_id' => highest_id, 'last_run_at' => Time.now.iso8601)
       end
 
       log "Hotovo."
@@ -381,12 +378,9 @@ module Monitoring
       status_id = notification.dig('status', 'id')
       visibility = @listener_config[:response_visibility] || 'direct'
 
-      # Přidat mention na začátek
-      mention = "@#{account_acct}"
-      full_text = "#{mention} #{response_text}"
-
-      # Split na chunky pokud příliš dlouhé
-      chunks = split_response(full_text)
+      # Zmínka patří do každého dílu: bez ní by soukromý post adresát nedostal
+      mention = "@#{account_acct} "
+      chunks = split_response(response_text, MAX_RESPONSE_LENGTH - mention.length).map { |chunk| mention + chunk }
 
       reply_to_id = status_id
 
@@ -417,15 +411,15 @@ module Monitoring
       log "Chyba při rate limit odpovědi: #{e.message}", level: :warn
     end
 
-    def split_response(text)
-      return [text] if text.length <= MAX_RESPONSE_LENGTH
+    def split_response(text, limit = MAX_RESPONSE_LENGTH)
+      return [text] if text.length <= limit
 
       chunks = []
       remaining = text
       continuation = "\n\n[...pokračování]"
-      target_length = MAX_RESPONSE_LENGTH - continuation.length
+      target_length = limit - continuation.length
 
-      while remaining.length > MAX_RESPONSE_LENGTH
+      while remaining.length > limit
         # Najít vhodné místo pro rozdělení
         split_point = remaining.rindex("\n\n", target_length)
         split_point ||= remaining.rindex("\n", target_length)

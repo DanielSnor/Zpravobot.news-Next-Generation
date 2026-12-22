@@ -101,6 +101,8 @@ module Reporting
       unless new_ids.empty?
         posts = format_new_posts(new_ids, accounts)
         publish_thread(posts)
+        # When the second thread fails, this one must not come out again tomorrow
+        save_snapshot(snapshot | new_ids)
         posts_published += posts.size
       end
 
@@ -184,7 +186,7 @@ module Reporting
           accounts[current_id] = { categories: [], instance: nil, token: nil }
         elsif current_id
           if (m = line.match(/^\s+categories:\s*\[(.+)\]/))
-            accounts[current_id][:categories] = m[1].split(',').map(&:strip)
+            accounts[current_id][:categories] = m[1].split(',').map { |c| c.strip.gsub(/\A["']|["']\z/, '') }
           elsif (m = line.match(/^\s+instance:\s*(.+)/))
             raw = m[1].strip.gsub(/\A["']|["']\z/, '')
             # Extrahuj jen hostname

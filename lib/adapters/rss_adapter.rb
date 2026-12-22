@@ -13,6 +13,7 @@
 require 'rss'
 require 'net/http'
 require 'uri'
+require 'digest'
 require 'rexml/document'
 require_relative 'base_adapter'
 require_relative '../utils/html_cleaner'
@@ -22,6 +23,7 @@ module Adapters
   class RssAdapter < BaseAdapter
     USER_AGENT = 'Mozilla/5.0 (compatible; zpravobot/1.0; +https://zpravobot.news)'
     MAX_REDIRECTS = 5
+    MAX_ID_LENGTH = 255
     REDIRECT_CODES = %w[301 302 307 308].freeze
 
     def platform
@@ -48,6 +50,7 @@ module Adapters
       # Get entries - handle both RSS 2.0 (channel.item) and Atom (entries)
       entries = get_feed_entries(feed)
       log "Found #{entries.count} total entries"
+      @undated_times = undated_times(entries)
       
       # Filter by date if specified
       if since
@@ -57,6 +60,9 @@ module Adapters
       
       # Convert to Post objects
       posts = entries.map { |entry| entry_to_post(feed, entry) }
+      # Without an ID the item could not be told from the others nor remembered as published
+      posts, nameless = posts.partition(&:id)
+      log "Skipping #{nameless.count} entries with neither an ID nor a link", level: :warn if nameless.any?
       
       log "Successfully converted #{posts.count} posts", level: :success
       posts
@@ -123,7 +129,7 @@ module Adapters
           log "Followed to final URL: #{current_url}", level: :success
         end
 
-        return yield StringIO.new(response.body.force_encoding('UTF-8'))
+        return yield StringIO.new(to_utf8(response.body))
       end
 
       log "Too many redirects (#{MAX_REDIRECTS}) for #{url}", level: :error
@@ -137,6 +143,22 @@ module Adapters
       # mění se JEN úroveň téhle jedné hlášky.
       log "Fetch error for #{url}: #{e.message}", level: :warn
       raise
+    end
+
+    # The feed says in its XML declaration when it is not in UTF-8 (windows-1250).
+    # A body that is valid UTF-8 is left alone whatever it says.
+    def to_utf8(body)
+      text = body.dup.force_encoding('UTF-8')
+      return text if text.valid_encoding?
+
+      declared = body.b[/\A[^<]{0,8}<\?xml[^>]*encoding=["']([\w.-]+)["']/n, 1]
+      encoding = declared && Encoding.find(declared)
+      return text if encoding.nil? || encoding == Encoding::UTF_8
+
+      body.dup.force_encoding(encoding).encode('UTF-8', invalid: :replace, undef: :replace)
+          .sub(/(<\?xml[^>]*encoding=["'])[\w.-]+/) { "#{$1}UTF-8" }
+    rescue ArgumentError, EncodingError
+      text
     end
 
     def parse_feed(url)
@@ -155,7 +177,8 @@ module Adapters
         @media_content_map = extract_media_content_map(content)
 
         # Parse with RSS library (supports both RSS and Atom)
-        RSS::Parser.parse(content, false) # false = don't validate
+        # nil = well-formed XML that is no feed (an XHTML error page)
+        RSS::Parser.parse(content, false) || raise("Not a feed: #{content.strip[0, 60].inspect}")
       end
     rescue RSS::Error => e
       log "RSS parsing error: #{e.message}", level: :error
@@ -229,14 +252,19 @@ module Adapters
     end
 
     # Extract entry ID (prefer GUID, fallback to link)
+    # @return [String, nil] nil = the entry has neither
     def entry_id(entry)
-      if entry.respond_to?(:id) && entry.id
-        entry.id.content || entry.id
+      own = if entry.respond_to?(:id) && entry.id
+        entry.id.content
       elsif entry.respond_to?(:guid) && entry.guid
-        entry.guid.content || entry.guid
-      else
-        entry_link(entry)
+        entry.guid.content
       end
+      id = [own, entry_link(entry)].map(&:to_s).find { |candidate| !candidate.strip.empty? }
+      return id if id.nil? || id.length <= MAX_ID_LENGTH
+
+      # published_posts.post_id is VARCHAR(255); an ID that does not fit was never
+      # remembered and its post came out again every hour
+      "#{id[0, MAX_ID_LENGTH - 65]}##{Digest::SHA256.hexdigest(id)}"
     end
 
     # Extract entry link/URL
@@ -245,9 +273,8 @@ module Adapters
     # The Ruby rss gem overwrites the first link with the second, returning "".
     # Fall back to GUID in that case, as it typically contains the article URL.
     def entry_link(entry)
-      link = if entry.respond_to?(:link) && entry.link
-        entry.link.respond_to?(:href) ? entry.link.href : entry.link
-      end
+      link = main_link(entry)
+      link = link.href if link.respond_to?(:href)
       return link if link && !link.empty?
 
       # Fallback: use GUID if it looks like a URL
@@ -257,6 +284,12 @@ module Adapters
       end
 
       nil
+    end
+
+    # An Atom entry may list links to comments or attachments before the article
+    def main_link(entry)
+      links = entry.respond_to?(:links) ? Array(entry.links).select { |l| l.respond_to?(:rel) } : []
+      links.find { |l| l.rel.nil? || l.rel == 'alternate' } || (entry.link if entry.respond_to?(:link))
     end
 
     # Extract entry title
@@ -332,6 +365,12 @@ module Adapters
       truncated
     end
 
+    # Feeds list the newest entry first; entries without a date keep that order
+    def undated_times(entries)
+      now = Time.now
+      entries.each_with_index.to_h { |entry, index| [entry.object_id, now - index] }
+    end
+
     # Extract published/updated time
     def entry_time(entry)
       time = if entry.respond_to?(:published) && entry.published
@@ -340,8 +379,10 @@ module Adapters
                entry.updated
              elsif entry.respond_to?(:pubDate) && entry.pubDate
                entry.pubDate
+             elsif entry.respond_to?(:dc_date) && entry.dc_date
+               entry.dc_date
              else
-               Time.now
+               @undated_times&.dig(entry.object_id) || Time.now
              end
 
       time.is_a?(Time) ? time : Time.parse(time.to_s)

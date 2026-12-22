@@ -17,7 +17,6 @@
 # Subclasses pass cookies to fetch_page_via_browserless:
 #   fetch_page_via_browserless(url, cookies: platform_cookies)
 #
-# For platforms that receive binary-safe HTML (Threads), pass safe_encoding: true.
 # ============================================================
 
 require_relative 'base_profile_syncer'
@@ -40,11 +39,8 @@ module Syncers
     #
     # @param url [String] Page URL to render
     # @param cookies [Array<Hash>] Cookies to inject (default: none)
-    # @param safe_encoding [Boolean] When true uses encode() with replacement instead of
-    #   force_encoding — needed when the response may contain non-UTF-8 byte sequences
-    #   (Threads). Default false (force_encoding is faster and correct for UTF-8 sources).
     # @return [String] UTF-8 HTML string
-    def fetch_page_via_browserless(url, cookies: [], safe_encoding: false)
+    def fetch_page_via_browserless(url, cookies: [])
       uri  = URI("#{@browserless_api}?token=#{browserless_token}")
       body = { url: url, gotoOptions: { waitUntil: 'networkidle2' } }
       body[:cookies] = cookies unless cookies.empty?
@@ -56,11 +52,29 @@ module Syncers
         raise "Browserless API error: #{response.code} #{response.message}"
       end
 
-      if safe_encoding
-        response.body.b.encode('UTF-8', invalid: :replace, undef: :replace)
-      else
-        response.body.dup.force_encoding('UTF-8')
-      end
+      response.body.dup.force_encoding('UTF-8').scrub
+    end
+
+    # Dekóduje JSON string z Meta Graph API:
+    # - \n → newline
+    # - \" → "
+    # - \/ → /
+    # - \uXXXX → unicode znak (včetně surrogate pairs pro emoji)
+    def decode_meta_json_string(str)
+      str
+        .gsub('\\n', "\n")
+        .gsub('\\"', '"')
+        .gsub('\\/', '/')
+        .gsub('\\\\', '\\')
+        .gsub(/\\u([Dd][89AaBb][0-9a-fA-F]{2})\\u([Dd][CcDdEeFf][0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4})/) do
+          if $3
+            [$3.to_i(16)].pack('U')
+          else
+            high = $1.to_i(16)
+            low  = $2.to_i(16)
+            [0x10000 + (high - 0xD800) * 0x400 + (low - 0xDC00)].pack('U')
+          end
+        end
     end
   end
 end

@@ -256,7 +256,7 @@ class SourceGenerator
     lines << "  instance: #{yaml_quote(acc[:instance])}" if acc[:instance] != DEFAULT_INSTANCE
     lines << "  aggregator: #{acc[:aggregator]}"
     if acc[:categories]&.any?
-      lines << "  categories: [#{acc[:categories].join(', ')}]"
+      lines << "  categories: [#{acc[:categories].map { |c| yaml_quote(c) }.join(', ')}]"
     end
     lines.join("\n") + "\n"
   end

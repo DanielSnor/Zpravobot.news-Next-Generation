@@ -69,6 +69,21 @@ module State
       result[0]['age']&.to_f
     end
 
+    # @return [Boolean] the post was filtered out in the last two days
+    def skipped_recently?(source_id, post_id)
+      result = @db.conn.exec_params(
+        <<~SQL,
+          SELECT 1 FROM activity_log
+          WHERE source_id = $1 AND action = 'skip'
+            AND created_at > NOW() - INTERVAL '2 days'
+            AND details->>'post_id' = $2
+          LIMIT 1
+        SQL
+        [source_id, post_id.to_s]
+      )
+      result.ntuples.positive?
+    end
+
     # Delete rows of the given actions older than retention_days, oldest first.
     # At most batch_size rows per call: a backlog is worked off over several
     # runs instead of one long DELETE.

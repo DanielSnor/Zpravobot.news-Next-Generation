@@ -24,6 +24,8 @@ require_relative '../support/loggable'
 require_relative '../errors'
 require_relative '../publishers/source_publisher'
 require_relative 'pipeline_steps'
+require_relative 'content_processor'
+require_relative '../formatters/universal_formatter'
 
 require_relative 'media_dedup'
 require_relative '../utils/http_client'
@@ -160,7 +162,7 @@ module Processors
         when :skip_older_version
           log_info("[#{source_id}] Skipping older version #{post_id} (#{(edit_result[:similarity] * 100).round}% similar to #{edit_result[:original_post_id]})")
           mark_skipped(source_id, post_id, 'older_version')
-          return Result.new(status: :skipped, skipped_reason: 'older_version')
+          return Result.new(status: :skipped, skipped_reason: 'older_version', mastodon_id: edit_result[:mastodon_id])
 
         when :update_existing
           if edit_result[:mastodon_id]
@@ -330,6 +332,7 @@ module Processors
         source_id: source_id, post_id: mastodon_id, platform: source_config[:platform]
       )
       processed_text = compose_text(update_ctx)
+      @media_enrich_step.add_previews(post, source_id, processed_text, source_config)
 
       if @dry_run
         log_info("[#{source_id}] DRY RUN - would update #{mastodon_id}: #{processed_text[0..100]}...")
@@ -385,9 +388,10 @@ module Processors
     def update_mastodon_status(mastodon_id, text, post, source_config)
       publisher = get_publisher(source_config)
       
-      # Upload new media if any
-      media_ids = upload_media(publisher, post)
-      
+      # An edit without media_ids takes the attachments off the status
+      text, media_ids = prepare_media(publisher, text, post, source_config)
+      media_ids = attached_media(publisher, mastodon_id) if media_ids.empty? && post.media.any? { |m| m.type != 'link_card' }
+
       # Try update
       result = publisher.update_status(
         mastodon_id,
@@ -493,8 +497,6 @@ module Processors
     end
 
     def process_content(text, source_config, fallback_url: nil)
-      return text unless defined?(Processors::ContentProcessor)
-
       processing = source_config[:processing] || {}
       formatting = source_config[:formatting] || {}
       truncation = source_config[:truncation] || {}
@@ -618,55 +620,14 @@ module Processors
       idempotency_key = "#{source_config[:id]}:#{post.id || post.url}"
       visibility = source_config.dig(:target, :visibility) || 'public'
 
-      max_video_mb = source_config.dig(:processing, :max_video_size_mb)
-      max_size = max_video_mb ? max_video_mb * 1024 * 1024 : nil
+      text, media_ids = prepare_media(publisher, text, post, source_config, video_data_cache: video_data_cache)
 
-      # Upload media (pass pre-downloaded video data if available to avoid double download)
-      media_ids = upload_media(publisher, post, video_data_cache: video_data_cache, max_size: max_size)
-
-      # Video fallback: pokud měl post video (type: 'video' v media NEBO post.has_video) ale upload selhal,
-      # zkus nejdřív nahrát náhled jako náhradní obrázek;
-      # pokud to nejde (nebo thumbnail není k dispozici), přidej odkaz na originál.
-      has_real_video = post.media.any? { |m| m.type == 'video' } || post.has_video
-      if media_ids.empty? && has_real_video
-        thumbnail_url = post.media.find { |m| m.type == 'video_thumbnail' }&.url
-        if thumbnail_url
-          begin
-            thumbnail_id = publisher.upload_media_from_url(thumbnail_url, description: post.text.to_s.strip)
-            media_ids = [thumbnail_id].compact if thumbnail_id
-            log "Video upload failed, thumbnail uploaded as fallback image"
-          rescue StandardError => e
-            log "Thumbnail fallback upload also failed: #{e.message}", level: :warn
-          end
-        end
-
-        # Přidej odkaz na originál (pokud ho formatter již nepřidal).
-        # Použij rewritten URL (xcancel.com pro Twitter) — stejnou jakou formatter vložil
-        # do textu — aby dedup check text.include?(url) správně fungoval.
-        text = add_video_link(text, post, source_config)
-      end
-
-      # Skip posts with no text and no media — nothing to publish, mark as skipped so runner doesn't retry.
-      # After the video fallback: a tweet that is only a video still gets its frame or link.
+      # Nothing to publish. A picture that did not go up is worth another try,
+      # anything else is skipped so that the runner does not come back to it.
       if (text.nil? || text.strip.empty?) && media_ids.empty?
-        return { success: false, skipped: true, error: 'empty_content' }
-      end
-    
-      # Video shown as a still: only a preview frame went up. media_ids is not empty, so the
-      # block above was skipped and the formatter added no URL — the reader would not know
-      # there is a video, nor where to watch it.
-      still_instead_of_video = !media_ids.empty? &&
-                               (has_real_video || post.media.any? { |m| m.type == 'video_thumbnail' }) &&
-                               post.media.none? { |m| m.type == 'video' }
-      if still_instead_of_video
-        text = add_video_link(text, post, source_config)
-      end
+        return { success: false, error: 'media_upload_failed' } if post.media.any? { |m| m.type == 'image' }
 
-      # Profile card blocker: pokud text obsahuje mention ale nemáme žádná média,
-      # přidáme průhledný 1×1px PNG aby Mastodon nezobrazil profile card prvního zmíněného profilu.
-      if media_ids.empty? && contains_mention?(text)
-        dummy_id = upload_dummy_transparent_image(publisher)
-        media_ids = [dummy_id] if dummy_id
+        return { success: false, skipped: true, error: 'empty_content' }
       end
 
       # Publish
@@ -699,6 +660,65 @@ module Processors
       raise
     rescue StandardError => e
       { success: false, error: e.message }
+    end
+
+    # Upload the media of a post, new or edited, with the substitutes for those that
+    # do not go up: the frame of a video, a link to it, the profile card blocker.
+    # @return [Array(String, Array<String>)] text and media IDs
+    def prepare_media(publisher, text, post, source_config, video_data_cache: nil)
+      max_video_mb = source_config.dig(:processing, :max_video_size_mb)
+      max_size = max_video_mb ? max_video_mb * 1024 * 1024 : nil
+
+      # Upload media (pass pre-downloaded video data if available to avoid double download)
+      media_ids = upload_media(publisher, post, video_data_cache: video_data_cache, max_size: max_size)
+
+      # Video fallback: pokud měl post video (type: 'video' v media NEBO post.has_video) ale upload selhal,
+      # zkus nejdřív nahrát náhled jako náhradní obrázek;
+      # pokud to nejde (nebo thumbnail není k dispozici), přidej odkaz na originál.
+      has_real_video = post.media.any? { |m| m.type == 'video' } || post.has_video
+      if media_ids.empty? && has_real_video
+        thumbnail_url = post.media.find { |m| m.type == 'video_thumbnail' }&.url
+        if thumbnail_url
+          begin
+            thumbnail_id = publisher.upload_media_from_url(thumbnail_url, description: post.text.to_s.strip)
+            media_ids = [thumbnail_id].compact if thumbnail_id
+            log "Video upload failed, thumbnail uploaded as fallback image"
+          rescue StandardError => e
+            log "Thumbnail fallback upload also failed: #{e.message}", level: :warn
+          end
+        end
+
+        # Přidej odkaz na originál (pokud ho formatter již nepřidal).
+        # Použij rewritten URL (xcancel.com pro Twitter) — stejnou jakou formatter vložil
+        # do textu — aby dedup check text.include?(url) správně fungoval.
+        text = add_video_link(text, post, source_config)
+      end
+
+      # Video shown as a still: only a preview frame went up. media_ids is not empty, so the
+      # block above was skipped and the formatter added no URL — the reader would not know
+      # there is a video, nor where to watch it.
+      still_instead_of_video = !media_ids.empty? &&
+                               (has_real_video || post.media.any? { |m| m.type == 'video_thumbnail' }) &&
+                               post.media.none? { |m| m.type == 'video' }
+      if still_instead_of_video
+        text = add_video_link(text, post, source_config)
+      end
+
+      # Profile card blocker: pokud text obsahuje mention ale nemáme žádná média,
+      # přidáme průhledný 1×1px PNG aby Mastodon nezobrazil profile card prvního zmíněného profilu.
+      if media_ids.empty? && contains_mention?(text)
+        dummy_id = upload_dummy_transparent_image(publisher)
+        media_ids = [dummy_id] if dummy_id
+      end
+
+      [text, media_ids]
+    end
+
+    def attached_media(publisher, mastodon_id)
+      Array(publisher.get_status(mastodon_id)&.dig('media_attachments')).map { |m| m['id'] }
+    rescue StandardError => e
+      log_warn("Attachments of #{mastodon_id} not found: #{e.message}")
+      []
     end
 
     # Link to the original of a video that did not go up, unless the text has it already
@@ -813,7 +833,8 @@ module Processors
     # @return [Boolean]
     def contains_mention?(text)
       return false if text.nil? || text.empty?
-      PROFILE_URL_PREFIXES.any? { |prefix| text.include?(prefix) }
+      # "x.com/" is also the end of "netflix.com/"
+      text.match?(/(?<![\w-])(?:#{Regexp.union(PROFILE_URL_PREFIXES)})/)
     end
 
     # Upload transparent 1×1px PNG to prevent Mastodon profile card hijack.

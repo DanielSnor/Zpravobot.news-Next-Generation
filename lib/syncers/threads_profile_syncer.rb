@@ -71,8 +71,7 @@ module Syncers
       url = "https://www.threads.net/@#{threads_handle}"
       log "  Fetching #{url} via Browserless (no cookies — public profile)..."
 
-      # Threads uses safe_encoding because response may contain non-UTF-8 byte sequences.
-      html = fetch_page_via_browserless(url, safe_encoding: true)
+      html = fetch_page_via_browserless(url)
       parse_threads_profile(html)
     end
 
@@ -156,28 +155,6 @@ module Syncers
       end
 
       profile
-    end
-
-    # Dekóduje JSON string z Meta Graph API:
-    # - \n → newline
-    # - \" → "
-    # - \/ → /
-    # - \uXXXX → unicode znak (včetně surrogate pairs pro emoji)
-    def decode_meta_json_string(str)
-      str
-        .gsub('\\n', "\n")
-        .gsub('\\"', '"')
-        .gsub('\\/', '/')
-        .gsub('\\\\', '\\')
-        .gsub(/\\u([Dd][89AaBb][0-9a-fA-F]{2})\\u([Dd][CcDdEeFf][0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4})/) do
-          if $3
-            [$3.to_i(16)].pack('U')
-          else
-            high = $1.to_i(16)
-            low  = $2.to_i(16)
-            [0x10000 + (high - 0xD800) * 0x400 + (low - 0xDC00)].pack('U')
-          end
-        end
     end
   end
 end

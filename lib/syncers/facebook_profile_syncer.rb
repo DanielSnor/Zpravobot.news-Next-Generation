@@ -219,15 +219,7 @@ module Syncers
     def unescape_json_string(s)
       return nil if s.nil?
 
-      s.gsub('\\"', '"')
-       .gsub('\\n', "\n")
-       .gsub('\\r', '')
-       .gsub('\\t', ' ')
-       .gsub('\\/', '/')
-       .gsub('\\u0026', '&')
-       .gsub('\\u003C', '<')
-       .gsub('\\u003E', '>')
-       .strip
+      decode_meta_json_string(s.gsub('\\r', '').gsub('\\t', ' ')).strip
     end
 
     def decode_facebook_url(url)

@@ -155,6 +155,7 @@ module Syncers
       log_sync_details(force)
 
       profile = with_retry { fetch_platform_profile }
+      drop_login_page_data(profile)
 
       params = {}
       files = {}
@@ -302,7 +303,38 @@ module Syncers
       return text if text.nil? || text.empty?
 
       text = expand_short_urls(text)
-      apply_mentions(text)
+      trim_bio(apply_mentions(text))
+    end
+
+    # Mastodon refuses a longer bio together with everything else in the request
+    MAX_BIO_LENGTH = 500
+
+    def trim_bio(text)
+      return text if bio_length(text) <= MAX_BIO_LENGTH
+
+      text = text[/\A.*(?=\s+\S+\s*\z)/m] || text[0...MAX_BIO_LENGTH - 1] while bio_length(text) >= MAX_BIO_LENGTH
+      "#{text.rstrip}…"
+    end
+
+    # Counted as in Mastodon: an address is 23 characters, a mention only its name
+    def bio_length(text)
+      text.gsub(%r{https?://\S+}, 'x' * 23).gsub(/(@\w+)@[\w.-]+\w/, '\1').length
+    end
+
+    # Texts and pictures of login and consent pages. They do not belong to the profile
+    # and would replace the bio and the avatar the bot has.
+    LOGIN_PAGE_TEXT = /\A\s*(?:Join Threads\b|Log in(?:to)?\b|Log into\b|Create an account\b|Enjoy the videos and music you love)/i
+    LOGIN_PAGE_IMAGE = '/rsrc.php/'
+
+    def drop_login_page_data(profile)
+      if profile[:description].to_s.match?(LOGIN_PAGE_TEXT)
+        log '  ⚠️ Bio comes from a login page, skipping', level: :warn
+        profile[:description] = nil
+      end
+      return unless profile[:avatar_url].to_s.include?(LOGIN_PAGE_IMAGE)
+
+      log '  ⚠️ Avatar comes from a login page, skipping', level: :warn
+      profile[:avatar_url] = nil
     end
 
     def apply_mentions(text)

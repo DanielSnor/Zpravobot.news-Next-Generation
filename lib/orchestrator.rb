@@ -54,6 +54,11 @@ module Orchestrator
   ACTIVITY_LOG_RETENTION_ACTIONS = %w[fetch].freeze
   ACTIVITY_LOG_RETENTION_DAYS = 90
 
+  # A post may show up in the feed only some time after its date (YouTube: videos
+  # scheduled for a given hour) or while the source is being processed. The check
+  # therefore reaches this far before the last one; what was dealt with is left out.
+  LATE_POST_SECONDS = { 'youtube' => 6 * 3600 }.tap { |hash| hash.default = 3600 }.freeze
+
   # A post Mastodon did not take (timeout, error) is tried again in the next runs.
   # After this long it is given up, so that a post that can never pass does not
   # come back forever.
@@ -135,6 +140,7 @@ module Orchestrator
     sources = group_twitter_sources(sources)
     cleanup_twitter_seen if sources.any? { |s| s[:platform].to_s == 'twitter' }
     cleanup_activity_log unless dry_run
+    cleanup_edit_buffer
 
     log_info("Found #{sources.length} enabled sources")
 
@@ -294,7 +300,8 @@ end
     since = source.platform == 'rss' ? nil : extract_since_time(state)
 
     adapter = create_adapter(source)
-    posts = adapter.fetch_posts(since: since)
+    posts = adapter.fetch_posts(since: since && since - LATE_POST_SECONDS[source.platform.to_s])
+    posts = posts.reject { |post| dealt_with?(source, post, since) } if since
 
     log_info("[#{source.id}] Fetched #{posts.length} posts")
     @state_manager.log_fetch(source.id, posts_found: posts.length)
@@ -310,7 +317,10 @@ end
     failed_count = 0
     deferred = false
     posts.each do |post|
-    break if $shutdown_requested
+    if $shutdown_requested
+      deferred = true # the rest is still to be published
+      break
+    end
     if published_count >= max_posts
       deferred = true
       log_info("[#{source.id}] Limit of #{max_posts} posts per run reached, rest next run")
@@ -335,6 +345,14 @@ end
     @state_manager.mark_check_error(source.id, e.message)
     @state_manager.log_activity(source.id, 'error', { message: e.message, backtrace: e.backtrace.first(3) })
     @stats.increment(:errors)
+  end
+
+  # A post older than the last check that has already been published or filtered out
+  def dealt_with?(source, post, last_success)
+    return false if post.published_at && post.published_at > last_success
+
+    post_id = post.id || post.url
+    @state_manager.published?(source.id, post_id) || @state_manager.skipped_recently?(source.id, post_id)
   end
 
   # Record a failed publication and decide whether the post gets another try.
@@ -555,6 +573,13 @@ end
     log_warn("Twitter seen cleanup failed: #{e.message}")
   end
 
+  def cleanup_edit_buffer
+    removed = @state_manager.cleanup_edit_buffer
+    log_info("Edit buffer cleanup: #{removed} old entries removed") if removed.to_i.positive?
+  rescue StandardError => e
+    log_warn("Edit buffer cleanup failed: #{e.message}")
+  end
+
   def cleanup_activity_log
     removed = @state_manager.cleanup_activity_log(actions: ACTIVITY_LOG_RETENTION_ACTIONS,
                                                   retention_days: ACTIVITY_LOG_RETENTION_DAYS)
@@ -639,6 +664,8 @@ end
       log_info("[#{source.id}] 🧵 Threading: reply to #{mastodon_id} (via reply_to)")
       return mastodon_id
       end
+      # The parent is known and did not come out here: any other post would be a wrong guess
+      return nil
     end
     end
 

@@ -169,6 +169,10 @@ module State
       @activity.publish_failing_for(source_id, post_id)
     end
 
+    def skipped_recently?(source_id, post_id)
+      @activity.skipped_recently?(source_id, post_id)
+    end
+
     def recent_activity(source_id, limit: 50)
       @activity.recent_activity(source_id, limit: limit)
     end

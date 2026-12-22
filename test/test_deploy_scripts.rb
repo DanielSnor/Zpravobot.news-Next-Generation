@@ -52,8 +52,8 @@ Dir.mktmpdir do |dir|
     FileUtils.mkdir_p(File.join(prod, d))
     File.write(File.join(prod, d, 'x.txt'), d)
   end
-  %w[global test_catalog broadcast].each { |f| File.write(File.join(prod, 'config', "#{f}.yml"), 'a: 1') }
-  File.write(File.join(prod, 'cron.sh'), '#')
+  %w[global test_catalog broadcast health_monitor].each { |f| File.write(File.join(prod, 'config', "#{f}.yml"), 'a: 1') }
+  %w[cron.sh env.sh Gemfile].each { |f| File.write(File.join(prod, f), '#') }
   FileUtils.mkdir_p(archive)
   old = (1..12).map { |i| File.join(archive, format('prod_backup_202601%02d-000000.tar.gz', i)).tap { |f| File.write(f, 'old') } }
   backup = -> { Open3.capture2e({ 'BACKUP_PROD_DIR' => prod, 'BACKUP_TARGET_DIR' => archive }, 'bash', BACKUP) }
@@ -67,6 +67,9 @@ Dir.mktmpdir do |dir|
   FileUtils.mv(File.join(dir, 'lib_away'), File.join(prod, 'lib'))
   out, status = backup.call
   test('úplná záloha projde', [true, true], [status.success?, out.include?('Záloha vytvořena')])
+  names = `tar -tzf #{Dir.glob("#{archive}/*").max_by { |f| File.size(f) }}`.split("\n")
+  test('v záloze je Gemfile a dohled, hesla ne', [true, true, false],
+       ['Gemfile', 'config/health_monitor.yml', 'env.sh'].map { |f| names.include?(f) })
   test('a teprve pak se maže na 10', 10, Dir.glob("#{archive}/*").size)
 end
 

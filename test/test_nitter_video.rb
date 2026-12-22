@@ -33,7 +33,7 @@ end
 
 adapter = Adapters::TwitterAdapter.new(handle: 'u', nitter_instance: 'http://nitter.test')
 threads = Processors::TwitterThreadProcessor.new(state_manager: nil, twitter_adapter: adapter,
-                                                 publisher: nil, nitter_instance: 'http://nitter.test')
+                                                 publish_post: nil, nitter_instance: 'http://nitter.test')
 
 adapter.send(:fetch_html_page, 'http://nitter.test/u/status/1')
 threads.send(:fetch_with_retry, 'u', '1')
@@ -66,35 +66,6 @@ enriched = Struct.new(:media, :text, :raw).new(adapter.send(:extract_media_from_
 processor.send(:describe_videos, enriched)
 test 'enrichment keeps the qualities', 2, enriched.media.find { |m| m.type == 'video' }.url_variants.size
 
-class ThreadPublisher
-  attr_reader :options, :items
-  def initialize(video_fits) = @video_fits = video_fits
-  def upload_media_parallel(items, **options)
-    @options = options
-    @items = items
-    @video_fits ? items.map { |i| "id:#{File.basename(i[:url])}" } : []
-  end
-  def upload_media_from_url(_url, description: nil) = 'id:frame'
-end
-
-media = [Media.new(type: 'image', url: 'https://pbs.twimg.com/a.jpg', alt_text: ''),
-         Media.new(type: 'video', url: 'https://video.twimg.com/a.mp4', alt_text: ''),
-         Media.new(type: 'video_thumbnail', url: 'https://pbs.twimg.com/t.jpg', alt_text: '')]
-upload = lambda do |publisher|
-  Processors::TwitterThreadProcessor.new(state_manager: nil, twitter_adapter: adapter, publisher: publisher,
-                                         nitter_instance: 'http://nitter.test', max_video_size: 123)
-                                    .send(:upload_media, media)
-end
-
-fits = ThreadPublisher.new(true)
-test 'thread: video only, without the image', ['id:a.mp4'], upload.call(fits)
-test 'thread: source size limit is passed on', { max_size: 123 }, fits.options
-with_variants = ThreadPublisher.new(true)
-upload_variants = [Media.new(type: 'video', url: 'https://video.twimg.com/hi.mp4', alt_text: '', url_variants: ['https://video.twimg.com/lo.mp4'])]
-Processors::TwitterThreadProcessor.new(state_manager: nil, twitter_adapter: adapter, publisher: with_variants,
-                                       nitter_instance: 'http://nitter.test').send(:upload_media, upload_variants)
-test 'thread: smaller qualities are passed to the publisher', ['https://video.twimg.com/lo.mp4'], with_variants.items.first[:url_variants]
-test 'thread: too large → preview frame', ['id:frame'], upload.call(ThreadPublisher.new(false))
 
 puts
 puts "Passed: #{$passed}, Failed: #{$failed}"

@@ -28,6 +28,7 @@ module Publishers
     # Retry configuration
     MAX_RETRIES_RATE_LIMIT = 3
     MAX_RETRIES_SERVER_ERROR = 2
+    DOWNLOAD_RETRIES = 2
 
     attr_reader :instance_url, :access_token
 
@@ -255,7 +256,7 @@ module Publishers
 
         log "Downloading media from: #{try_url}#{label}"
 
-        response = HttpClient.download(
+        response = download_with_retry(
           try_url,
           max_size: max_size,
           on_failure: ->(r) {
@@ -505,6 +506,21 @@ module Publishers
       url
     end
 
+    # A failed name lookup or connection usually lasts a moment; the picture would be lost for good
+    def download_with_retry(url, **options)
+      attempts = 0
+      begin
+        HttpClient.download(url, **options)
+      rescue *HttpClient::RETRIABLE_ERRORS => e
+        attempts += 1
+        raise if attempts > DOWNLOAD_RETRIES
+
+        log "Download error (#{e.message}), trying again", level: :warn
+        sleep attempts
+        retry
+      end
+    end
+
     # Percent-encode non-ASCII characters in a URL so URI.parse and HTTP clients
     # can handle URLs with diacritics (e.g. forum24.cz images with Czech filenames).
     # Already-encoded sequences (e.g. %20) are left intact.
@@ -573,6 +589,7 @@ module Publishers
     # Execute pre-built request with retry for rate limits and server errors
     def execute_with_retry(uri, request)
       retries = 0
+      response = nil
 
       begin
         response = HttpClient.execute(uri, request)
@@ -602,7 +619,7 @@ module Publishers
         retries += 1
         if retries > MAX_RETRIES_SERVER_ERROR
           log "Server error persists after #{MAX_RETRIES_SERVER_ERROR} retries", level: :error
-          return Net::HTTPServiceUnavailable.new('1.1', '503', 'Service Unavailable')
+          return response
         end
 
         wait_time = retries + rand(0..2)

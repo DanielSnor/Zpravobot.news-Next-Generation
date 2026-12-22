@@ -20,6 +20,7 @@
 
 require_relative '../utils/hash_helpers'
 require_relative '../utils/format_helpers'
+require_relative '../utils/url_parts'
 require_relative 'quote_block'
 
 module Formatters
@@ -676,8 +677,8 @@ module Formatters
       normalized = url.downcase
       # Remove trailing punctuation (., !, ?, etc.)
       normalized = normalized.sub(/[.,;:!?…]+$/, '')
-      # Remove query params
-      normalized = normalized.sub(/\?.*$/, '')
+      # Remove query params, except those that say which page it is
+      normalized = normalized.sub(/\?.*$/, '') + Utils::UrlParts.page_query(normalized)
       # Remove protocol
       normalized = normalized.sub(%r{^https?://}, '')
       # Remove www. prefix

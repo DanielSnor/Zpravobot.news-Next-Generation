@@ -6,13 +6,14 @@ docs - OLD/
 # Secrets and credentials
 # Vzory končí * záměrně — pokrývají i odkládací kopie (-copy, .bak, .orig).
 # Šablony .example se vracejí zpět negací na konci bloku.
-env.sh
+env*.sh*
 config/mastodon_accounts.yml*
 config/mastodon_accounts_*
 config/bluesky_accounts.yml*
 config/global.yml*
 config/sources/*
 !config/*.example
+!env.sh.example
 
 # Logs
 *.log

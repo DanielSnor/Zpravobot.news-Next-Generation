@@ -54,6 +54,7 @@ module State
     end
 
     def ensure_connection
+      drop_broken_connection
       if @conn && !@conn.finished?
         # Periodically verify connection is still alive (catches server-side idle drops)
         if @last_ping.nil? || (Time.now - @last_ping) > PING_INTERVAL
@@ -68,6 +69,16 @@ module State
       end
       connect unless @conn && !@conn.finished?
       @conn
+    end
+
+    # A connection lost in the middle of a run is not `finished?`; kept, it would
+    # fail every following source as well.
+    def drop_broken_connection
+      return unless @conn.respond_to?(:status) && !@conn.finished? && @conn.status == PG::CONNECTION_BAD
+
+      log_warn('DB connection lost, reconnecting...')
+      @conn.finish rescue nil
+      @conn = nil
     end
 
     # Expose raw connection for repositories

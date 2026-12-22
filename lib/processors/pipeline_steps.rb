@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 require_relative '../utils/trailing_url'
+require_relative '../utils/url_parts'
 require_relative 'content_filter'
+require_relative 'url_processor'
 require_relative '../logging'
 require_relative '../formatters/twitter_formatter'
 require_relative '../formatters/bluesky_formatter'
@@ -187,10 +189,15 @@ module Processors
       video_data_cache = enrich_video(post, source_id, post_id, source_config)
       return { action: :skip, reason: 'duplicate_video' } if video_data_cache == :duplicate
 
-      enrich_ogp(post, source_id, processed_text, source_config)
-      enrich_link_card(post, source_id, source_config)
+      add_previews(post, source_id, processed_text, source_config)
 
       { action: :continue, video_data_cache: video_data_cache }
+    end
+
+    # Picture of the linked page for a post without media of its own
+    def add_previews(post, source_id, processed_text, source_config)
+      enrich_ogp(post, source_id, processed_text, source_config)
+      enrich_link_card(post, source_id, source_config)
     end
 
     private
@@ -309,7 +316,7 @@ module Processors
 
       text.scan(%r{https?://[^\s>)]+}).each do |raw_url|
         url = raw_url.sub(/[.,;:!?…]+$/, '')
-        return url unless OGP_SKIP_DOMAINS.any? { |domain| url.include?(domain) }
+        return url unless Utils::UrlParts.on_domain?(url, OGP_SKIP_DOMAINS)
       end
       nil
     end
@@ -347,7 +354,6 @@ module Processors
     end
 
     def call(text, source_config)
-      return text unless defined?(Processors::UrlProcessor)
 
       source_no_trim = source_config.dig(:url, :no_trim_domains) || []
       url_processor = get_url_processor(extra_no_trim: source_no_trim)
@@ -470,7 +476,6 @@ module Processors
     def apply_replacements(text, source_config)
       replacements = (source_config.dig(:processing, :content_replacements) || [])
       return text if replacements.empty?
-      return text unless defined?(Processors::ContentFilter)
 
       # Preserve trailing URL through replacements (same invariant as Step 5 trimming)
       body, url_suffix = TrailingUrl.split(text, max_label: 0)

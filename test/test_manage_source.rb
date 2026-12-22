@@ -617,6 +617,7 @@ def run_retire(root, lock_wait: 0)
   deletes = []
   locked = []
   conn = Object.new
+  conn.define_singleton_method(:exec) { |_sql| nil }
   conn.define_singleton_method(:exec_params) do |sql, params|
     deletes << [sql[/DELETE FROM (\w+)/, 1], params]
     locked << %w[run_zbnw.lock run_zbnw_twitter.lock].none? do |name|

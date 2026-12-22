@@ -38,18 +38,17 @@ module HealthChecks
     end
 
     def run
-      log_path = log_path_for(Time.now)
+      lines = read_lines(log_path_for(Time.now))
 
-      unless File.exist?(log_path)
+      if [Time.now, Time.now - 86_400].none? { |day| File.exist?(log_path_for(day)) }
         return CheckResult.new(
           name: 'Runner Health',
           level: :ok,
-          message: "Log neexistuje (runner dnes ještě neběžel)"
+          message: 'Log neexistuje (runner ještě neběžel)'
         )
       end
 
-      lines = read_lines(log_path)
-      results = [check_runner(MAIN, lines), check_twitter(lines)].compact
+      results = [check_runner(MAIN, with_yesterday(MAIN, lines)), check_twitter(lines)].compact
       results.max_by { |r| LEVELS.index(r.level) }
     rescue StandardError => e
       CheckResult.new(
@@ -75,10 +74,15 @@ module HealthChecks
     # either log means that it does not run on its own here.
     def check_twitter(lines)
       relevant = ->(line) { TWITTER.success?(line) || TWITTER.own_exit.call(line) }
-      unless lines.any? { |line| TWITTER.success?(line) }
-        lines = read_lines(log_path_for(Time.now - 86_400)) + lines
-      end
+      lines = with_yesterday(TWITTER, lines)
       check_runner(TWITTER, lines) if lines.any?(&relevant)
+    end
+
+    # A line with the time only would pass for one from today
+    def with_yesterday(runner, lines)
+      return lines if lines.any? { |line| runner.success?(line) }
+
+      read_lines(log_path_for(Time.now - 86_400)).grep(TIMESTAMP_PATTERN) + lines
     end
 
     def check_runner(runner, lines)

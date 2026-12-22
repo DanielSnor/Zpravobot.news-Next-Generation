@@ -87,7 +87,7 @@ def runner_info
   cutoff = Time.now - 3600
 
   lines.each do |line|
-    if line.include?('Run complete')
+    if line.match?(/(?:Run|Platform) complete/)
       ts = line[TIMESTAMP_RE, 1]
       last_run_time = ts if ts
     end

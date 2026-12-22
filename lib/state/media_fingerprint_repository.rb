@@ -67,7 +67,8 @@ module State
       )
       result.each do |row|
         stored_hash = row['phash_int'].to_i
-        distance = (phash_int ^ stored_hash).to_s(2).count('1')
+        # The column is signed: a hash with the top bit set comes back negative
+        distance = ((phash_int ^ stored_hash) & 0xFFFFFFFFFFFFFFFF).to_s(2).count('1')
         return { post_id: row['post_id'], distance: distance } if distance <= threshold
       end
       nil

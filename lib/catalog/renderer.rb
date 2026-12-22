@@ -86,12 +86,16 @@ module Catalog
     def write_account_stubs(records, output_dir, site_url)
       stub_dir = File.join(output_dir, 'zdroj')
       FileUtils.mkdir_p(stub_dir)
-      records.filter_map do |rec|
+      written = records.filter_map do |rec|
         safe_id = rec[:id].to_s.gsub(/[^a-zA-Z0-9_.\-]/, '')
         next if safe_id.empty?
 
         write_file(stub_dir, "#{safe_id}.html", render_account_stub(rec, site_url, safe_id))
       end
+      # Accounts that have left the catalog, otherwise they would be uploaded for ever
+      kept = records.map { |rec| "#{rec[:id].to_s.gsub(/[^a-zA-Z0-9_.\-]/, '')}.html" }
+      Dir.glob(File.join(stub_dir, '*.html')).each { |path| File.delete(path) unless kept.include?(File.basename(path)) }
+      written
     end
 
     def render_index(records, updated_at, site_url = '')

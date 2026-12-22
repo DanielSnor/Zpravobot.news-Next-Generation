@@ -12,9 +12,7 @@
 require 'net/http'
 require 'uri'
 require_relative '../utils/http_client'
-require_relative '../formatters/universal_formatter'
-require_relative '../formatters/quote_block'
-require_relative 'content_processor'
+require_relative '../errors'
 require_relative '../support/loggable'
 
 module Processors
@@ -30,32 +28,21 @@ module Processors
     RETRY_DELAYS = [1, 2, 4].freeze  # seconds
     HTTP_TIMEOUT = 10
     
-    attr_reader :state_manager, :twitter_adapter, :publisher, :nitter_instance, :url_domain
+    attr_reader :state_manager, :twitter_adapter, :nitter_instance
 
     # @param state_manager [State::StateManager] Database state manager
     # @param twitter_adapter [Adapters::TwitterAdapter] For fetching single posts
-    # @param publisher [Publishers::MastodonPublisher] For publishing missing tweets
     # @param nitter_instance [String] Nitter base URL
-    # @param url_domain [String] Domain for rewriting Twitter URLs (default from config)
     # @param dry_run [Boolean] Chybějící tweety vlákna jen zalogovat, nepublikovat
     #   (testovací prostředí míří na tytéž Mastodon účty jako produkce)
-    # @param max_length [Integer, nil] Trim limit for missing chain tweets, the same one the
-    #   source's regular posts use (PostProcessor.content_max_length); nil = no trimming
-    # @param chain_filter [#call, nil] (post, parent_published) → skip reason nebo nil.
-    #   Chybějící tweet vlákna se publikuje mimo PostProcessor, takže by jinak obešel
-    #   filtr zdroje: @drozd (jen zprávy DROZD z @mzvcr) by s pokračováním libovolného
-    #   vlákna MZV dostal i jeho úvod. nil = bez filtru.
-    def initialize(state_manager:, twitter_adapter:, publisher:, nitter_instance:, url_domain: nil, dry_run: false,
-                   max_length: nil, chain_filter: nil, max_video_size: nil)
+    # @param publish_post [#call] (post, in_reply_to_id) → PostProcessor::Result. A missing
+    #   tweet goes the same way as any other: filter, text, media, visibility, edit detection.
+    def initialize(state_manager:, twitter_adapter:, publish_post:, nitter_instance:, dry_run: false)
       @state_manager = state_manager
-      @max_video_size = max_video_size
-      @chain_filter = chain_filter
       @twitter_adapter = twitter_adapter
-      @publisher = publisher
+      @publish_post = publish_post
       @dry_run = dry_run
-      @max_length = max_length
       @nitter_instance = nitter_instance.chomp('/')
-      @url_domain = (url_domain || Formatters::TWITTER_URL_DOMAIN).to_s.sub(%r{^https?://}, '').chomp('/')
     end
     
     # Process a tweet that might be part of a thread
@@ -217,6 +204,8 @@ module Processors
           else
             log_warn("[#{source_id}] 🧵 Failed to publish chain tweet #{tweet[:id]}, continuing...")
           end
+        rescue Zpravobot::AccountRateLimitedError
+          raise
         rescue StandardError => e
           log_error("[#{source_id}] 🧵 Error publishing chain tweet #{tweet[:id]}: #{sanitize_encoding(e.message)}")
           # Continue with chain even if one tweet fails
@@ -254,43 +243,21 @@ module Processors
         return nil
       end
 
-      # Stejný filtr jako běžný post; předchozí díl vlákna, který už vyšel,
-      # uvolní required_keywords (dědění jako v ContentFilterStep)
-      if @chain_filter
-        reason = @chain_filter.call(post, !in_reply_to_id.nil?)
-        if reason
-          log_info("[#{source_id}] 🧵 Chain tweet #{tweet_id} not published: #{reason}")
-          return :filtered
-        end
+      result = @publish_post.call(post, in_reply_to_id)
+      if result.rate_limited?
+        raise Zpravobot::AccountRateLimitedError.new('Rate limited while publishing a thread', retry_after: 60)
       end
-      
-      # Format the post (simplified - caller should provide formatter if needed)
-      # For now, we use basic formatting
-      text = format_chain_tweet(post)
-      
-      # Upload media if present
-      media_ids = upload_media(post.media) if post.media && !post.media.empty?
-      media_ids ||= []
-      
-      # Publish to Mastodon
-      result = publisher.publish(
-        text,
-        media_ids: media_ids,
-        in_reply_to_id: in_reply_to_id,
-        idempotency_key: "#{source_id}:#{tweet_id}"
-      )
-      
-      mastodon_id = result['id']
-      
-      # Record in database
-      state_manager.mark_published(
-        source_id,
-        tweet_id,
-        post_url: post.url,
-        mastodon_status_id: mastodon_id
-      )
-      
-      mastodon_id
+      return result.mastodon_id if result.mastodon_id # also an edited tweet that is already out
+
+      if result.skipped?
+        log_info("[#{source_id}] 🧵 Chain tweet #{tweet_id} not published: #{result.skipped_reason}")
+        return :filtered
+      end
+
+      log_warn("[#{source_id}] 🧵 Chain tweet #{tweet_id} failed: #{result.error}")
+      nil
+    rescue Zpravobot::AccountRateLimitedError
+      raise
     rescue StandardError => e
       log_error("[#{source_id}] 🧵 publish_chain_tweet failed: #{sanitize_encoding(e.message)}")
       nil
@@ -304,69 +271,6 @@ module Processors
       str.encode('UTF-8', str.encoding, invalid: :replace, undef: :replace, replace: '?')
     end
 
-    # Basic formatting for chain tweets
-    # Full formatting is handled by the main adapter
-    #
-    # @param post [Post] Post object
-    # @return [String] Formatted text
-    def format_chain_tweet(post)
-      text = sanitize_encoding(post.text || '').strip
-      quoted = sanitize_encoding(post.quoted_post && post.quoted_post[:text]).strip
-      unless quoted.empty?
-        author = post.quoted_post[:username]
-        block = Formatters::QuoteBlock.build(quoted, name: post.quoted_post[:author_name],
-                                                     mention: author && "@#{author}@twitter.com")
-        text = [text, block].reject(&:empty?).join("\n\n")
-      end
-
-      # The tweet link belongs at the end. If the text already ends with it, take it
-      # off and re-attach it after trimming so the trim cannot cut it.
-      url = post.url&.gsub(/twitter\.com|x\.com/, @url_domain)
-      if url && text.end_with?(url)
-        text = text.delete_suffix(url).rstrip
-      end
-      suffix = url && !text.include?(url) ? "\n\n#{url}" : ''
-
-      # Missing chain tweets bypass PostProcessor, so trim here to the source's limit —
-      # otherwise a bot on an instance with a 500-char limit gets the status rejected.
-      budget = @max_length && (@max_length - suffix.length)
-      if budget && text.length > budget
-        text = Processors::ContentProcessor.new(max_length: budget).process(text)
-      end
-
-      "#{text}#{suffix}".strip
-    end
-    
-    # Upload media attachments
-    #
-    # @param media [Array<Media>] Media objects
-    # @return [Array<String>] Media IDs
-    def upload_media(media)
-      # Skip non-uploadable types
-      uploadable = media.reject { |m| m.type == 'link_card' }
-      uploadable = uploadable.reject { |m| m.type == 'video_thumbnail' && media.any? { |o| o.type == 'video' } }
-      uploadable = uploadable.select(&:url)
-
-      return [] if uploadable.empty?
-
-      # Mastodon takes one video per post and no images next to it
-      video = uploadable.find { |m| m.type == 'video' }
-      uploadable = [video] if video
-
-      media_items = uploadable.map do |m|
-        { url: m.url, description: m.alt_text, url_variants: m.url_variants }
-      end
-
-      options = @max_video_size ? { max_size: @max_video_size } : {}
-      media_ids = publisher.upload_media_parallel(media_items, **options)
-
-      # Video too large or unavailable: show its preview frame (the link is in the text)
-      thumbnail = video && media_ids.empty? && media.find { |m| m.type == 'video_thumbnail' }
-      return media_ids unless thumbnail
-
-      [publisher.upload_media_from_url(thumbnail.url, description: thumbnail.alt_text)].compact
-    end
-    
     # Fetch Nitter HTML with retry logic
     #
     # @param handle [String] Twitter handle

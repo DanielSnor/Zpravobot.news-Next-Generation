@@ -38,12 +38,11 @@ end
 # =============================================================================
 MockSM = Struct.new(:x)
 MockTA = Struct.new(:x)
-MockPub = Struct.new(:x)
 
 proc = Processors::TwitterThreadProcessor.new(
   state_manager: MockSM.new,
   twitter_adapter: MockTA.new,
-  publisher: MockPub.new,
+  publish_post: nil,
   nitter_instance: 'https://nitter.example.com'
 )
 
@@ -231,21 +230,49 @@ section("reconstruct_chain respektuje dry_run")
 
 require_relative '../lib/models/post'
 require_relative '../lib/models/author'
+require_relative '../lib/processors/twitter_tweet_processor'
 
+# Díly vlákna jdou skutečným PostProcessorem, falešný je jen Mastodon a evidence
 class RecordingPublisher
-  attr_reader :published
-  def initialize = @published = []
-  def publish(text, media_ids: [], in_reply_to_id: nil, idempotency_key: nil)
+  attr_reader :published, :replies, :visibilities
+  def initialize = (@published, @replies, @visibilities = [], [], [])
+  def publish(text, media_ids: [], visibility: nil, in_reply_to_id: nil, idempotency_key: nil)
     @published << text
+    @replies << in_reply_to_id
+    @visibilities << visibility
     { 'id' => "m#{@published.length}" }
   end
+  def upload_media(*, **) = nil
 end
 
 class ChainStateManager
   attr_reader :marked
   def initialize = @marked = []
+  def published?(_source_id, _post_id) = false
   def find_by_post_id(_source_id, _post_id) = nil
-  def mark_published(source_id, post_id, **) = @marked << post_id
+  def mark_published(_source_id, post_id, **) = @marked << post_id
+  def find_recent_buffer_entries(*, **) = []
+  def respond_to_missing?(*) = true
+  def method_missing(*, **) = nil
+end
+
+class ChainConfigLoader
+  def account_source_ids(id) = [id]
+  def load_global_config = {}
+end
+
+def tweet_processor(publisher, state: ChainStateManager.new, **options)
+  posts = Processors::PostProcessor.new(state_manager: state, config_loader: ChainConfigLoader.new)
+  posts.define_singleton_method(:get_publisher) { |_cfg| publisher }
+  Processors::TwitterTweetProcessor.new(state_manager: state, config_loader: ChainConfigLoader.new, post_processor: posts,
+                                        nitter_instance: 'https://nitter.example.com', **options)
+end
+
+def thread_processor(tweets, config, adapter)
+  threads = tweets.send(:build_thread_processor, { platform: 'twitter' }.merge(config))
+  threads.instance_variable_set(:@twitter_adapter, adapter)
+  threads.define_singleton_method(:sleep) { |_s| nil }
+  threads
 end
 
 class ChainAdapter
@@ -259,10 +286,8 @@ end
 def chain_processor(dry_run:)
   pub = RecordingPublisher.new
   sm = ChainStateManager.new
-  kwargs = { state_manager: sm, twitter_adapter: ChainAdapter.new, publisher: pub,
-             nitter_instance: 'https://nitter.example.com' }
-  kwargs[:dry_run] = dry_run unless dry_run.nil?
-  [Processors::TwitterThreadProcessor.new(**kwargs), pub, sm]
+  tweets = tweet_processor(pub, state: sm, **(dry_run.nil? ? {} : { dry_run: dry_run }))
+  [thread_processor(tweets, { id: 'alice_twitter', source: { handle: 'alice' } }, ChainAdapter.new), pub, sm]
 end
 
 chain = [{ id: '111', username: 'alice', text_preview: 'prvni' }]
@@ -284,62 +309,24 @@ test("bez dry_run: eviduje se", ['111'], live_sm.marked)
 test("bez dry_run: vrací Mastodon ID", 'm1', live_result)
 
 section("TwitterTweetProcessor předá dry_run do vláken")
-require_relative '../lib/processors/twitter_tweet_processor'
 ttp = Processors::TwitterTweetProcessor.new(state_manager: ChainStateManager.new, config_loader: nil,
                                              nitter_instance: 'https://nitter.example.com', dry_run: true)
-ttp.define_singleton_method(:build_publisher) { |_cfg| RecordingPublisher.new }
 built = ttp.send(:build_thread_processor, { source: { handle: 'alice' } })
 test("thread processor zdědí dry_run", true, built.instance_variable_get(:@dry_run))
 
 # =============================================================================
-# Délka doplňovaného tweetu vlákna
-# Chybějící tweet vlákna jde do Mastodonu mimo PostProcessor, takže ho nic
-# nezkrátilo. 8.12.2026 mastodonczech.cz (limit 500) odmítl 552znakový tweet
-# ČT24 živě bota telekafkycky (truncation.max_length: 500) a vlákno přišlo
-# o jeden díl. Limit se bere ze zdroje stejně jako u běžných postů —
-# zpravobot.news má 2500, tam se 552 znaků zkracovat nesmí.
+# Doplněný díl vlákna je post jako každý jiný
+# Do 22. 12. 2026 šel do Mastodonu mimo PostProcessor: vždy veřejně, s odkazem na
+# konci, bez ořezu sledovacích parametrů a s vlastním krácením. Přitom takhle
+# vychází přes tisíc postů měsíčně.
 # =============================================================================
-section("format_chain_tweet drží limit zdroje")
+section("doplněný díl vlákna je post jako každý jiný")
 
 long_text = ('Vláda dnes projednala návrh rozpočtu na příští rok, schodek má činit zhruba ' \
              'tři sta miliard korun. Opozice kritizuje výdaje na dopravu i obranu. ') * 4
 long_text = long_text.strip
-chain_post = lambda do |text, id = '777'|
-  Post.new(platform: 'twitter', id: id, url: "https://x.com/ct24zive/status/#{id}",
-           text: text, published_at: Time.now,
-           author: Author.new(username: 'ct24zive', full_name: 'ČT24', url: 'https://x.com/ct24zive'))
-end
 
-def limited_processor(max_length, adapter: ChainAdapter.new, publisher: RecordingPublisher.new)
-  Processors::TwitterThreadProcessor.new(state_manager: ChainStateManager.new, twitter_adapter: adapter,
-                                         publisher: publisher, nitter_instance: 'https://nitter.example.com',
-                                         max_length: max_length)
-end
-
-fmt = limited_processor(500)
-expected_url = "https://#{fmt.url_domain}/ct24zive/status/777"
-
-test("fixture: text je delší než 500", true, long_text.length > 500)
-long_out = fmt.send(:format_chain_tweet, chain_post.call(long_text))
-test("dlouhý tweet: výsledek má nejvýš 500 znaků", true, long_out.length <= 500)
-test("dlouhý tweet: končí odkazem na tweet", true, long_out.end_with?(expected_url))
-test("dlouhý tweet: začátek textu zůstal", true, long_out.start_with?('Vláda dnes projednala'))
-
-# Bez vět se zkracuje po slovech těsně k limitu → odkaz se musí odečíst z rozpočtu
-words_text = ('zpráva ' * 100).strip
-words_out = fmt.send(:format_chain_tweet, chain_post.call(words_text))
-test("text bez vět: výsledek má nejvýš 500 znaků", true, words_out.length <= 500)
-test("text bez vět: končí odkazem na tweet", true, words_out.end_with?(expected_url))
-
-short_out = fmt.send(:format_chain_tweet, chain_post.call('Krátký tweet.'))
-test("krátký tweet: beze změny + odkaz", "Krátký tweet.\n\n#{expected_url}", short_out)
-
-with_url = "#{long_text}\n\n#{expected_url}"
-with_url_out = fmt.send(:format_chain_tweet, chain_post.call(with_url))
-test("dlouhý tweet s odkazem v textu: nejvýš 500 znaků", true, with_url_out.length <= 500)
-test("dlouhý tweet s odkazem v textu: odkaz zůstal", true, with_url_out.include?(expected_url))
-
-class LongChainAdapter
+class FixedAdapter
   def initialize(text) = @text = text
   def fetch_single_post(tweet_id)
     Post.new(platform: 'twitter', id: tweet_id, url: "https://x.com/ct24zive/status/#{tweet_id}",
@@ -347,18 +334,38 @@ class LongChainAdapter
              author: Author.new(username: 'ct24zive', full_name: 'ČT24', url: 'https://x.com/ct24zive'))
   end
 end
-long_pub = RecordingPublisher.new
-long_proc = limited_processor(500, adapter: LongChainAdapter.new(long_text), publisher: long_pub)
-long_proc.send(:reconstruct_chain, 'ct24zive_twitter', 'ct24zive', [{ id: '777', username: 'ct24zive', text_preview: 'x' }])
-test("reconstruct_chain: publikuje se tweet do 500 znaků", [true],
-     long_pub.published.map { |t| t.length <= 500 })
 
-section("zpravobot.news (2500): 552 znaků se nezkracuje")
-big = limited_processor(2160)
-big_out = big.send(:format_chain_tweet, chain_post.call(long_text))
-test("limit 2160: text celý + odkaz", "#{long_text}\n\n#{expected_url}", big_out)
-nolimit_out = chain_processor(dry_run: nil).first.send(:format_chain_tweet, chain_post.call(long_text))
-test("bez limitu: text celý + odkaz", "#{long_text}\n\n#{expected_url}", nolimit_out)
+part = lambda do |text, config = {}|
+  pub = RecordingPublisher.new
+  cfg = { id: 'ct24zive_twitter', source: { handle: 'ct24zive' }, processing: { max_length: 2400 } }.merge(config)
+  thread_processor(tweet_processor(pub), cfg, FixedAdapter.new(text))
+    .send(:reconstruct_chain, cfg[:id], 'ct24zive', [{ id: '777', username: 'ct24zive', text_preview: 'x' }])
+  pub
+end
+
+test("fixture: text je delší než 500", true, long_text.length > 500)
+test("zpravobot.news: text celý a bez přidaného odkazu", [long_text], part.call(long_text).published)
+short = part.call(long_text, truncation: { max_length: 500 }).published.first
+test("instance s limitem 500: vejde se", true, short.length.between?(200, 500))
+test("viditelnost zdroje", ['unlisted'], part.call('Text', target: { visibility: 'unlisted' }).visibilities)
+test("sledovací parametry zmizí", ['Více https://ct24.cz/a'], part.call('Více https://ct24.cz/a?utm_source=x&utm_medium=y').published)
+
+limited = tweet_processor(RecordingPublisher.new)
+limited.send(:post_processor).define_singleton_method(:process) { |*| raise Zpravobot::AccountRateLimitedError }
+threads = thread_processor(limited, { id: 'a_twitter', source: { handle: 'alice' } }, ChainAdapter.new)
+raised = begin
+  threads.send(:reconstruct_chain, 'a_twitter', 'alice', chain)
+rescue Zpravobot::AccountRateLimitedError
+  :odlozeno
+end
+test("limit Mastodonu: tweet se odloží, nevyjde bez předchozích dílů", :odlozeno, raised)
+
+older = tweet_processor(RecordingPublisher.new)
+older.send(:post_processor).define_singleton_method(:process) do |*|
+  Processors::PostProcessor::Result.new(status: :skipped, skipped_reason: 'older_version', mastodon_id: 'm9')
+end
+threads = thread_processor(older, { id: 'a_twitter', source: { handle: 'alice' } }, ChainAdapter.new)
+test("původní verze upraveného tweetu nevyjde znovu a drží vlákno", 'm9', threads.send(:reconstruct_chain, 'a_twitter', 'alice', chain))
 
 section("limit vlákna = limit běžných postů zdroje")
 require_relative '../lib/processors/post_processor'
@@ -368,16 +375,6 @@ test("truncation.max_length 500 (jiná instance) → 500", 500,
 test("twitter platforma processing.max_length 2400 → 2160", 2160, cml.call({ processing: { max_length: 2400 } }))
 test("nic nenastaveno → 500", 500, cml.call({}))
 
-limit_ttp = Processors::TwitterTweetProcessor.new(state_manager: ChainStateManager.new, config_loader: nil,
-                                                   nitter_instance: 'https://nitter.example.com')
-limit_ttp.define_singleton_method(:build_publisher) { |_cfg| RecordingPublisher.new }
-built500 = limit_ttp.send(:build_thread_processor,
-                          { source: { handle: 'ct24zive' }, truncation: { max_length: 500 },
-                            processing: { max_length: 2400 } })
-test("build_thread_processor: zdroj na instanci s 500 → 500", 500, built500.instance_variable_get(:@max_length))
-built2160 = limit_ttp.send(:build_thread_processor,
-                           { source: { handle: 'alice' }, processing: { max_length: 2400 } })
-test("build_thread_processor: zpravobot.news zdroj → 2160", 2160, built2160.instance_variable_get(:@max_length))
 
 # =============================================================================
 # Doplňovaný tweet vlákna musí projít filtrem zdroje
@@ -396,25 +393,12 @@ class TextChainAdapter
   end
 end
 
-class ReplyRecordingPublisher < RecordingPublisher
-  attr_reader :replies
-  def publish(text, media_ids: [], in_reply_to_id: nil, idempotency_key: nil)
-    (@replies ||= []) << in_reply_to_id
-    super
-  end
-end
-
 drozd_cfg = { id: 'drozd_mzvcr_twitter', source: { handle: 'mzvcr' },
               filtering: { required_keywords: [{ type: 'regex', pattern: '\\A[^\\p{L}\\p{N}]*DROZD\\b', flags: '' }] } }
 
 drozd_chain = lambda do |texts|
-  pub = ReplyRecordingPublisher.new
-  ttp = Processors::TwitterTweetProcessor.new(state_manager: ChainStateManager.new, config_loader: nil,
-                                              nitter_instance: 'https://nitter.example.com')
-  ttp.define_singleton_method(:build_publisher) { |_cfg| pub }
-  tp = ttp.send(:build_thread_processor, drozd_cfg)
-  tp.instance_variable_set(:@twitter_adapter, TextChainAdapter.new(texts))
-  tp.define_singleton_method(:sleep) { |_s| nil }
+  pub = RecordingPublisher.new
+  tp = thread_processor(tweet_processor(pub), drozd_cfg, TextChainAdapter.new(texts))
   chain = texts.keys.map { |id| { id: id, username: 'mzvcr', text_preview: texts[id][0, 50] } }
   [tp.send(:reconstruct_chain, 'drozd_mzvcr_twitter', 'mzvcr', chain), pub]
 end

@@ -2,6 +2,7 @@
 
 require 'yaml'
 require 'fileutils'
+require 'date'
 require 'time'
 require 'shellwords'
 
@@ -12,6 +13,7 @@ rescue LoadError
   PG_AVAILABLE = false unless defined?(PG_AVAILABLE)
 end
 
+require_relative '../utils/atomic_file'
 require_relative '../utils/database_helpers'
 require_relative '../support/ui_helpers'
 require_relative 'init_time_helpers'
@@ -67,7 +69,10 @@ class SourceManager
     yaml_path = source_yaml_path(source_id)
     return false unless validate_source_exists!(yaml_path, source_id)
 
-    edit_yaml_resume(yaml_path)
+    unless edit_yaml_resume(yaml_path)
+      puts "  ⚠️  V #{yaml_path} se nepodařilo zapnout `enabled`, nic se nezměnilo."
+      return false
+    end
 
     puts
     puts '  Od kdy zpracovávat příspěvky po reaktivaci:'
@@ -109,7 +114,7 @@ class SourceManager
 
     # Přečíst mastodon_account před přesunutím YAML
     source_content   = File.read(yaml_path, encoding: 'UTF-8')
-    mastodon_account = source_content[/^\s*mastodon_account:\s*(.+)$/, 1]&.strip
+    mastodon_account = account_in(source_content)
 
     retired_dir  = File.join(@config_dir, 'sources', 'retired')
     retired_path = File.join(retired_dir, "#{source_id}.yml")
@@ -123,13 +128,21 @@ class SourceManager
     return false unless ask_yes_no('Potvrdit retire?', default: false)
 
     retired = with_runner_stopped do
-      FileUtils.mkdir_p(retired_dir)
-      FileUtils.mv(yaml_path, retired_path)
-
-      with_db do |conn|
+      # Nejdřív databáze, celá nebo vůbec: s YAML na místě jde vyřazení zopakovat
+      deleted = with_db do |conn|
+        conn.exec('BEGIN')
         RETIRE_TABLES.each { |table| conn.exec_params("DELETE FROM #{table} WHERE source_id = $1", [source_id]) }
+        conn.exec('COMMIT')
+        true
       end
-      true
+      if deleted || !db_available?
+        FileUtils.mkdir_p(retired_dir)
+        FileUtils.mv(yaml_path, retired_path)
+        true
+      else
+        puts '  ⚠️  Záznamy v DB se nepodařilo smazat, zdroj zůstává. Zkus to později.'
+        false
+      end
     end
     return false unless retired
 
@@ -352,15 +365,18 @@ class SourceManager
   end
 
   # YAML resume: enabled: false + pause komentáře → enabled: true
+  # @return [Boolean] zdroj je po úpravě opravdu zapnutý
   def edit_yaml_resume(yaml_path)
     content = File.read(yaml_path, encoding: 'UTF-8')
 
     content = content.gsub(
-      /^enabled:\s*false\n(?:#\s*paused_at:[^\n]*\n)?(?:#\s*paused_reason:[^\n]*\n)?/,
+      /^enabled:[ \t]*false[ \t]*(?:#[^\n]*)?\n(?:#\s*paused_at:[^\n]*\n)?(?:#\s*paused_reason:[^\n]*\n)?/,
       "enabled: true\n"
     )
+    return false unless YAML.safe_load(content, permitted_classes: [Date, Time, Symbol], aliases: true)&.fetch('enabled', true)
 
     File.write(yaml_path, content, encoding: 'UTF-8')
+    true
   end
 
   def mastodon_accounts_path
@@ -381,8 +397,15 @@ class SourceManager
       rescue StandardError
         next
       end
-      src_id if content.match?(/^\s*mastodon_account:\s*#{Regexp.escape(account_id)}\s*$/)
+      src_id if account_in(content) == account_id
     end
+  end
+
+  def account_in(source_content)
+    YAML.safe_load(source_content, permitted_classes: [Date, Time, Symbol], aliases: true)
+        &.dig('target', 'mastodon_account')&.to_s
+  rescue Psych::Exception, TypeError
+    source_content[/^\s*mastodon_account:\s*["']?([^"'\s#]+)/, 1]
   end
 
   # Po retire: zkontroluje, zda má účet jiné zdroje, a nabídne smazání z mastodon_accounts.yml.
@@ -416,7 +439,7 @@ class SourceManager
     content = File.read(path, encoding: 'UTF-8')
     # Smazat blok: volitelný předcházející newline, řádek account_id: a všechny odsazené řádky
     new_content = content.sub(
-      /\n?^#{Regexp.escape(account_id)}:\n(?:[ \t][^\n]*\n)*/m,
+      /\n?^#{Regexp.escape(account_id)}:[ \t]*(?:#[^\n]*)?\n(?:[ \t][^\n]*(?:\n|\z))*/m,
       ''
     )
 
@@ -425,8 +448,26 @@ class SourceManager
       return
     end
 
-    File.write(path, new_content, encoding: 'UTF-8')
+    # Rozbitý soubor by zastavil všechny zdroje
+    unless accounts_after_removal?(content, new_content, account_id)
+      puts "  \u26A0\uFE0F  Záznam '#{account_id}' nejde bezpečně odstranit, smaž ho ručně: #{path}"
+      return
+    end
+
+    Utils::AtomicFile.write(path, new_content)
     puts "  \u2705  '#{account_id}' smazán z mastodon_accounts.yml"
+  end
+
+  # Zmizel jen tento záznam a ostatní jsou beze změny
+  def accounts_after_removal?(before, after, account_id)
+    before, after = [before, after].map { |text| YAML.safe_load(text, permitted_classes: [Date, Time, Symbol], aliases: true) || {} }
+    before.reject { |id, _| id.to_s == account_id } == after
+  rescue Psych::Exception
+    false
+  end
+
+  def db_available?
+    defined?(PG_AVAILABLE) && PG_AVAILABLE
   end
 
   def get_db_connection

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative '../utils/url_parts'
+
 module Processors
   # URL Processor for cleaning and normalizing URLs in content
   #
@@ -133,6 +135,8 @@ module Processors
 	  # 0. Normalize ellipsis variants FIRST (before any URL processing)
 	  #    This converts "..." to "…" for consistent processing
 	  result = normalize_ellipsis(result)
+
+	  result = separate_glued_urls(result)
 
 	  # 1. Remove truncated URLs
 	  result = remove_truncated_urls(result) if has_truncated_url?(result)
@@ -317,7 +321,7 @@ module Processors
 	
 	  # Find URL at the very end of text (with optional preceding newlines)
 	  # This ensures we're working with the actual trailing URL, not using rindex
-	  trailing_match = text.match(/([\r\n]+)(https?:\/\/[^\s]+)\s*$/)
+	  trailing_match = text.match(/([\r\n]+)(https?:\/\/[^\s]+)\s*\z/)
 	  return text unless trailing_match
 	  
 	  trailing_newlines = trailing_match[1]
@@ -378,7 +382,7 @@ module Processors
 		# Match domain + any subdomains (e.g., "chmi.cz" matches "vystrahy-cr.chmi.cz")
 		# Negative lookbehind excludes: alphanumeric, slash, colon, at sign
 		subdomain_pattern = '(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)*'
-		pattern = /(?<![a-zA-Z0-9\/\/:@])(#{subdomain_pattern}#{Regexp.escape(domain)})(\/[^\s]*|(?=[\s,;:.!?\)\]"]|$))/i
+		pattern = /(?<![a-zA-Z0-9\/\/:@._-])(#{subdomain_pattern}#{Regexp.escape(domain)})(\/[^\s]*|(?=[\s,;:.!?\)\]"]|$))/i
 		result = result.gsub(pattern) do |_match|
 		  matched_domain = Regexp.last_match(1)
 		  path = Regexp.last_match(2) || ''
@@ -452,9 +456,30 @@ module Processors
 
 	# Process all URLs in text
 	def process_urls_in_text(text)
-	  text.gsub(URL_REGEX) do |url|
-		process_url(url)
+	  text.gsub(URL_REGEX) do |match|
+		url, punctuation = split_punctuation(match)
+		processed = process_url(url)
+		processed.empty? ? '' : "#{processed}#{punctuation}"
 	  end
+	end
+
+	# "(https://a.cz/x?utm_source=y)," - the bracket and the comma are not the address,
+	# trimming the query must not take them away. Brackets opened in the address stay.
+	def split_punctuation(match)
+	  url = match.dup
+	  loop do
+		last = url[-1]
+		closes = ')]'.include?(last) && url.count(last) > url.count(last == ')' ? '(' : '[')
+		break unless closes || '.,;:!"\'”“»'.include?(last)
+
+		url = url[0...-1]
+	  end
+	  [url, match[url.length..]]
+	end
+
+	# "…konec věty.https://a.cz" → a space before the address
+	def separate_glued_urls(text)
+	  text.gsub(%r{(?<!\S)(\S*?[\p{L}\p{N}.!?…)"”“])(?=https?://)}) { $1.include?('://') ? $1 : "#{$1} " }
 	end
 
 	# Normalize URL for comparison (deduplication)
@@ -464,10 +489,11 @@ module Processors
 	  normalized = url.downcase
 	  # Remove trailing punctuation
 	  normalized = normalized.sub(/[.,;:!?]+$/, '')
-	  # Remove query params
+	  # Remove query params, except those that say which page it is
+	  page_query = Utils::UrlParts.page_query(normalized)
 	  normalized = trim_query_params(normalized)
 	  # Remove trailing slash
-	  normalized = normalized.sub(%r{/+$}, '')
+	  normalized = normalized.sub(%r{/+$}, '') + page_query
 	  # Remove protocol for comparison
 	  normalized = normalized.sub(%r{^https?://}, '')
 	  normalized

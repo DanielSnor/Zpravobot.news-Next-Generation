@@ -40,6 +40,9 @@ module Webhook
         return [200, { status: 'ignored', reason: 'reply' }]   if payload.dig('object', 'in_reply_to_id')
 
         status_id = payload.dig('object', 'id') || 'unknown'
+        return [200, { status: 'ignored', reason: 'already queued' }] \
+          if status_id != 'unknown' && QueueWriter.known?(dir: @queue_dir, prefix: 'tlambot', id: status_id)
+
         filename  = QueueWriter.write_raw(body, dir: @queue_dir, prefix: 'tlambot', id: status_id)
 
         [200,

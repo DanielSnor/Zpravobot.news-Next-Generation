@@ -38,7 +38,6 @@ require_relative '../models/media'
 require_relative '../utils/http_client'
 require_relative 'twitter_thread_processor'
 require_relative 'post_processor'
-require_relative '../publishers/source_publisher'
 
 module Processors
   class TwitterTweetProcessor
@@ -241,42 +240,23 @@ module Processors
       @thread_processor_cache[source_id] ||= build_thread_processor(source_config)
     end
 
-    # Sestav nový TwitterThreadProcessor pro daný source
-    # Publisher je potřeba pro publish_chain_tweet (rekonstrukce chybějících tweetů v chainu)
+    # Sestav nový TwitterThreadProcessor pro daný source.
+    # Chybějící díl vlákna publikuje stejný PostProcessor jako ostatní tweety.
     def build_thread_processor(source_config)
-      require_relative '../publishers/mastodon_publisher'
-
-      username    = source_config.dig(:source, :handle)
-      nitter_inst = source_config.dig(:source, :nitter_instance) || @nitter_instance
-      url_domain  = source_config.dig(:url, :replace_to)
-
-      twitter_adapter = Adapters::TwitterAdapter.new(
-        handle: username,
-        nitter_instance: nitter_inst,
-        url_domain: url_domain
-      )
-
-      publisher = build_publisher(source_config)
-      filter_step = ContentFilterStep.new
-      chain_filter = lambda do |chain_post, parent_published|
-        filter_step.call(chain_post, source_config, thread_parent_published: parent_published)
+      publish_post = lambda do |post, in_reply_to_id|
+        describe_videos(post)
+        # Předchozí díl vlákna, který už vyšel, uvolní required_keywords
+        post_processor.process(post, source_config, in_reply_to_id: in_reply_to_id,
+                                                    thread_parent_published: !in_reply_to_id.nil?)
       end
 
       TwitterThreadProcessor.new(
         state_manager:   @state_manager,
-        twitter_adapter: twitter_adapter,
-        publisher:       publisher,
-        nitter_instance: nitter_inst,
-        url_domain:      url_domain,
-        dry_run:         @dry_run,
-        max_length:      PostProcessor.content_max_length(source_config),
-        chain_filter:    chain_filter,
-        max_video_size:  source_config.dig(:processing, :max_video_size_mb)&.then { |mb| (mb * 1024 * 1024).to_i }
+        twitter_adapter: get_twitter_adapter(source_config.dig(:source, :handle), source_config),
+        publish_post:    publish_post,
+        nitter_instance: source_config.dig(:source, :nitter_instance) || @nitter_instance,
+        dry_run:         @dry_run
       )
-    end
-
-    def build_publisher(source_config)
-      Publishers::SourcePublisher.build(source_config, @config_loader)
     end
 
     # Nitter carries no alt text for videos; the tweet text stands in.

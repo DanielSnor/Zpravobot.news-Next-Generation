@@ -110,7 +110,8 @@ module Processors
       # Also track best sentence boundary even if below min_length
       last_sentence = nil
       best_sentence = nil
-      text[0...target].scan(/[.!?]+(?=\s|$)/) do
+      # One character past the limit: "verze 2." cut from "verze 2.0" ends no sentence
+      text[0..target].scan(/[.!?]+(?=\s)/) do
         pos = $~.end(0)
         preceding = text[0...pos]
         # Skip dots inside URLs (e.g. example.com, clanek.html)

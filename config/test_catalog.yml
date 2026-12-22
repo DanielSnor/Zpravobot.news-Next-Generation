@@ -613,6 +613,18 @@ tests:
     tags: [offline, orchestrator, processors]
     description: "Posty a texty, které engine ztrácel: klidové okno, limit běhu, staré tweety, text kolem adres, titulek RSS, šablonové posty, Bluesky reposty a citace"
 
+  test_engine_details:
+    file: test/test_engine_details.rb
+    category: unit
+    tags: [offline, processor, rss, bluesky, twitter]
+    description: "Menší chyby enginu z prohlídky 12/2026: feedy, opožděné posty, vlákna, úpravy a média, evidence, adresy, krácení, filtry"
+
+  test_operations_details:
+    file: test/test_operations_details.rb
+    category: unit
+    tags: [offline, config, diagnostic]
+    description: "Menší chyby provozu z prohlídky 12/2026: profily, správa zdrojů, webhook, broadcast, dohled, reporty, katalog"
+
   test_manage_source:
     file: test/test_manage_source.rb
     category: unit

@@ -4,6 +4,7 @@ require 'socket'
 require 'json'
 require 'time'
 require 'fileutils'
+require 'timeout'
 
 require_relative 'routes/broadcast_route'
 
@@ -23,7 +24,7 @@ module Webhook
   #   server.start
   class HttpServer
     MAX_PAYLOAD_SIZE = 1_048_576  # 1 MB — defence against OOM via crafted Content-Length
-    REQUEST_TIMEOUT  = 5          # seconds — SO_RCVTIMEO/SO_SNDTIMEO on accepted sockets
+    REQUEST_TIMEOUT  = 5          # seconds for the whole request; the server handles one at a time
 
     def initialize(port:, bind:, broadcast_queue_dir:, broadcast_secret:, idle_shutdown: nil)
       @port                = port
@@ -60,10 +61,13 @@ module Webhook
           next unless ready
 
           client, = server.accept
-          timeval = [REQUEST_TIMEOUT, 0].pack('l_2')
-          client.setsockopt(Socket::SOL_SOCKET, Socket::SO_RCVTIMEO, timeval)
-          client.setsockopt(Socket::SOL_SOCKET, Socket::SO_SNDTIMEO, timeval)
-          handle_request(client)
+          begin
+            # Socket options do not help: Ruby waits in gets by itself, without them
+            Timeout.timeout(REQUEST_TIMEOUT) { handle_request(client) }
+          rescue Timeout::Error
+            log "Request not finished in #{REQUEST_TIMEOUT}s, closed", level: :error
+            client.close unless client.closed?
+          end
         rescue IOError, Errno::EBADF
           break unless @running
         rescue StandardError => e
@@ -98,6 +102,8 @@ module Webhook
       send_response(client, status, body)
       log log_msg if log_msg
       client.close
+    rescue Timeout::Error
+      raise
     rescue StandardError => e
       log "Request error: #{e.message}", level: :error
       send_response(client, 500, JSON.generate({ error: e.message })) rescue nil

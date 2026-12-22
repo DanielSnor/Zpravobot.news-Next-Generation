@@ -376,8 +376,10 @@ module Adapters
     def detect_video_from_html(html)
       main = html.split('<div id="r"').first || html
       # A quoted video counts only when the tweet brings no media of its own
+      # Earlier tweets of the thread are on the page too, their videos are not ours
       section = extract_main_tweet_section(main)
-      main = without_quote(main) if section && !media_in(without_quote(section)).empty?
+      main = section if section
+      main = without_quote(section) if section && !media_in(without_quote(section)).empty?
       main.include?('>Video<') || main.include?('video_thumb') || main.include?('<video') || main.include?('video-container')
     end
 
