@@ -122,6 +122,7 @@ module Formatters
         source_name: @config[:source_name],
         show_title_as_content: @config[:show_title_as_content],
         combine_title_and_content: @config[:combine_title_and_content],
+        title_as_fallback: @config[:rss_source_type].to_s == 'rss',
         title_separator: @config[:title_separator],
         move_url_to_end: @config[:move_url_to_end],
         prefix_post_url: @config[:prefix_post_url],

@@ -68,13 +68,13 @@ puts "## No-Trim Domains"
 
 results << test(
   "Preserves YouTube short URL params",
-  "https://youtu.be/abc123%26t=120",
+  "https://youtu.be/abc123&t=120",
   processor.process_url("https://youtu.be/abc123&t=120")
 )
 
 results << test(
   "Preserves Facebook params (encoded)",
-  "https://facebook.com/post/123%26ref=share",
+  "https://facebook.com/post/123&ref=share",
   processor.process_url("https://facebook.com/post/123&ref=share")
 )
 
@@ -86,7 +86,7 @@ results << test(
 
 results << test(
   "Preserves Instagram params",
-  "https://instagram.com/p/xyz%26igshid=abc",
+  "https://instagram.com/p/xyz&igshid=abc",
   processor.process_url("https://instagram.com/p/xyz&igshid=abc")
 )
 
@@ -266,7 +266,7 @@ results << test(
 
 results << test(
   "Preserves YouTube URL in content",
-  "Watch https://youtu.be/abc%26t=30",
+  "Watch https://youtu.be/abc&t=30",
   processor.process_content("Watch https://youtu.be/abc&t=30")
 )
 

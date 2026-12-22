@@ -71,6 +71,7 @@ module Formatters
       # === RSS/YouTube specific ===
       show_title_as_content: false,
       combine_title_and_content: false,
+      title_as_fallback: false,         # Bez textu vypsat titulek (RSS články)
       title_separator: ' — ',
       
       # === Source ===
@@ -189,6 +190,9 @@ module Formatters
       text = format_mentions(text, config, skip: post.author&.username)
       text = rewrite_urls(text, config)
       text = move_url_to_end(text) if config[:move_url_to_end]
+
+      # Článek bez perexu: aspoň titulek, jinak by vyšel jen holý odkaz
+      text = post.title.to_s.strip if config[:title_as_fallback] && text.to_s.strip.empty? && !generic_title?(post.title)
 
       # Poll handling: append poll block to text before composing output
       if post.poll_data
@@ -590,7 +594,7 @@ module Formatters
     def move_url_to_end(text)
       return text if text.nil? || text.empty?
       
-      if text =~ /^(https?:\/\/\S+)\s+(.+)$/m
+      if text =~ /\A(https?:\/\/\S+)\s+(.+)\z/m
         "#{$2.strip}\n\n#{$1}"
       else
         text
@@ -832,6 +836,11 @@ module Formatters
     # ===========================================
     # Helpers
     # ===========================================
+
+    # Titulky, které rss.app a Truth Social vyrobí k postu bez textu
+    def generic_title?(title)
+      title.to_s.match?(/\sPosted\s*\z|\A\w+ post from /)
+    end
 
     def needs_title_handling?(post, config)
       return false unless post.title

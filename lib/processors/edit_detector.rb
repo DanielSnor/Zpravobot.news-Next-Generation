@@ -19,6 +19,7 @@ module Processors
   #
   # Úprava NENÍ (a post vyjde samostatně):
   # - stejný text, ale jiný odkaz, karta nebo citace („Aktuálny Shooty" + nový článek)
+  # - jen podobný text a jiný odkaz („Moje top 5: Seriály" a „Moje top 5: Alba")
   # - post bez vlastních slov (jen odkaz, obrázek, citace nebo emotikony)
   # - krátký popisek po dlouhém postu, i když je v něm celý obsažený
   # Přidaný nebo odebraný odkaz a opravený text úprava je.
@@ -41,6 +42,7 @@ module Processors
     EDIT_WINDOW = 3600              # 1 hodina v sekundách (Twitter edit window)
     SIMILARITY_THRESHOLD = 0.80    # 80% podobnost pro detekci editu
     EXACT_MATCH_THRESHOLD = 0.98   # 98%+ = téměř identický text
+    REPLACED_LINK_THRESHOLD = 0.90 # s jiným odkazem: víc, jinak jde o další post podle šablony
     MIN_LENGTH_RATIO = 0.60        # kratší text musí mít aspoň 60 % délky delšího
     BUFFER_RETENTION = 7200        # 2 hodiny retence v bufferu
 
@@ -220,12 +222,15 @@ module Processors
         entry_text, *entry_links = entry[:text_normalized].to_s.split(LINK_SEPARATOR)
         entry_text = entry_text.to_s
         next if wordless?(entry_text)
-        next if entry_text == normalized_text && links_replaced?(entry_links, normalized_links)
+        replaced = links_replaced?(entry_links, normalized_links)
+        next if entry_text == normalized_text && replaced
         next if length_ratio(entry_text, normalized_text) < MIN_LENGTH_RATIO
 
         similarity = calculate_similarity(normalized_text, entry_text)
 
-        if similarity >= SIMILARITY_THRESHOLD && similarity > best_similarity
+        threshold = replaced ? REPLACED_LINK_THRESHOLD : SIMILARITY_THRESHOLD
+
+        if similarity >= threshold && similarity > best_similarity
           best_similarity = similarity
           best_match = match(entry, similarity)
         end

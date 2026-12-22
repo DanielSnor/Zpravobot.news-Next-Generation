@@ -667,6 +667,13 @@ tests:
     exit_code_reliable: true
     description: "ProfileSyncRunner: sync_rss delegation to twitter/bluesky/facebook syncer, run_syncer, profile_sync_enabled? (TASK-3)"
 
+  test_lost_posts:
+    file: test/test_lost_posts.rb
+    category: unit
+    tags: [offline, orchestrator, processors]
+    exit_code_reliable: true
+    description: "Posty a texty, které engine ztrácel: klidové okno, limit běhu, staré tweety, text kolem adres, titulek RSS, šablonové posty, Bluesky reposty a citace"
+
   test_manage_source:
     file: test/test_manage_source.rb
     category: unit

@@ -21,6 +21,11 @@ module Processors
   class TwitterThreadProcessor
     include Support::Loggable
     MAX_CHAIN_DEPTH = 10
+    # Chybějící díl vlákna se doplní, jen když je takhle mladý. Starší nevyšel
+    # z dobrého důvodu (účet na něj navázal po měsících, bot tehdy nebyl).
+    MAX_MISSING_AGE = 24 * 3600
+    TWITTER_EPOCH_MS = 1_288_834_974_657
+    SNOWFLAKE_MIN_LENGTH = 15
     RETRY_ATTEMPTS = 3
     RETRY_DELAYS = [1, 2, 4].freeze  # seconds
     HTTP_TIMEOUT = 10
@@ -188,6 +193,11 @@ module Processors
           break
         end
         
+        if too_old?(tweet[:id])
+          log_info("[#{source_id}] 🧵 Chain tweet #{tweet[:id]} is too old to be published now")
+          next
+        end
+
         if @dry_run
           log_info("[#{source_id}] 🧵 DRY RUN - would publish missing chain tweet: #{tweet[:id]}")
           next
@@ -219,6 +229,14 @@ module Processors
       last_mastodon_id
     end
     
+    # Čas vzniku tweetu je v jeho ID; ID jiného tvaru stáří neprozradí
+    def too_old?(tweet_id)
+      return false if tweet_id.to_s.length < SNOWFLAKE_MIN_LENGTH
+
+      created_at = ((tweet_id.to_i >> 22) + TWITTER_EPOCH_MS) / 1000
+      Time.now.to_i - created_at > MAX_MISSING_AGE
+    end
+
     # Publish a single tweet from the chain
     #
     # @param source_id [String] Source identifier

@@ -12,6 +12,9 @@
 
 module Processors
   class ContentProcessor
+    # Longer text after an address is content, not a leftover of the cut
+    MAX_FRAGMENT_LENGTH = 40
+
     TRIM_STRATEGIES = %i[sentence word smart hard].freeze
 
     def initialize(max_length: 500, strategy: :smart, tolerance_percent: 12)
@@ -90,15 +93,13 @@ module Processors
       target = @max_length - 1
       truncated = text[0...target]
       last_space = truncated.rindex(' ')
+      whole_words = last_space && last_space > target * 0.7
 
-      result = if last_space && last_space > target * 0.7
-                 truncated[0...last_space]
-               else
-                 truncated
-               end
-
-      result = clean_url_artifacts(result)
-      result.rstrip + '…'
+      result = whole_words ? truncated[0...last_space] : truncated
+      result = clean_url_artifacts(result).rstrip
+      # „…" glued to an address would make it look cut, and it would be removed
+      whole_url = result.match?(%r{https?://\S+\z}) && (whole_words || result.length < truncated.rstrip.length)
+      whole_url ? "#{result} …" : "#{result}…"
     end
 
     def trim_smart(text)
@@ -139,7 +140,7 @@ module Processors
 
     def clean_url_artifacts(text)
       # Case 1: Incomplete/truncated URL at end
-      if text =~ /(https?:\/\/\S+)$/
+      if text =~ /(https?:\/\/\S+)\z/
         url = $1
         url_body = url.sub(%r{^https?://}, '')
         if !url_body.include?('.') || url_body =~ /\.[a-z]{0,1}$/i
@@ -147,12 +148,11 @@ module Processors
         end
       end
 
-      # Case 2: Complete URL followed by non-sentence fragment
-      if (m = text.match(/(https?:\/\/\S+)\s+(\S.*)/))
-        after_url = m[2]
-        unless after_url.match?(/[.!?]$/)
-          url_end_pos = m.begin(0) + m[1].length
-          return text[0...url_end_pos]
+      # Case 2: Complete URL at the very end, followed only by a few cut-off words
+      if (m = text.match(/(https?:\/\/\S+)[ \t]+(\S[^\n]*)\z/))
+        fragment = m[2].sub(/.*https?:\/\/\S+[ \t]*/, '')
+        if fragment.length <= MAX_FRAGMENT_LENGTH && !fragment.match?(/[.!?]\z/)
+          return text[0...(text.length - fragment.length)].rstrip
         end
       end
 

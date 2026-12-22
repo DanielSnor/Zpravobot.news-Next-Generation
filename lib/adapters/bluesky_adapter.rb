@@ -255,10 +255,12 @@ module Adapters
       
       posts = feed_items.filter_map do |item|
         post = parse_feed_item(item)
+        # A repost is as new as the act of reposting, not as the original post
+        listed_at = post.is_repost && item.dig('reason', 'indexedAt') ? parse_time(item.dig('reason', 'indexedAt')) : post.published_at
 
         # Filter by date
-        if since && post.published_at <= since
-          log "Post #{post.id.split('/').last}: filtered by date (#{post.published_at.iso8601} <= #{since.iso8601})", level: :debug
+        if since && listed_at <= since
+          log "Post #{post.id.split('/').last}: filtered by date (#{listed_at.iso8601} <= #{since.iso8601})", level: :debug
           nil
         # Filter by type
         elsif should_skip?(post)
@@ -432,7 +434,7 @@ module Adapters
       return nil unless embed
       
       # Handle recordWithMedia (quote + media)
-      record_embed = if embed['$type'] == 'app.bsky.embed.recordWithMedia'
+      record_embed = if embed['$type'].to_s.start_with?('app.bsky.embed.recordWithMedia')
         embed.dig('record', 'record')
       else
         embed['record']

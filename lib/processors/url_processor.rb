@@ -55,8 +55,14 @@ module Processors
 	# Matches: "https://domain/path…" or "https://domain/.../page..."
 	TRUNCATED_URL_REGEX = %r{https?://[^\s]*#{ELLIPSIS_PATTERN}[^\s]*}i.freeze
 
-	# URL without protocol but with ellipsis (e.g., "www.example.c…" or "www.example.c...")
-	TRUNCATED_URL_NO_PROTO_REGEX = /(?:www\.)?[a-zA-Z0-9][a-zA-Z0-9-]*\.[a-zA-Z0-9][^\s]*#{ELLIPSIS_PATTERN}[^\s]*/i.freeze
+	# URL without protocol but with ellipsis (e.g., "www.example.c…" or "example.com/pa...").
+	# It needs "www." or a path: "ve 20.15…", "verze 2.0…" and "@ucet@twitter.com…" are text.
+	TRUNCATED_URL_NO_PROTO_REGEX = %r{
+	  (?<![\p{L}\p{N}@._/-])(?:
+		www\.[^\s]*?#{ELLIPSIS_PATTERN} |
+		(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}/[^\s]*?#{ELLIPSIS_PATTERN}
+	  )[^\s]*
+	}ix.freeze
 
 	# Protocol fragment patterns (partial URLs like "http…" or "https...")
 	PROTOCOL_FRAGMENT_REGEX = /\bhttps?(?:\u2026|\.{2,})/i.freeze
@@ -128,7 +134,7 @@ module Processors
 	  #    This converts "..." to "…" for consistent processing
 	  result = normalize_ellipsis(result)
 
-	  # 1. Remove truncated URLs (must be before URL encoding)
+	  # 1. Remove truncated URLs
 	  result = remove_truncated_urls(result) if has_truncated_url?(result)
 
 	  # 2. Process remaining URLs (trim query params)
@@ -167,15 +173,7 @@ module Processors
 	  # Rewrite alternative frontend domains (e.g., piped.video → youtube.com)
 	  url = rewrite_domain(url)
 
-	  # Check if domain should skip trimming
-	  if should_preserve_query?(url)
-		# Just encode ampersands for these domains
-		encode_ampersands(url)
-	  else
-		# Remove query params and encode
-		trimmed = trim_query_params(url)
-		encode_ampersands(trimmed)
-	  end
+	  should_preserve_query?(url) ? url : trim_query_params(url)
 	end
 
 	# Check if text contains truncated URLs or orphan URL fragments
@@ -244,19 +242,20 @@ module Processors
 	  return false if text.nil? || text.empty?
 
 	  # URL ending with dot: "https://www.instagram."
-	  return true if text.match?(%r{https?://[^\s]*\.$})
+	  text = text.rstrip
+	  return true if text.match?(%r{https?://[^\s]*\.\z})
 
 	  # Very short domain: "https://www" or "https://in"
-	  return true if text.match?(%r{https?://[a-zA-Z]{1,4}$})
+	  return true if text.match?(%r{https?://[a-zA-Z]{1,4}\z})
 
 	  # Incomplete TLD (1-2 chars): "https://instagram.c"
-	  return true if text.match?(%r{https?://[a-zA-Z0-9-]+\.[a-zA-Z]{1,2}$})
+	  return true if text.match?(%r{https?://[a-zA-Z0-9-]+\.[a-zA-Z]{1,2}\z})
 
 	  # Incomplete after www: "https://www.inst"
-	  return true if text.match?(%r{https?://www\.[a-zA-Z0-9-]{1,10}$})
+	  return true if text.match?(%r{https?://www\.[a-zA-Z0-9-]{1,10}\z})
 
 	  # Short path segment: "https://domain.com/ab"
-	  return true if text.match?(%r{https?://[^\s]+/[a-zA-Z]{1,2}$})
+	  return true if text.match?(%r{https?://[^\s]+/[a-zA-Z]{1,2}\z})
 
 	  # Protocol fragments: "http…" "https…" "http..." "https..."
 	  return true if text.match?(PROTOCOL_FRAGMENT_REGEX)
@@ -273,7 +272,7 @@ module Processors
 	  result = text.dup
 
 	  # Remove protocol fragments with ellipsis first
-	  result = result.gsub(PROTOCOL_FRAGMENT_REGEX, '')
+	  result = result.gsub(PROTOCOL_FRAGMENT_REGEX, '').rstrip
 
 	  # Find last URL protocol
 	  http_index = result.rindex('http://')
@@ -289,6 +288,9 @@ module Processors
 
 	  # Extract potential URL
 	  potential_url = result[url_start_index..]
+
+	  # Text goes on after the URL, so nothing cut it
+	  return result.strip if potential_url.match?(/\s/)
 
 	  # Strip trailing sentence punctuation before completeness check —
 	  # apply_domain_fixes may produce "https://foo.cz." where the dot is a sentence terminator, not part of the URL
@@ -446,13 +448,6 @@ module Processors
 	  return url unless query_index
 
 	  url[0...query_index]
-	end
-
-	# Encode ampersands in URL for safe use
-	def encode_ampersands(url)
-	  return '' if url.nil? || url.empty?
-
-	  url.gsub('&', '%26')
 	end
 
 	# Process all URLs in text

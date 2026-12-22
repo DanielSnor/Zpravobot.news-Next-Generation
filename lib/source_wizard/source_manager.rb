@@ -61,7 +61,7 @@ class SourceManager
 
   # Reaktivuje pozastavený zdroj.
   # YAML: enabled: true, odstraní pause komentáře
-  # DB: disabled_at = NULL, error_count = 0, last_check = init_time
+  # DB: disabled_at = NULL, error_count = 0, last_check = last_success = init_time
   # @return [Boolean]
   def resume(source_id)
     yaml_path = source_yaml_path(source_id)
@@ -81,6 +81,7 @@ class SourceManager
               error_count  = 0,
               last_error   = NULL,
               last_check   = $2,
+              last_success = $2,
               updated_at   = NOW()
           WHERE source_id = $1
         SQL

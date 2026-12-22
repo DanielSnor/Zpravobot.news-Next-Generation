@@ -271,7 +271,8 @@ end
 
     if skip_maintenance_window?(source)
     log_info("[#{source.id}] Skipping (maintenance window, hour=#{Time.now.hour})")
-    @state_manager.mark_check_success(source.id, posts_published: 0)
+    # last_success stays: everything published during the window is still to be fetched
+    @state_manager.mark_check_incomplete(source.id)
     return
     end
 
@@ -296,14 +297,23 @@ end
     log_info("[#{source.id}] Fetched #{posts.length} posts")
     @state_manager.log_fetch(source.id, posts_found: posts.length)
 
+    # Posts newer than last_success all go out, the oldest first; what is over the
+    # limit waits for the next run. Without a date (RSS, a new source) the feed
+    # reaches far back, so only its newest posts are taken.
     max_posts = source.max_posts_per_run
-    posts = posts.sort_by { |p| p.published_at || Time.at(0) }.last(max_posts)
+    posts = posts.sort_by { |p| p.published_at || Time.at(0) }
+    posts = posts.last(max_posts) unless since
 
     published_count = 0
     failed_count = 0
     deferred = false
     posts.each do |post|
     break if $shutdown_requested
+    if published_count >= max_posts
+      deferred = true
+      log_info("[#{source.id}] Limit of #{max_posts} posts per run reached, rest next run")
+      break
+    end
     result = process_post(source, post)
     published_count += 1 if result == :published
     failed_count += 1 if result == :failed && retry_later?(source, post.id || post.url)
@@ -454,10 +464,12 @@ end
     seeded = @state_manager.twitter_seen_any?(source.id)
 
     posts = if seeded
-      # Další stránka jen tehdy, když ani nejstarší položka stránky ještě není známá.
-      # (Kontrola „cokoli na stránce" by nefungovala — připnutý tweet je nahoře vždy.)
+      # Další stránka jen tehdy, když na téhle žádný známý tweet není. První položka
+      # sama nestačí: připnutý tweet je nahoře vždy.
       adapter.fetch_timeline do |page|
-        @state_manager.twitter_seen_ids(source.id, [page.last.id]).any?
+        page_ids = page.map { |p| p.id.to_s }
+        known = @state_manager.twitter_seen_ids(source.id, page_ids)
+        known.include?(page_ids.last) || page_ids.drop(1).any? { |id| known.include?(id) }
       end
     else
       adapter.fetch_timeline(max_pages: 1)
@@ -481,6 +493,12 @@ end
 
     # Feed je od nejnovější položky timeline → otočit = zpracovat od nejstarší
     fresh = posts.reject { |p| seen.include?(p.id.to_s) }.reverse
+    old = tweets_below_known(source, posts, seen)
+    if old.any?
+      log_info("[#{source.id}] #{old.length} old tweets surfaced at the end of the timeline, marked as seen")
+      @state_manager.touch_twitter_seen(source.id, old.map { |p| p.id.to_s })
+      fresh -= old
+    end
     external, candidates = fresh.partition(&:external_reply?)
 
     # Známým obnovit last_seen_at (drží připnuté tweety v evidenci),
@@ -514,6 +532,18 @@ end
     end
 
     finish_check(source, published: published_count, failed: failed_count)
+  end
+
+  # Neviděné tweety pod posledním známým nejsou nové: dostaly se na stránku, protože
+  # účet něco smazal, a v evidenci chybí (starší než seed, nebo jim vypršela).
+  # Výjimkou je tweet, který Mastodon nevzal a pořád se zkouší.
+  # @return [Array<Post>]
+  def tweets_below_known(source, posts, seen)
+    last_known = posts.rindex { |p| seen.include?(p.id.to_s) }
+    # Známá jen první položka = připnutý tweet, o ostatních nic neříká
+    return [] if last_known.nil? || last_known.zero?
+
+    posts.drop(last_known + 1).reject { |p| @state_manager.publish_failing_for(source.id, p.id.to_s) }
   end
 
   def cleanup_twitter_seen
