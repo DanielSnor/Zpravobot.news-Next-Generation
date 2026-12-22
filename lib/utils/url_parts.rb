@@ -33,6 +33,28 @@ module Utils
       kept.empty? ? '' : "?#{kept.sort.join('&')}"
     end
 
+    # The part of an article's address that stays when the site moves it to another
+    # of its subdomains (www.postoj.sk/205040/x -> podpora.postoj.sk/205040/x).
+    # @return [String, nil] path with the query; nil when it is too general to tell articles apart
+    def article_path(url)
+      path = url.to_s[%r{\Ahttps?://[^/?#]+(/[^#]*)}i, 1]
+      path if path && (path.length >= 20 || path[/\A[^?]*/].match?(/\d{4}/))
+    end
+
+    # @return [Boolean] both addresses belong to one site, whatever the subdomain
+    def same_site?(one, other)
+      sites = [one, other].map { |url| site_of(url) }
+      !sites.first.nil? && sites.first == sites.last
+    end
+
+    # "blog.example.cz" -> "example.cz", "www.bbc.co.uk" -> "bbc.co.uk"
+    def site_of(url)
+      labels = host_of(url)&.split('.')
+      return nil unless labels && labels.size > 1
+
+      labels.last(labels[-2].length <= 3 && labels.last.length == 2 && labels.size > 2 ? 3 : 2).join('.')
+    end
+
     def host_of(url)
       url.to_s[%r{\Ahttps?://(?:[^/?#@]*@)?([^/?#:\s]+)}i, 1]&.downcase
     end

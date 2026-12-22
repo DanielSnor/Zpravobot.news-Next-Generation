@@ -475,6 +475,28 @@ check('oprava překlepu je úprava', :update_existing) { edit_action(goal, goal.
 check('jiný post podle téže šablony ne', :publish_new) { edit_action(goal, 'Gól! Dvořák zvyšuje náskok hostů ve druhé minutě na tři góly') }
 
 # =============================================================================
+section('Článek přesunutý na jinou subdoménu')
+# =============================================================================
+def known_as?(stored, asked)
+  conn = Object.new
+  conn.define_singleton_method(:exec_params) do |sql, params|
+    rows = sql.include?('right(post_id') ? stored.select { |id| id.end_with?(params[2]) } : stored & [params[1]]
+    rows = rows.map { |id| { 'post_id' => id } }
+    rows.define_singleton_method(:ntuples) { size }
+    rows
+  end
+  State::PublishedPostsRepository.new(Struct.new(:conn, :schema).new(conn, 'x')).published?('s', asked)
+end
+postoj = ['https://www.postoj.sk/205040/clanok']
+check('tentýž článek na jiné subdoméně už vyšel', true) { known_as?(postoj, 'https://podpora.postoj.sk/205040/clanok') }
+check('jiné číslo je jiný článek', false) { known_as?(postoj, 'https://podpora.postoj.sk/205041/clanok') }
+check('delší cesta se stejným koncem je jiný článek', false) { known_as?(['https://www.postoj.sk/sk/205040/clanok'], 'https://podpora.postoj.sk/205040/clanok') }
+check('stejná cesta na jiném webu je jiný článek', false) { known_as?(postoj, 'https://www.dennikn.sk/205040/clanok') }
+check('weby pod společnou koncovkou se nepletou', false) { known_as?(['https://one.co.uk/news/205040'], 'https://two.co.uk/news/205040') }
+check('obecná cesta článek neurčuje', false) { known_as?(['https://a.blog.cz/?p=12345'], 'https://b.blog.cz/?p=12345') }
+check('ID, které není adresa, se nehledá', false) { known_as?(['at://did/1/205040'], '205040') }
+
+# =============================================================================
 section('Adresy v textu')
 # =============================================================================
 urls = Processors::UrlProcessor.new

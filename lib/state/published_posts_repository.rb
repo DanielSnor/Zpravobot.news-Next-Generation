@@ -1,13 +1,16 @@
 # frozen_string_literal: true
 
 require_relative '../utils/hash_helpers'
+require_relative '../utils/url_parts'
 require_relative 'base_repository'
 
 module State
   # Repository for published posts deduplication and thread tracking
   class PublishedPostsRepository < BaseRepository
+    # How far back an article is looked up under another address
+    MOVED_POST_DAYS = 90
 
-    # Check if post was already published
+    # Check if post was already published, be it under another subdomain of its site
     # @param source_id [String] Source identifier
     # @param post_id [String] Original post ID from platform
     # @return [Boolean]
@@ -16,7 +19,7 @@ module State
         'SELECT 1 FROM published_posts WHERE source_id = $1 AND post_id = $2 LIMIT 1',
         [source_id, post_id]
       )
-      result.ntuples > 0
+      result.ntuples > 0 || published_elsewhere?(source_id, post_id)
     end
 
     # Find a published post by platform URI (for threading)
@@ -207,6 +210,25 @@ module State
         [source_id, limit]
       )
       result.map { |row| HashHelpers.symbolize_keys(row) }
+    end
+
+    private
+
+    # Sites move an article between their subdomains and the feed then gives it a new
+    # address (and guid), so it would come out once more.
+    def published_elsewhere?(source_id, post_id)
+      path = Utils::UrlParts.article_path(post_id)
+      return false unless path
+
+      result = @db.conn.exec_params(
+        <<~SQL,
+          SELECT post_id FROM published_posts
+          WHERE source_id = $1 AND published_at > NOW() - INTERVAL '1 day' * $2
+            AND right(post_id, length($3::text)) = $3::text
+        SQL
+        [source_id, MOVED_POST_DAYS, path]
+      )
+      result.any? { |row| Utils::UrlParts.article_path(row['post_id']) == path && Utils::UrlParts.same_site?(row['post_id'], post_id) }
     end
   end
 end
