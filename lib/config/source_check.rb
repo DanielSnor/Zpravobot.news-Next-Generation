@@ -1,0 +1,118 @@
+# frozen_string_literal: true
+
+require 'yaml'
+require 'did_you_mean'
+
+module Config
+  # Chyby v nastavení zdrojů, které by jinak prošly mlčky: překlep v názvu volby
+  # (platila by výchozí hodnota), účet bez přístupových údajů a dva zdroje, které
+  # vydávají totéž na stejný účet.
+  class SourceCheck
+    # Volby, které kód čte. Nová volba patří i sem.
+    # nitter_processing už nic nedělá (ADR-057), ale zůstalo ve stovkách zdrojů.
+    KNOWN = {
+      nil => %w[id enabled platform language bluesky_source_type rss_source_type source target scheduling filtering
+                formatting content processing profile_sync thread_handling mentions url truncation thumbnail
+                monitoring feed_selection nitter_processing],
+      'source' => %w[handle local_handle feed_url feed_name channel_id playlist_id no_shorts nitter_instance
+                     browserless_token facebook_cookies instagram_cookies],
+      'target' => %w[mastodon_account mastodon_instance mastodon_token visibility],
+      'scheduling' => %w[priority priority_intervals interval_minutes max_posts_per_run skip_hours],
+      'filtering' => %w[banned_phrases required_keywords skip_replies skip_self_replies skip_retweets
+                        skip_quotes allow_self_retweets],
+      'formatting' => %w[source_name url_domain rewrite_domains platform_emoji prefix_repost prefix_quote prefix_thread
+                         prefix_video prefix_post_text prefix_post_url prefix_self_reference self_reference_texts
+                         move_url_to_end include_quoted_text show_author_header show_platform_emoji show_real_name
+                         read_more_prefix max_length],
+      'content' => %w[show_title_as_content combine_title_and_content title_separator description_max_lines
+                      include_views include_view_count include_thumbnail max_input_chars no_shorts],
+      'processing' => %w[max_length post_length trim_strategy smart_tolerance_percent truncation_indicator
+                         content_replacements url_domain_fixes ogp_fetch_link_card text_from_link_card
+                         video_dedup_hours max_video_size_mb],
+      'profile_sync' => %w[enabled language retention_days social_profile sync_avatar sync_banner sync_bio sync_fields],
+      'thread_handling' => %w[enabled mode show_indicator indicator_position fetch_context cache_enabled cache_ttl_hours],
+      'mentions' => %w[type value],
+      'url' => %w[replace_from replace_to domain_fixes domain_rewrites no_trim_domains],
+      'truncation' => %w[max_length soft_threshold full_text_domain],
+      'thumbnail' => %w[upload_as_media],
+      'monitoring' => %w[ok_if_idle],
+      'feed_selection' => %w[window_hours min_likes max_per_author skip_labels skip_handles],
+      'nitter_processing' => %w[enabled]
+    }.freeze
+
+    IDENTITY = %w[feed_url channel_id playlist_id handle].freeze
+
+    def initialize(config_dir)
+      @config_dir = config_dir
+    end
+
+    # @return [Array<String>] nalezené chyby u zapnutých zdrojů, jedna na řádek
+    def problems
+      @problems = []
+      sources = enabled_sources
+      sources.each { |id, source| check_keys(id, source) }
+      check_accounts(sources)
+      check_twins(sources)
+      @problems
+    end
+
+    private
+
+    def enabled_sources
+      Dir.glob(File.join(@config_dir, 'sources', '*.yml')).sort.filter_map do |path|
+        id = File.basename(path, '.yml')
+        next if id.include?('example')
+
+        source = read(path)
+        next [id, source] if source.is_a?(Hash) && source['enabled'] != false
+
+        @problems << "#{id}: soubor není platné nastavení" unless source.is_a?(Hash)
+        nil
+      rescue Psych::Exception => e
+        @problems << "#{id}: chyba v zápisu (#{e.message[/line \d+/] || e.class})"
+        nil
+      end
+    end
+
+    def read(path)
+      YAML.safe_load(File.read(path, encoding: 'UTF-8'), aliases: true)
+    end
+
+    def check_keys(id, source)
+      unknown(id, source, nil)
+      source.each { |section, values| unknown(id, values, section) if values.is_a?(Hash) && KNOWN.key?(section) }
+    end
+
+    def unknown(id, values, section)
+      (values.keys.map(&:to_s) - KNOWN[section]).each do |key|
+        name = [section, key].compact.join('.')
+        hint = DidYouMean::SpellChecker.new(dictionary: KNOWN[section]).correct(key).first
+        @problems << "#{id}: neznámá volba #{name}#{", nemá být #{hint}?" if hint}"
+      end
+    end
+
+    def check_accounts(sources)
+      path = File.join(@config_dir, 'mastodon_accounts.yml')
+      return unless File.exist?(path)
+
+      accounts = read(path) || {}
+      sources.each do |id, source|
+        account = source.dig('target', 'mastodon_account')
+        next if account && accounts.key?(account.to_s)
+
+        @problems << "#{id}: účet #{account || '(chybí)'} není v mastodon_accounts.yml"
+      end
+    end
+
+    def check_twins(sources)
+      groups = sources.group_by do |_, source|
+        [source['platform'], source.dig('target', 'mastodon_account'),
+         (source['source'] || {}).values_at(*IDENTITY).map { |value| value.to_s.downcase }]
+      end
+      groups.each_value do |group|
+        ids = group.map(&:first)
+        @problems << "#{ids.join(' a ')}: stejný zdroj na stejný účet, vše vyjde #{ids.size}×" if ids.size > 1
+      end
+    end
+  end
+end

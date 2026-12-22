@@ -108,22 +108,20 @@ module State
     # @param post_url [String, nil] URL to original post
     # @param mastodon_status_id [String, nil] Mastodon status ID
     # @param platform_uri [String, nil] Platform-specific URI for thread tracking
-    # @return [Boolean]
+    # @return [Boolean] false when the post is out, but the database does not know it
     def mark_published(source_id, post_id, post_url: nil, mastodon_status_id: nil, platform_uri: nil)
-      @db.conn.exec_params(
-        <<~SQL,
-          INSERT INTO published_posts (source_id, post_id, post_url, mastodon_status_id, platform_uri)
-          VALUES ($1, $2, $3, $4, $5)
-          ON CONFLICT (source_id, post_id) DO UPDATE SET
-          mastodon_status_id = COALESCE(EXCLUDED.mastodon_status_id, published_posts.mastodon_status_id),
-          platform_uri = COALESCE(EXCLUDED.platform_uri, published_posts.platform_uri)
-        SQL
-        [source_id, post_id, post_url, mastodon_status_id, platform_uri]
-      )
-      true
-    rescue PG::Error => e
-      log_error("[PublishedPostsRepository] Failed to mark published: #{e.message}")
-      false
+      record('mark published') do
+        @db.conn.exec_params(
+          <<~SQL,
+            INSERT INTO published_posts (source_id, post_id, post_url, mastodon_status_id, platform_uri)
+            VALUES ($1, $2, $3, $4, $5)
+            ON CONFLICT (source_id, post_id) DO UPDATE SET
+            mastodon_status_id = COALESCE(EXCLUDED.mastodon_status_id, published_posts.mastodon_status_id),
+            platform_uri = COALESCE(EXCLUDED.platform_uri, published_posts.platform_uri)
+          SQL
+          [source_id, post_id, post_url, mastodon_status_id, platform_uri]
+        )
+      end
     end
 
     # Update post_id on an existing record identified by mastodon_status_id.
@@ -132,20 +130,18 @@ module State
     # @param mastodon_status_id [String] Existing Mastodon status ID
     # @param new_post_id [String] New source post ID
     # @param new_post_url [String, nil] New source post URL
-    # @return [Boolean]
+    # @return [Boolean] false when the post is out, but the database does not know it
     def mark_updated(mastodon_status_id, new_post_id, new_post_url: nil)
-      @db.conn.exec_params(
-        <<~SQL,
-          UPDATE published_posts
-          SET post_id = $2, post_url = COALESCE($3, post_url)
-          WHERE mastodon_status_id = $1
-        SQL
-        [mastodon_status_id, new_post_id, new_post_url]
-      )
-      true
-    rescue PG::Error => e
-      log_error("[PublishedPostsRepository] Failed to mark updated: #{e.message}")
-      false
+      record('mark updated') do
+        @db.conn.exec_params(
+          <<~SQL,
+            UPDATE published_posts
+            SET post_id = $2, post_url = COALESCE($3, post_url)
+            WHERE mastodon_status_id = $1
+          SQL
+          [mastodon_status_id, new_post_id, new_post_url]
+        )
+      end
     end
 
     # Find Mastodon status ID by platform URI
@@ -227,6 +223,26 @@ module State
     end
 
     private
+
+    # The post is already on Mastodon, so a lost connection gets a second chance
+    # (@db.conn opens a new one).
+    # @return [Boolean]
+    def record(action)
+      attempts ||= 0
+      yield
+      true
+    rescue PG::UniqueViolation => e
+      # The status is recorded under another ID, as after an edit. Failing here
+      # would publish the post again and again.
+      log_warn("[PublishedPostsRepository] Already recorded (#{action}): #{e.message}")
+      true
+    rescue PG::Error => e
+      attempts += 1
+      retry if attempts < 2
+
+      log_error("[PublishedPostsRepository] Failed to #{action}: #{e.message}")
+      false
+    end
 
     # Sites move an article between their subdomains and the feed then gives it a new
     # address (and guid), so it would come out once more.

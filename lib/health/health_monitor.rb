@@ -11,6 +11,7 @@ require_relative 'checks/mastodon_check'
 require_relative 'checks/problematic_sources_check'
 require_relative 'checks/runner_health_check'
 require_relative 'checks/recurring_warnings_check'
+require_relative 'checks/source_config_check'
 require_relative 'source_watch'
 
 class HealthMonitor
@@ -28,7 +29,8 @@ class HealthMonitor
       HealthChecks::ProcessingCheck.new(config),
       HealthChecks::MastodonCheck.new(config),
       HealthChecks::ProblematicSourcesCheck.new(config),
-      HealthChecks::RunnerHealthCheck.new(config)
+      HealthChecks::RunnerHealthCheck.new(config),
+      HealthChecks::SourceConfigCheck.new(config)
     ]
   end
 

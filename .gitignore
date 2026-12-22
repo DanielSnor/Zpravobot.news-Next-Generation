@@ -28,6 +28,7 @@ queue/
 cache/
 output/
 *.lock
+!Gemfile.lock
 
 # Ruby
 *.gem

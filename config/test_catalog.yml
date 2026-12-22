@@ -244,6 +244,12 @@ tests:
     tags: [offline, model]
     description: "Post, Author, Media models: constructors, type checks, serialization"
 
+  test_source_check:
+    file: "test/test_source_check.rb"
+    category: unit
+    tags: [config, health, offline]
+    description: "Kontrola nastavení zdrojů: neznámé volby, účty, dvojí zdroje"
+
   test_http_client_unit:
     file: test/test_http_client_unit.rb
     category: unit

@@ -157,6 +157,9 @@ had_curl_bin = HttpClient.respond_to?(:curl_bin)
 HttpClient.singleton_class.alias_method(:__orig_curl_bin, :curl_bin) if had_curl_bin
 HttpClient.define_singleton_method(:curl_bin) { fake_curl }
 # Net::HTTP must not be touched for denik.cz — fail loudly if it is
+# Offline: names resolve to a public address unless listed here
+addresses = Hash.new(['93.184.216.34'])
+HttpClient.define_singleton_method(:resolve) { |host| addresses[host] }
 HttpClient.singleton_class.alias_method(:__orig_streaming_get, :streaming_get)
 HttpClient.define_singleton_method(:streaming_get) { |*_a, **_k| raise 'Net::HTTP used for denik.cz' }
 HttpClient.singleton_class.alias_method(:__orig_get, :get)
@@ -173,6 +176,8 @@ test("ok: body from curl", 'JPEGDATA', resp.respond_to?(:body) ? resp.body : nil
 test("ok: content-type from curl", 'image/jpeg', resp.respond_to?(:[]) ? resp['content-type'] : nil)
 curl_args = File.exist?(args_log) ? File.read(args_log).split("\n") : []
 test("ok: sends our User-Agent", HttpClient::DEFAULT_UA, curl_args.include?('-A') ? curl_args[curl_args.index('-A') + 1] : nil)
+test("ok: curl connects to the checked address", 'moravskoslezsky.denik.cz:443:93.184.216.34', curl_args.include?('--resolve') ? curl_args[curl_args.index('--resolve') + 1] : nil)
+test("ok: curl does not follow redirects on its own", false, curl_args.include?('--location'))
 test("ok: passes max size to curl", '1000', curl_args.include?('--max-filesize') ? curl_args[curl_args.index('--max-filesize') + 1] : nil)
 
 ENV['FAKE_CURL_MODE'] = 'forbidden'
@@ -199,6 +204,62 @@ else
 end
 ENV.delete('FAKE_CURL_MODE')
 FileUtils.rm_rf(curl_dir)
+
+# =============================================================================
+# download() only from the internet (SSRF)
+# =============================================================================
+section("download only from public addresses")
+
+require 'socket'
+server = TCPServer.new('127.0.0.1', 0)
+requests = []
+Thread.new do
+  loop do
+    client = server.accept
+    lines = []
+    while (line = client.gets) && line != "\r\n"
+      lines << line.chomp
+    end
+    requests << lines
+    client.write "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 3\r\nConnection: close\r\n\r\nPNG"
+    client.close
+  end
+rescue IOError
+  nil # closed at the end of the test
+end
+port = server.addr[1]
+get_picture = ->(host) { HttpClient.download("http://#{host}:#{port}/a.png", max_size: 1000) }
+
+{ 'loopback' => '127.0.0.1', 'private' => '10.0.0.5', 'metadata' => '169.254.169.254', 'IPv6 loopback' => '::1',
+  'IPv4 inside IPv6' => '::ffff:127.0.0.1', 'NAT64' => '64:ff9b::7f00:1', '6to4' => '2002:7f00:1::',
+  'reserved' => '240.0.0.1', 'broadcast' => '255.255.255.255', 'benchmarking' => '198.18.0.1',
+  'IETF assignments' => '192.0.0.1', 'IPv6 multicast' => 'ff02::1', 'IPv6 site-local' => 'fec0::1' }.each do |name, ip|
+  addresses['inner.example'] = [ip]
+  test("#{name}: refused", nil, get_picture.('inner.example'))
+end
+addresses['mixed.example'] = ['93.184.216.34', '127.0.0.1']
+test("one private address among public ones: refused", nil, get_picture.('mixed.example'))
+test("nothing was asked of the local server", 0, requests.size)
+test("other schemes are refused", nil, HttpClient.download('ftp://example.com/a.png'))
+
+ENV['NITTER_INSTANCE'], nitter_before = "http://nitter.example:#{port}", ENV['NITTER_INSTANCE']
+addresses['nitter.example'] = ['127.0.0.1']
+resp = get_picture.('nitter.example')
+test("the configured Nitter may be on a private network", 'PNG', resp&.body)
+test("the request carries the name, not the address", true, requests.flatten.include?("Host: nitter.example:#{port}"))
+ENV['NITTER_INSTANCE'] = nitter_before
+
+asked = []
+HttpClient.singleton_class.alias_method(:__orig_streaming_get, :streaming_get)
+HttpClient.define_singleton_method(:streaming_get) do |uri, address:, **_k|
+  asked << [uri.host, address]
+  Net::HTTPFound.new('1.1', '302', '').tap { |r| r['location'] = 'http://inner.example/secret' }
+end
+addresses['inner.example'] = ['10.0.0.5']
+test("a redirect to a private address is not followed", nil, HttpClient.download('https://pic.example/a.png'))
+test("only the first address was asked", [['pic.example', '93.184.216.34']], asked)
+HttpClient.singleton_class.alias_method(:streaming_get, :__orig_streaming_get)
+server.close
 
 # =============================================================================
 # Summary

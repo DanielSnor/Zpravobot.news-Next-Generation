@@ -6,6 +6,8 @@ require 'json'
 require 'open3'
 require 'tempfile'
 require_relative '../errors'
+require_relative 'public_address'
+require_relative '../logging'
 
 # Shared HTTP client with standard retry, timeout and User-Agent handling
 # Eliminates duplicated Net::HTTP boilerplate across adapters, syncers, and services
@@ -348,26 +350,17 @@ module HttpClient
     uri = url.is_a?(URI) ? url : URI(url)
     redirect_count = 0
 
-    if curl_download_host?(uri)
-      response = curl_download(uri, max_redirects: max_redirects, max_size: max_size, headers: headers,
-                               open_timeout: open_timeout, read_timeout: read_timeout, user_agent: user_agent)
-      return response if response.nil? || response == :too_large
-
-      unless response.is_a?(Net::HTTPSuccess)
-        on_failure&.call(response)
-        return nil
-      end
-      return response
-    end
-
     loop do
+      # Checked again after every redirect
+      address = download_address(uri)
+      return nil unless address
+
       # Use streaming GET when max_size is set — avoids loading entire body
       # into memory just to check its size (critical for large video files).
-      response = max_size \
-        ? streaming_get(uri, headers: headers, open_timeout: open_timeout,
-                        read_timeout: read_timeout, user_agent: user_agent, max_size: max_size)
-        : get(uri, headers: headers, open_timeout: open_timeout,
-                   read_timeout: read_timeout, user_agent: user_agent)
+      response = public_send(curl_download_host?(uri) ? :curl_download : :streaming_get, uri,
+                             address: address, max_size: max_size, headers: headers, open_timeout: open_timeout,
+                             read_timeout: read_timeout, user_agent: user_agent)
+      return nil if response.nil?
 
       if response.is_a?(Net::HTTPRedirection)
         redirect_count += 1
@@ -389,6 +382,34 @@ module HttpClient
     end
   end
 
+  # Downloads take addresses from posts, so they may only lead to the internet.
+  # The connection then goes to the address that was checked: asking the DNS again
+  # could give another one. The configured Nitter may run on a private network.
+  #
+  # @param uri [URI]
+  # @return [String, nil] IP address to connect to, nil when the host is not public
+  # @raise [SocketError] when the name cannot be resolved
+  def download_address(uri)
+    return nil unless uri.is_a?(URI::HTTP) && uri.host
+
+    addresses = resolve(uri.hostname)
+    return addresses.first if uri.host == nitter_host
+
+    Utils::PublicAddress.pick(addresses).tap do |address|
+      Logging.warn("[HttpClient] Not downloading from a private address: #{uri.host}") unless address
+    end
+  end
+
+  def resolve(host)
+    Addrinfo.getaddrinfo(host, nil, nil, :STREAM).map(&:ip_address)
+  end
+
+  def nitter_host
+    URI(ENV['NITTER_INSTANCE'].to_s).host
+  rescue URI::InvalidURIError
+    nil
+  end
+
   # @param uri [URI]
   # @return [Boolean] true when download() must go through curl (CURL_DOWNLOAD_HOSTS)
   def curl_download_host?(uri)
@@ -401,19 +422,19 @@ module HttpClient
     'curl'
   end
 
-  # GET through the curl binary. Follows redirects itself.
+  # GET through the curl binary. A redirect is returned, not followed.
   #
   # @return [Net::HTTPResponse, :too_large, nil] response with body and
   #   Content-Type (any status), :too_large over max_size, nil when curl fails
-  def curl_download(uri, max_redirects:, max_size:, headers:, open_timeout:, read_timeout:, user_agent:)
+  def curl_download(uri, address:, max_size:, headers:, open_timeout:, read_timeout:, user_agent:)
     Tempfile.create('zbnw-curl') do |body_file|
       body_file.binmode
-      args = [curl_bin, '-sS', '--location', '--max-redirs', max_redirects.to_s,
+      args = [curl_bin, '-sS', '--resolve', "#{uri.hostname}:#{uri.port}:#{address}",
               '--proto', '=http,https',
               '--connect-timeout', open_timeout.to_s,
               '--max-time', (open_timeout + read_timeout).to_s,
               '-A', user_agent, '-o', body_file.path,
-              '-w', '%{http_code}\n%{content_type}']
+              '-w', '%{http_code}\n%{content_type}\n%{redirect_url}']
       args += ['--max-filesize', max_size.to_s] if max_size
       headers.each { |k, v| args += ['-H', "#{k}: #{v}"] }
       args << uri.to_s
@@ -422,10 +443,11 @@ module HttpClient
       return :too_large if status.exitstatus == CURL_EXIT_FILESIZE_EXCEEDED
       return nil unless status.success?
 
-      code, content_type = out.split("\n", 2)
+      code, content_type, location = out.split("\n", 3)
       klass = Net::HTTPResponse::CODE_TO_OBJ[code] || Net::HTTPUnknownResponse
       response = klass.new('1.1', code, '')
       response['content-type'] = content_type unless content_type.to_s.empty?
+      response['location'] = location unless location.to_s.empty?
 
       body = File.binread(body_file.path)
       return :too_large if max_size && body.bytesize > max_size
@@ -441,15 +463,17 @@ module HttpClient
   # Streaming GET — reads body in chunks, returns :too_large if limit exceeded.
   # Uses a dedicated connection (no pool) so early abort is always safe.
   # Content-Length header is checked first; falls back to byte-counting during read.
-  def streaming_get(uri, headers:, open_timeout:, read_timeout:, user_agent:, max_size:)
+  def streaming_get(uri, address:, headers:, open_timeout:, read_timeout:, user_agent:, max_size:)
     request = Net::HTTP::Get.new(uri)
     request['User-Agent'] = user_agent
     headers.each { |k, v| request[k] = v }
 
-    Net::HTTP.start(uri.host, uri.port,
-                    use_ssl:      uri.scheme == 'https',
-                    open_timeout: open_timeout,
-                    read_timeout: read_timeout) do |http|
+    connection = Net::HTTP.new(uri.hostname, uri.port)
+    connection.ipaddr = address
+    connection.use_ssl = uri.scheme == 'https'
+    connection.open_timeout = open_timeout
+    connection.read_timeout = read_timeout
+    connection.start do |http|
       http.request(request) do |resp|
         # Non-success (redirects, errors): drain small body and return as-is
         unless resp.is_a?(Net::HTTPSuccess)
@@ -459,14 +483,14 @@ module HttpClient
 
         # Check Content-Length header first — skip body entirely if over limit
         cl = resp['content-length']&.to_i
-        return :too_large if cl && cl > max_size
+        return :too_large if max_size && cl && cl > max_size
 
         # Stream body in chunks, counting bytes
         total  = 0
         chunks = []
         resp.read_body do |chunk|
           total += chunk.bytesize
-          return :too_large if total > max_size
+          return :too_large if max_size && total > max_size
           chunks << chunk
         end
 
