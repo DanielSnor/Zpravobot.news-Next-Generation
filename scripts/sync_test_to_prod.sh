@@ -12,8 +12,9 @@
 set -e
 
 # Cesty
-TEST_DIR="/app/data/zbnw-ng-test"
-PROD_DIR="/app/data/zbnw-ng"
+TEST_DIR="${SYNC_TEST_DIR:-/app/data/zbnw-ng-test}"
+PROD_DIR="${SYNC_PROD_DIR:-/app/data/zbnw-ng}"
+LOCK_WAIT="${SYNC_LOCK_WAIT:-600}"  # s, jak dlouho čekat na doběhnutí runneru
 
 # Soubory k vynechání
 EXCLUDE_RB=""  # webhook_server.rb (dřív ifttt_webhook.rb) se od 25. 9. 2026 synchronizuje; po změně restart: kill + ./cron_webhook.sh
@@ -31,6 +32,20 @@ if [ "$1" == "--dry-run" ]; then
     DRY_RUN=true
     echo -e "${YELLOW}=== DRY RUN MODE ===${NC}"
     echo ""
+fi
+
+# Runner (hlavní i twitterový) nesmí běžet, když se mu pod rukama mění soubory.
+# Skript drží jejich zámky až do konce, takže se mezitím ani nespustí.
+# Podle procesů to poznat nejde: cron běží v jiném kontejneru, pgrep ho nevidí.
+if [ "$DRY_RUN" == false ]; then
+    command -v flock >/dev/null || { echo "Chybí flock, nesynchronizuji." >&2; exit 1; }
+    mkdir -p "$PROD_DIR/tmp"
+    exec 8<>"$PROD_DIR/tmp/run_zbnw.lock" 9<>"$PROD_DIR/tmp/run_zbnw_twitter.lock"
+    echo "Čekám, až doběhne runner (nejvýš $LOCK_WAIT s na každý zámek)..."
+    if ! flock -w "$LOCK_WAIT" 8 || ! flock -w "$LOCK_WAIT" 9; then
+        echo "Runner pořád běží, nic se nezkopírovalo." >&2
+        exit 1
+    fi
 fi
 
 # Funkce pro kopírování s logem

@@ -55,6 +55,28 @@ module State
       false
     end
 
+    # Keep a published post in the edit window while its edit waits for another
+    # attempt. Otherwise the edit would come out as a new post after an hour.
+    # The timestamp goes one hour ahead: low priority sources run every 50 minutes.
+    #
+    # @param post_id [String] Original post ID
+    # @param mastodon_id [String] Its Mastodon status ID
+    # @return [Boolean]
+    def extend_edit_window(post_id, mastodon_id)
+      result = @db.conn.exec_params(
+        <<~SQL,
+          UPDATE edit_detection_buffer
+          SET created_at = NOW() + INTERVAL '1 hour'
+          WHERE post_id = $1 AND mastodon_id = $2
+        SQL
+        [post_id, mastodon_id]
+      )
+      result.cmd_tuples > 0
+    rescue PG::Error => e
+      log_error("[EditBufferManager] Failed to extend edit window: #{e.message}")
+      false
+    end
+
     # Find record by text hash (fast exact match)
     #
     # @param username [String] Twitter handle (lowercase)

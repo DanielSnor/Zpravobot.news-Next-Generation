@@ -352,8 +352,13 @@ module Processors
 
         log_info("[#{source_id}] Updated: #{mastodon_id}")
         Result.new(status: :published, mastodon_id: mastodon_id)
+      elsif update_result[:retry]
+        # No clear answer: the edit may have gone through, a new post could be a duplicate
+        @state_manager.extend_edit_window(edit_result[:original_post_id], mastodon_id)
+        log_error("[#{source_id}] Update of #{mastodon_id} failed (#{update_result[:error]}), will try again")
+        Result.new(status: :failed, error: update_result[:error])
       else
-        # Update failed - fallback to publishing as new post
+        # Mastodon refused the edit for good - publish as new post
         log_warn("[#{source_id}] Update failed (#{update_result[:error]}), publishing as new")
         
         publish_result = publish_post(
@@ -377,8 +382,12 @@ module Processors
           Result.new(status: :failed, error: publish_result[:error])
         end
       end
+    rescue Zpravobot::AccountRateLimitedError
+      @state_manager.extend_edit_window(edit_result[:original_post_id], mastodon_id)
+      raise
     end
 
+    # @return [Hash] retry: true when it is not known whether the edit went through
     def update_mastodon_status(mastodon_id, text, post, source_config)
       publisher = get_publisher(source_config)
       
@@ -398,8 +407,12 @@ module Processors
       { success: false, error: 'status_not_found' }
     rescue Zpravobot::EditNotAllowedError
       { success: false, error: 'edit_not_allowed' }
-    rescue StandardError => e
+    rescue Zpravobot::ValidationError, ArgumentError => e
       { success: false, error: e.message }
+    rescue Zpravobot::AccountRateLimitedError
+      raise
+    rescue StandardError => e
+      { success: false, error: e.message, retry: true }
     end
 
     # ============================================

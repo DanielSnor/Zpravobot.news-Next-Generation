@@ -137,6 +137,15 @@ module State
     def update_edit_buffer_mastodon_id(_source_id, _post_id, _mastodon_id)
     end
 
+    attr_reader :extended
+
+    def mark_updated(*_args, **_opts)
+    end
+
+    def extend_edit_window(post_id, mastodon_id)
+      (@extended ||= []) << [post_id, mastodon_id]
+    end
+
     def mark_edit_superseded(_source_id, _post_id)
     end
 
@@ -220,6 +229,7 @@ class PostProcessorTest
     test_dry_run
     test_edit_nil_mastodon_id
     test_idempotency_key
+    test_failed_update
     
     puts
     puts "=" * 60
@@ -401,6 +411,40 @@ class PostProcessorTest
     end
   end
   
+  # A lost answer to an edit must not turn into a second post
+  def test_failed_update
+    limit = Zpravobot::AccountRateLimitedError.new('429', retry_after: 5, account_id: 'x')
+    {
+      'timeout'       => [Net::ReadTimeout.new, :failed, 0],
+      'server error'  => [Zpravobot::PublishError.new('503'), :failed, 0],
+      'rate limit'    => [limit, :rate_limited, 0],
+      'post is gone'  => [Zpravobot::StatusNotFoundError.new('404'), :published, 1],
+      'edit refused'  => [Zpravobot::EditNotAllowedError.new('403'), :published, 1],
+      'invalid edit'  => [Zpravobot::ValidationError.new('422'), :published, 1]
+    }.each do |name, (error, status, new_posts)|
+      test("Failed edit (#{name}): #{status}, new posts: #{new_posts}") do
+        published = 0
+        publisher = Object.new
+        publisher.define_singleton_method(:update_status) { |*_args, **_opts| raise error }
+        publisher.define_singleton_method(:publish) { |*_args, **_opts| published += 1; { 'id' => 'new' } }
+        processor = create_processor
+        processor.define_singleton_method(:get_publisher) { |_config| publisher }
+        edit_step = Object.new
+        edit_step.define_singleton_method(:enabled?) { |_platform| true }
+        edit_step.define_singleton_method(:add_to_buffer) { |*| nil }
+        edit_step.define_singleton_method(:check) do |*|
+          { action: :update_existing, mastodon_id: 'm1', original_post_id: '99', similarity: 0.9 }
+        end
+        processor.instance_variable_set(:@edit_step, edit_step)
+
+        result = processor.process(MockPost.new(text: 'Edited content'), base_config)
+
+        assert_eq([result.status, published], [status, new_posts])
+        assert_eq(processor.state_manager.extended, new_posts.zero? ? [%w[99 m1]] : nil)
+      end
+    end
+  end
+
   # Test helpers
   
   def test(name)

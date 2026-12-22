@@ -200,6 +200,10 @@ module State
       @edit_buffer.mark_edit_superseded(source_id, post_id)
     end
 
+    def extend_edit_window(post_id, mastodon_id)
+      @edit_buffer.extend_edit_window(post_id, mastodon_id)
+    end
+
     def cleanup_edit_buffer(retention_hours: 2)
       @edit_buffer.cleanup_edit_buffer(retention_hours: retention_hours)
     end

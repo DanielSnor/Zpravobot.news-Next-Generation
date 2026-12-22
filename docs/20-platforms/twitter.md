@@ -207,7 +207,9 @@ ZBNW‑NG s editacemi pracuje takto:
 
 Editace přepíše stávající post na Mastodonu (`PUT /api/v1/statuses/:id`), i když
 má média: nahrají se znovu a připojí k úpravě. Nový post vyjde, jen když není
-známé ID původního postu nebo Mastodon úpravu odmítne.
+známé ID původního postu nebo Mastodon úpravu odmítne (post už neexistuje, úprava
+není povolená nebo neplatná). Když Mastodon neodpoví, vrátí chybu serveru nebo
+limit, úprava se zkusí znovu v dalším běhu, aby nevznikla duplicita.
 
 Detekce editací probíhá v pipeline a je oddělena od běžné deduplikace.
 Konkrétní prahy a TTL bufferu jsou popsány v [`decisions.md`](../90-meta/decisions.md) (ADR‑012, ADR‑013).

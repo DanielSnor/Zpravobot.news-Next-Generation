@@ -488,6 +488,13 @@ tests:
     exit_code_reliable: true
     description: "Cleanup: rotation of undated logs, pruning of expired profile image cache"
 
+  test_sync_lock:
+    file: test/test_sync_lock.rb
+    category: unit
+    tags: [offline, util]
+    exit_code_reliable: true
+    description: "sync_test_to_prod.sh waits for the runner and holds its locks while copying"
+
   test_activity_log_retention:
     file: test/test_activity_log_retention.rb
     category: unit
