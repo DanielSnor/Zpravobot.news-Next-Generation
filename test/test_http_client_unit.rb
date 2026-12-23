@@ -247,6 +247,11 @@ addresses['nitter.example'] = ['127.0.0.1']
 resp = get_picture.('nitter.example')
 test("the configured Nitter may be on a private network", 'PNG', resp&.body)
 test("the request carries the name, not the address", true, requests.flatten.include?("Host: nitter.example:#{port}"))
+asked = requests.size
+ENV['NITTER_INSTANCE'] = "http://nitter.example:#{port + 1}"
+test("another port of the Nitter host is refused", [nil, asked], [get_picture.('nitter.example'), requests.size])
+ENV['NITTER_INSTANCE'] = "https://nitter.example:#{port}"
+test("another scheme of the Nitter host is refused", nil, get_picture.('nitter.example'))
 ENV['NITTER_INSTANCE'] = nitter_before
 
 asked = []

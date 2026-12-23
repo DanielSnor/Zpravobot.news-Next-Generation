@@ -350,11 +350,10 @@ module Processors
         # UPDATE the existing record: replace original post_id with the edited post_id.
         # mark_published would INSERT a new row with the same mastodon_id → violates
         # uq_published_mastodon_status. mark_updated correctly changes post_id in-place.
-        if @state_manager.mark_updated(mastodon_id, post.id, new_post_url: post.url) == false
+        unless mark_updated(source_id, post, mastodon_id)
           @state_manager.extend_edit_window(edit_result[:original_post_id], mastodon_id)
           return unrecorded(source_id, mastodon_id)
         end
-        @state_manager.log_publish(source_id, post_id: post.id, post_url: post.url, mastodon_status_id: mastodon_id)
 
         remember_for_edits(source_id, post, mastodon_id)
 
@@ -809,6 +808,17 @@ module Processors
     def unrecorded(source_id, mastodon_id)
       log_error("[#{source_id}] Published as #{mastodon_id}, but not recorded; the next run completes it")
       Result.new(status: :failed, mastodon_id: mastodon_id, error: 'published, but not recorded')
+    end
+
+    # @return [Boolean] false when the database did not take the record
+    def mark_updated(source_id, post, mastodon_id)
+      case @state_manager.mark_updated(mastodon_id, post.id, new_post_url: post.url)
+      when false then false
+      when :missing then mark_published(source_id, post, mastodon_id)
+      else
+        @state_manager.log_publish(source_id, post_id: post.id, post_url: post.url, mastodon_status_id: mastodon_id)
+        true
+      end
     end
 
     # @return [Boolean] false when the database did not take the record

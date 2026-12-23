@@ -189,6 +189,18 @@ Dir.mktmpdir('image_cache_test_') do |tmpdir|
     result.nil?
   end
 
+  test('image over the Mastodon limit is skipped, the limit goes to the download') do
+    limit = nil
+    HttpClient.singleton_class.send(:alias_method, :__orig_download, :download) unless HttpClient.singleton_class.method_defined?(:__orig_download)
+    HttpClient.define_singleton_method(:download) { |_url, max_size: nil, **_opts| (limit = max_size) && :too_large }
+    mgr = Syncers::ImageCacheManager.new(source_handle: 'user_big', cache_dir: cache_dir, use_cache: true)
+
+    result = mgr.download_image_cached('https://example.com/big.jpg', 'avatar')
+    restore_http
+
+    result.nil? && limit == 8 * 1024 * 1024
+  end
+
   test('rejects non-image content-type when validate_content_type: true') do
     stub_http(FakeSuccessResponse.new(body: '<html>', content_type: 'text/html'))
     mgr = Syncers::ImageCacheManager.new(

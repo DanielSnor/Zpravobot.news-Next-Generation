@@ -393,7 +393,7 @@ module HttpClient
     return nil unless uri.is_a?(URI::HTTP) && uri.host
 
     addresses = resolve(uri.hostname)
-    return addresses.first if uri.host == nitter_host
+    return addresses.first if origin(uri) == nitter_origin
 
     Utils::PublicAddress.pick(addresses).tap do |address|
       Logging.warn("[HttpClient] Not downloading from a private address: #{uri.host}") unless address
@@ -404,10 +404,15 @@ module HttpClient
     Addrinfo.getaddrinfo(host, nil, nil, :STREAM).map(&:ip_address)
   end
 
-  def nitter_host
-    URI(ENV['NITTER_INSTANCE'].to_s).host
+  # Only the Nitter itself, not other services on the same machine
+  def nitter_origin
+    origin(URI(ENV['NITTER_INSTANCE'].to_s))
   rescue URI::InvalidURIError
     nil
+  end
+
+  def origin(uri)
+    [uri.scheme, uri.host, uri.port]
   end
 
   # @param uri [URI]
