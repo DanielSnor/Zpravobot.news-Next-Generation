@@ -77,6 +77,16 @@ class SourceWatch
     end
   end
 
+  # @param source [Hash] ztichlý zdroj ze {#silent}
+  # @return [Integer, nil] kolik novějších příspěvků na zdroji nevyšlo; nil = nezjištěno
+  def missed(source)
+    # Až tady: běžná kontrola nemá záviset na stahování zdrojů
+    require_relative 'missed_posts'
+    connect_db unless @conn
+    @missed_posts ||= MissedPosts.new(method(:query), config_loader: config_loader)
+    @missed_posts.count(source[:source_id], source[:last_post])
+  end
+
   # Zapnuté zdroje, které za celé sledované období nevydaly nic
   # @return [Array<String>]
   def never_published
@@ -128,9 +138,12 @@ class SourceWatch
     row && row['usual']&.to_i
   end
 
-  def ok_if_idle?(source_id)
+  def config_loader
     @config_loader ||= Config::ConfigLoader.new(File.expand_path('../../config', __dir__))
-    @config_loader.load_source(source_id).dig(:monitoring, :ok_if_idle) || false
+  end
+
+  def ok_if_idle?(source_id)
+    config_loader.load_source(source_id).dig(:monitoring, :ok_if_idle) || false
   rescue StandardError
     false
   end

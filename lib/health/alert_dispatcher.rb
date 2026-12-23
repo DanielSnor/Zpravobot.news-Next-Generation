@@ -11,8 +11,10 @@ require_relative '../utils/atomic_file'
 # Nic, co se nepodařilo odeslat, se nezapamatuje: další běh to zkusí znovu.
 class AlertDispatcher
   SILENCE_FILENAME = 'silence_state.json'
-  # Kolik nově ztichlých zdrojů se vejde do jednoho souhrnu; zbytek přijde další den
+  # Kolik ztichlých zdrojů jeden souhrn vypíše; zbytek přijde další den
   SILENT_PER_DAY = 12
+  # Ověření stahuje každý ztichlý zdroj; souhrn na něj nemá čekat donekonečna
+  VERIFY_SECONDS = 180
   DAY = 86_400
 
   def initialize(config, monitor, watch: SourceWatch.new(config))
@@ -27,19 +29,27 @@ class AlertDispatcher
     propose_pauses
   end
 
+  # Ztichlé zdroje se ověřují každé ráno všechny: autor, který včera mlčel, mohl
+  # mezitím něco vydat, a nám to nevyšlo. Každý nález se hlásí jednou.
   def heartbeat(results)
+    known = load_silence
     silent = silent_sources
     checked = !silent.nil?
     silent ||= []
-    known = load_silence
-    fresh = silent.reject { |s| known[s[:source_id]] == s[:last_post] }.first(SILENT_PER_DAY)
 
-    content = @monitor.format_heartbeat(results, episodes: state_manager.quiet_episodes, silent: fresh, silent_total: silent.size)
+    missed = silent.select { |s| s[:missed].to_i.positive? && !told?(known, s, missed: true) }.first(SILENT_PER_DAY)
+    quiet = silent.select { |s| s[:missed]&.zero? && !told?(known, s) }
+    # Neověřený zdroj se nezapamatuje, zítra se zkusí znovu
+    unverified = silent.select { |s| s[:missed].nil? && !told?(known, s) }.first(SILENT_PER_DAY)
+
+    content = @monitor.format_heartbeat(results, episodes: state_manager.quiet_episodes,
+                                                 silence: { missed: missed, quiet: quiet.size, unverified: unverified, total: silent.size })
     return unless post(content) && checked
 
     # Zdroj, který se ozval, ze seznamu vypadne a příští ticho se ohlásí znovu
-    still = known.select { |id, last_post| silent.any? { |s| s[:source_id] == id && s[:last_post] == last_post } }
-    Utils::AtomicFile.write(silence_path, JSON.pretty_generate(still.merge(fresh.to_h { |s| [s[:source_id], s[:last_post]] })))
+    still = known.select { |id, told| silent.any? { |s| s[:source_id] == id && s[:last_post] == told['last_post'] } }
+    told = (missed + quiet).to_h { |s| [s[:source_id], { 'last_post' => s[:last_post], 'missed' => s[:missed].positive? }] }
+    Utils::AtomicFile.write(silence_path, JSON.pretty_generate(still.merge(told)))
   end
 
   private
@@ -97,9 +107,17 @@ class AlertDispatcher
     @monitor.shorten(lines)
   end
 
-  # @return [Array<Hash>, nil] nil, když se to nepodařilo zjistit
+  def told?(known, source, missed: false)
+    told = known[source[:source_id]]
+    !told.nil? && told['last_post'] == source[:last_post] && (told['missed'] || !missed)
+  end
+
+  # @return [Array<Hash>, nil] s klíčem :missed (nil = neověřeno); nil, když se seznam nepodařilo zjistit
   def silent_sources
-    @watch.silent
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + VERIFY_SECONDS
+    @watch.silent.map do |s|
+      s.merge(missed: Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline ? @watch.missed(s) : nil)
+    end
   rescue PG::Error => e
     puts "⚠️  Hlídání zdrojů: #{e.message}"
     nil
@@ -108,7 +126,10 @@ class AlertDispatcher
   end
 
   def load_silence
-    File.exist?(silence_path) ? JSON.parse(File.read(silence_path)) : {}
+    return {} unless File.exist?(silence_path)
+
+    # Starší verze ukládala jen čas posledního postu
+    JSON.parse(File.read(silence_path)).transform_values { |v| v.is_a?(Hash) ? v : { 'last_post' => v, 'missed' => false } }
   rescue JSON::ParserError
     {}
   end

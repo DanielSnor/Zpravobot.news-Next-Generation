@@ -113,6 +113,8 @@ Zdroje, které nehlásí chybu, a přesto se chovají jinak než obvykle:
 | Nedaří se stáhnout | 5+ chyb po sobě a 3+ dny bez úspěchu | návrh na pozastavení správci |
 | Ticho | 3+ dny bez postu a déle než nejdelší pauza za 120 dní (zdroj s 20+ posty a historií aspoň 14 dní) | ranní souhrn, každé ticho jednou |
 
+Ztichlé zdroje údržbot každé ráno stáhne a porovná s vydanými posty. Jmenovitě vypíše jen ty, kde jsou příspěvky novější než poslední vydaný, které prošly filtrem, a přesto nevyšly, a ty, které se nepodařilo stáhnout. Zdroje, kde není co vydat, jen spočítá; celý seznam dá příkaz `ticho`.
+
 Zdroje s `monitoring.ok_if_idle: true` se na ticho nehlídají.
 
 Stav alertů se persistuje v `logs/health/alert_state.json`.
