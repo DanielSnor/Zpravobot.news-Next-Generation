@@ -12,6 +12,19 @@ module Utils
 
     module_function
 
+    # "https://a.cz/x“." -> "https://a.cz/x": what the sentence adds after an address.
+    # A closing bracket goes only when it was not opened in the address.
+    # @param marks [String] characters that do not end an address
+    def without_punctuation(url, marks: '.,;:!?…"\'„”“‘’»«')
+      url = url[0...-1] while marks.include?(url[-1] || ' ') || unopened_bracket?(url)
+      url
+    end
+
+    def unopened_bracket?(url)
+      opening = { ')' => '(', ']' => '[' }[url[-1]]
+      !opening.nil? && url.count(url[-1]) > url.count(opening)
+    end
+
     # @param domains [Array<String>] "x.com" also covers its subdomains, a name without
     #   a dot ("nitter") any host with such a part
     def on_domain?(url, domains)

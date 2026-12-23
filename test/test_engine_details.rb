@@ -402,6 +402,20 @@ check('odkaz na profil kartu dál blokuje', ['blocker']) { blocked.call('Píše 
 steps = Processors::MediaEnrichmentStep.new(nil, dry_run: true)
 check('obrázek článku se hledá i na vox.com', 'https://www.vox.com/a') { steps.send(:extract_article_url_from_text, 'Text https://www.vox.com/a') }
 check('na x.com ne', nil) { steps.send(:extract_article_url_from_text, 'Text https://x.com/a/status/1') }
+{
+  'uvozovka za odkazem na konci citace' => ['„Píše WSJ https://on.wsj.com/4glKA6a“', 'https://on.wsj.com/4glKA6a'],
+  'uvozovka i tečka' => ['„Viz https://a.cz/clanek/“.', 'https://a.cz/clanek/'],
+  'dotaz v adrese zůstane' => ['„Viz https://a.cz/p?card=4“', 'https://a.cz/p?card=4'],
+  'adresa bez uvozovky beze změny' => ['Viz https://a.cz/clanek/ dál', 'https://a.cz/clanek/']
+}.each { |name, (text, url)| check(name, url) { steps.send(:extract_article_url_from_text, text) } }
+require 'publishers/bluesky_publisher'
+check('odkaz na Bluesky končí před uvozovkou', ['https://a.cz/x', 'https://a.cz/x'.bytesize]) do
+  facet = Publishers::BlueskyPublisher.allocate.send(:build_facets, '„Žije https://a.cz/x“').first
+  [facet['features'].first['uri'], facet['index']['byteEnd'] - facet['index']['byteStart']]
+end
+check('závorka otevřená v adrese v odkazu zůstane', 'https://cs.wikipedia.org/wiki/Praha_(jachta)') do
+  Publishers::BlueskyPublisher.allocate.send(:build_facets, '(https://cs.wikipedia.org/wiki/Praha_(jachta))').first['features'].first['uri']
+end
 
 class FlakyPublisher < Publishers::MastodonPublisher
   def initialize = super(instance_url: 'http://m.test', access_token: 'x')
@@ -556,6 +570,9 @@ check('popis odkazuje na jiné video: vlastní odkaz se přidá', false) do
 end
 check('vlastní odkaz v textu se neopakuje', true) do
   formatter.send(:url_already_in_content?, 'Tady https://youtube.com/watch?v=NOVE&t=5', 'https://www.youtube.com/watch?v=NOVE')
+end
+check('ani když za ním stojí uvozovka', true) do
+  formatter.send(:url_already_in_content?, '„Tady https://a.cz/clanek“', 'https://a.cz/clanek')
 end
 check('dva posty na Facebooku', false) do
   formatter.send(:url_already_in_content?, 'https://facebook.com/permalink.php?story_fbid=1&id=7', 'https://facebook.com/permalink.php?story_fbid=2&id=7')

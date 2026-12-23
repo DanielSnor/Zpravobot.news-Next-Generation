@@ -349,8 +349,7 @@ Dir.mktmpdir('zbnw-intervals') do |dir|
   FileUtils.mkdir_p(File.join(dir, 'sources'))
   # global.yml má interval vždy — právě proto ho po sloučení nejde odlišit od zdroje
   File.write(File.join(dir, 'global.yml'), "scheduling:\n  priority: normal\n  interval_minutes: 10\n")
-  FileUtils.cp(File.expand_path('../config/platforms/twitter.yml', __dir__), File.join(dir, 'platforms', 'twitter.yml'))
-  File.write(File.join(dir, 'platforms', 'rss.yml'), "scheduling:\n  interval_minutes: 15\n")
+  FileUtils.cp(Dir[File.expand_path('../config/platforms/*.yml', __dir__)], File.join(dir, 'platforms'))
 
   {
     'tw_high'    => "platform: twitter\nenabled: true\nscheduling:\n  priority: high\n",
@@ -358,7 +357,15 @@ Dir.mktmpdir('zbnw-intervals') do |dir|
     'tw_low'     => "platform: twitter\nenabled: true\nscheduling:\n  priority: low\n",
     'tw_default' => "platform: twitter\nenabled: true\n",
     'tw_own'     => "platform: twitter\nenabled: true\nscheduling:\n  priority: low\n  interval_minutes: 10\n",
-    'rss_low'    => "platform: rss\nenabled: true\nscheduling:\n  priority: low\n"
+    'rss_high'   => "platform: rss\nenabled: true\nscheduling:\n  priority: high\n",
+    'rss_normal' => "platform: rss\nenabled: true\n",
+    'rss_low'    => "platform: rss\nenabled: true\nscheduling:\n  priority: low\n",
+    'rss_own'    => "platform: rss\nenabled: true\nscheduling:\n  priority: low\n  interval_minutes: 5\n",
+    'web_facebook'  => "platform: rss\nenabled: true\nscheduling:\n  priority: normal\n",
+    'web_instagram' => "platform: rss\nenabled: true\nscheduling:\n  priority: low\n",
+    'web_label'     => "platform: rss\nrss_source_type: threads\nenabled: true\nscheduling:\n  priority: high\n",
+    'yt_low'     => "platform: youtube\nenabled: true\nscheduling:\n  priority: low\n",
+    'bs_low'     => "platform: bluesky\nenabled: true\nscheduling:\n  priority: low\n"
   }.each { |id, yml| File.write(File.join(dir, 'sources', "#{id}.yml"), "id: #{id}\n#{yml}") }
 
   loader = Config::ConfigLoader.new(dir)
@@ -369,7 +376,10 @@ Dir.mktmpdir('zbnw-intervals') do |dir|
   test('twitter low → 50 min', 50, interval.call('tw_low'))
   test('twitter bez priority → normal 20 min', 20, interval.call('tw_default'))
   test('vlastní interval zdroje má přednost před tabulkou', 10, interval.call('tw_own'))
-  test('platforma bez tabulky (rss) → beze změny', 15, interval.call('rss_low'))
+  test('rss high, normal, low → 10, 20, 50 min', [10, 20, 50], %w[rss_high rss_normal rss_low].map(&interval))
+  test('vlastní interval má přednost i u rss', 5, interval.call('rss_own'))
+  test('Facebook, Instagram a Threads přes RSS drží svých 60 min', [60, 60, 60], %w[web_facebook web_instagram web_label].map(&interval))
+  test('platforma bez tabulky → beze změny', [30, 10], %w[yt_low bs_low].map(&interval))
   test('cache platformy se nepřepsala (normal po high/low)', 20,
        Config::SourceConfig.new(Config::ConfigLoader.new(dir).tap { |l| l.load_source('tw_high') }.load_source('tw_normal')).interval_minutes)
 end

@@ -466,14 +466,8 @@ module Processors
 	# "(https://a.cz/x?utm_source=y)," - the bracket and the comma are not the address,
 	# trimming the query must not take them away. Brackets opened in the address stay.
 	def split_punctuation(match)
-	  url = match.dup
-	  loop do
-		last = url[-1]
-		closes = ')]'.include?(last) && url.count(last) > url.count(last == ')' ? '(' : '[')
-		break unless closes || '.,;:!"\'”“»'.include?(last)
-
-		url = url[0...-1]
-	  end
+	  # Not "?" and "…": they start the query and mark a cut-off address
+	  url = Utils::UrlParts.without_punctuation(match, marks: '.,;:!"\'”“»')
 	  [url, match[url.length..]]
 	end
 

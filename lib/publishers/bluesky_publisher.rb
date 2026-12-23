@@ -6,6 +6,7 @@ require 'time'
 
 require_relative '../support/loggable'
 require_relative '../utils/http_client'
+require_relative '../utils/url_parts'
 
 module Publishers
   # Publishes posts to Bluesky via the AT Protocol (XRPC).
@@ -160,8 +161,9 @@ module Publishers
 
     def build_facets(text)
       facets = []
-      text.scan(URL_PATTERN) do |url|
+      text.scan(URL_PATTERN) do |raw_url|
         match      = Regexp.last_match
+        url        = Utils::UrlParts.without_punctuation(raw_url)
         byte_start = text[0...match.begin(0)].bytesize
         byte_end   = byte_start + url.bytesize
         facets << {
