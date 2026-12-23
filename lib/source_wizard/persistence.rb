@@ -35,16 +35,24 @@ class SourceGenerator
   end
 
   def save_all(filepath, yaml_content, data)
-    # 1. Ulozit source YAML
-    save_file(filepath, yaml_content)
-
-    # 2. Pridat do mastodon_accounts.yml pokud novy ucet
-    if @new_mastodon_account
-      append_mastodon_account
+    # Začátek musí být v databázi dřív než soubor: jakmile soubor existuje, může
+    # zdroj vzít runner a bez začátku by vydal i staré posty.
+    unless init_source_state(data[:id], data[:init_time]) || !answers.yes?
+      raise SourceWizard::Error, 'Začátek se nepodařilo zapsat do databáze, nic není uložené'
     end
 
-    # 3. Inicializovat source_state v databazi
-    init_source_state(data[:id], data[:init_time])
+    append_mastodon_account if @new_mastodon_account
+    save_file(filepath, yaml_content)
+  end
+
+  # Chyby, které by nový zdroj do nastavení přinesl (stejná kontrola jako u údržbota)
+  def config_problems(yaml_content, data)
+    source = YAML.safe_load(yaml_content)
+    Config::SourceCheck.new(@config_dir).added_by(data[:id], source, new_account: @new_mastodon_account && @new_mastodon_account[:id])
+  end
+
+  def profile_sources(data)
+    Config::SourceCheck.new(@config_dir).profile_sources(data[:mastodon_account])
   end
 
   def save_file(filepath, content)
@@ -74,14 +82,14 @@ class SourceGenerator
     unless PG_AVAILABLE
       puts "  ⚠️  PostgreSQL gem není dostupný - DB inicializace přeskočena"
       puts "     Spusť manuálně: ./bin/run_zbnw.rb --first-run --source #{source_id}"
-      return
+      return false
     end
 
     conn = get_db_connection
     unless conn
       puts "  ⚠️  Nelze se připojit k databázi - DB inicializace přeskočena"
       puts "     Spusť manuálně: ./bin/run_zbnw.rb --first-run --source #{source_id}"
-      return
+      return false
     end
 
     begin
@@ -104,9 +112,11 @@ class SourceGenerator
       log_start(conn, source_id, init_time)
 
       puts "  ✅ DB: source_state inicializován (last_check: #{init_time.strftime('%Y-%m-%d %H:%M')})"
+      true
     rescue PG::Error => e
       puts "  ⚠️  DB chyba: #{e.message}"
       puts "     Spusť manuálně: ./bin/run_zbnw.rb --first-run --source #{source_id}"
+      false
     ensure
       conn&.close
     end

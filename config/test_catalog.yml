@@ -619,6 +619,12 @@ tests:
     tags: [offline, config, diagnostic]
     description: "Menší chyby provozu z prohlídky 12/2026: profily, správa zdrojů, webhook, broadcast, dohled, reporty, katalog"
 
+  test_create_source:
+    file: test/test_create_source.rb
+    category: unit
+    tags: [offline, config]
+    description: "create_source.rb: zadání parametry i rozhovorem, existující účty, kontrola před uložením, začátek v databázi"
+
   test_manage_source:
     file: test/test_manage_source.rb
     category: unit

@@ -47,14 +47,27 @@ module Config
     end
 
     # @return [Array<String>] nalezené chyby u zapnutých zdrojů, jedna na řádek
-    def problems
+    def problems(extra: [], new_account: nil)
       @problems = []
-      sources = enabled_sources
+      @new_account = new_account
+      sources = enabled_sources + extra
       sources.each { |id, source| check_keys(id, source) }
       check_accounts(sources)
       check_twins(sources)
       check_profiles(sources)
       @problems
+    end
+
+    # Chyby, které by přibyly s novým zdrojem
+    # @param new_account [String, nil] účet, který teprve přibude do mastodon_accounts.yml
+    def added_by(id, source, new_account: nil)
+      problems(extra: [[id, source]], new_account: new_account) - problems
+    end
+
+    # @return [Array<String>] zapnuté zdroje, ze kterých se bere profil účtu
+    def profile_sources(account)
+      @problems = []
+      enabled_sources.select { |_, source| source.dig('target', 'mastodon_account') == account && profile_sync?(source) }.map(&:first)
     end
 
     private
@@ -99,7 +112,7 @@ module Config
       accounts = read(path) || {}
       sources.each do |id, source|
         account = source.dig('target', 'mastodon_account')
-        next if account && accounts.key?(account.to_s)
+        next if account && (accounts.key?(account.to_s) || account.to_s == @new_account)
 
         @problems << "#{id}: účet #{account || '(chybí)'} není v mastodon_accounts.yml"
       end

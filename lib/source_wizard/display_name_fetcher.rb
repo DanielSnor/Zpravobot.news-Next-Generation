@@ -147,6 +147,8 @@ class SourceGenerator
   # @param data [Hash] Source data with :platform and :handle
   # @return [String] Display name to use
   def get_source_display_name(data)
+    return ask('Jméno v mentions', required: true, key: :name) if given?(:name)
+
     fetched_name = nil
 
     case data[:platform]

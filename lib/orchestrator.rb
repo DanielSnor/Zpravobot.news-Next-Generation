@@ -157,7 +157,7 @@ module Orchestrator
     @state_manager.disconnect
   end
 
-  # Run a specific source by ID
+  # Run a specific source by ID. A dry run does not wait for its interval.
   def run_source(source_id, dry_run: false, first_run: false)
     prepare_run(dry_run: dry_run, first_run: first_run)
     @stats = Stats::RunStats.new(processed: 0, published: 0, skipped: 0, errors: 0)
@@ -167,6 +167,7 @@ module Orchestrator
     @state_manager.connect
     source_data = @config_loader.load_source(source_id)
     source = Config::SourceConfig.new(source_data)
+    @forced_due = dry_run ? Set[source.id] : nil
     process_source(source)
 
     log_info("Source complete: #{@stats}")
@@ -298,7 +299,8 @@ end
     # Aggregators like RSS.app introduce delays, so articles can appear in the feed
     # after their pubDate — which would already be "in the past" relative to last_success.
     # GUID-based deduplication in PostProcessor (published_posts table) handles re-runs safely.
-    since = source.platform == 'rss' ? nil : extract_since_time(state)
+    # A dry run of a source that is yet to start shows older posts too.
+    since = source.platform == 'rss' || preview_start(source) ? nil : extract_since_time(state)
 
     adapter = create_adapter(source)
     selection = feed_selection(source)
@@ -355,6 +357,11 @@ end
   # First run of a new or resumed source: what is older than the chosen start is
   # only marked as published, so that no later run brings it either.
   def leave_out_old(source, posts, state)
+    if (start = preview_start(source))
+      log_info("[#{source.id}] A real run would publish only what is newer than #{start}")
+      return posts
+    end
+
     start = @state_manager.pending_start(source.id)
     return leave_out_all(source, posts) if state.nil? && source.platform == 'rss' && !start.is_a?(Time)
 
@@ -365,6 +372,14 @@ end
     mark_left_out(source, old)
     log_info("[#{source.id}] Starting from #{start}: #{old.length} older posts left out")
     new
+  end
+
+  # @return [Time, nil] the chosen start of a new or resumed source, in a dry run only
+  def preview_start(source)
+    return unless @dry_run
+
+    start = @state_manager.pending_start(source.id)
+    start if start.is_a?(Time)
   end
 
   # An RSS source added just as a file, without the wizard or --first-run: nobody

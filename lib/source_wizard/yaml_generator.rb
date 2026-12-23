@@ -58,21 +58,18 @@ class SourceGenerator
       lines << '# Zkracování (pro instance s limitem znaků)'
       lines << 'truncation:'
       lines << "  max_length: #{data[:instance_max_length]}"
-      lines << "  soft_threshold: #{data[:instance_soft_threshold]}"
-      lines << "  full_text_domain: #{yaml_quote(data[:full_text_domain])}"
       lines << ''
     end
 
-    # URL nastaveni pro non-zpravobot Twitter zdroje
-    if data[:twitter_url_domain]
-      domain = data[:twitter_url_domain]
-      lines << '# URL úprava odkazů (přepisuje platformní defaults)'
+    # Odkazy: cílová doména (non-zpravobot Twitter zdroje) a weby s ID článku za otazníkem
+    if data[:twitter_url_domain] || data[:no_trim_domains]&.any?
+      lines << '# Odkazy'
       lines << 'url:'
-      lines << "  replace_to: \"https://#{domain}/\""
-      lines << '  replace_from:'
-      lines << '    - "https://twitter.com/"'
-      lines << '    - "https://x.com/"'
-      lines << '    - "https://nitter.net/"'
+      lines << "  replace_to: \"https://#{data[:twitter_url_domain]}/\"" if data[:twitter_url_domain]
+      if data[:no_trim_domains]&.any?
+        lines << '  no_trim_domains:'
+        data[:no_trim_domains].each { |domain| lines << "    - #{yaml_quote(domain)}" }
+      end
       lines << ''
     end
 
@@ -91,21 +88,12 @@ class SourceGenerator
       lines << '# Formátování'
       lines << 'formatting:'
       lines << "  source_name: #{yaml_quote(data[:source_name])}" if has_source_name
-      if has_url_domain
-        domain = data[:twitter_url_domain]
-        lines << "  url_domain: #{yaml_quote(domain)}"
-        lines << '  rewrite_domains:'
-        lines << '    - "twitter.com"'
-        lines << '    - "x.com"'
-        lines << '    - "xn.zpravobot.news"'
-        lines << '    - "xcancel.com"'
-        lines << '    - "nitter.net"'
-      end
+      lines << "  url_domain: #{yaml_quote(data[:twitter_url_domain])}" if has_url_domain
       lines << ''
     end
 
     # Scheduling
-    lines << '# Plánování (interval se řídí prioritou: high=5min, normal=20min, low=55min)'
+    lines << "# Plánování (interval se řídí prioritou: #{priority_intervals(data[:platform])})"
     lines << 'scheduling:'
     lines << "  priority: #{data[:priority] || 'normal'}"
     lines << "  max_posts_per_run: #{data[:max_posts_per_run] || 10}"
@@ -225,6 +213,12 @@ class SourceGenerator
       lines << ''
     end
 
+    if data[:ok_if_idle]
+      lines << 'monitoring:'
+      lines << '  ok_if_idle: true  # smí dlouho mlčet, údržbot ho nehlásí'
+      lines << ''
+    end
+
     # Processing - with RSS.app replacements for FB/IG
     lines << '# Zpracování obsahu'
     lines << 'processing:'
@@ -245,6 +239,13 @@ class SourceGenerator
     end
 
     lines.join("\n") + "\n"
+  end
+
+  # Platforma může mít intervaly vlastní (scheduling.priority_intervals)
+  def priority_intervals(platform)
+    path = File.join(@config_dir.to_s, 'platforms', "#{platform}.yml")
+    own = YAML.safe_load(File.read(path, encoding: 'UTF-8'), aliases: true)&.dig('scheduling', 'priority_intervals') if File.exist?(path)
+    PRIORITIES.map { |name| "#{name}=#{(own || Config::SourceConfig::PRIORITY_INTERVALS)[name]}min" }.join(', ')
   end
 
   def generate_mastodon_account_yaml
