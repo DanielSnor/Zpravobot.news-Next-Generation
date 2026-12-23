@@ -46,7 +46,10 @@ end
 class MemoryState
   attr_reader :published
 
-  def initialize = @published = {}
+  def initialize(last_check: nil)
+    @published = {}
+    @last_check = last_check
+  end
   def connect = nil
   def disconnect = nil
   attr_writer :pending_start
@@ -56,6 +59,8 @@ class MemoryState
   def publish_failing_for(*) = nil
 
   def get_source_state(_id)
+    return { last_success: @last_check, last_check: @last_check } if @last_check
+
     @checked && { last_success: Time.now - 7200, last_check: Time.now - 7200 }
   end
 
@@ -72,9 +77,10 @@ end
 
 # Založí zdroj a pustí běžný běh, do kterého přibude jeden nový post
 # @param first [Hash] volby prvního běhu
+# @param checked [Boolean] zdroj už stav má, na řadě ještě není (tak ho nechá průvodce)
 # @return [Array] evidence po prvním běhu, co vydaly oba běhy
-def start_source(platform, items, first: { first_run: true }, pending: nil)
-  state = MemoryState.new
+def start_source(platform, items, first: { first_run: true }, pending: nil, checked: false)
+  state = MemoryState.new(last_check: checked ? Time.now : nil)
   state.pending_start = pending
   runner = Orchestrator::Runner.new(config_dir: 'config', schema: 'zpravobot_test')
   runner.instance_variable_set(:@state_manager, state)
@@ -85,7 +91,7 @@ def start_source(platform, items, first: { first_run: true }, pending: nil)
   runner.instance_variable_set(:@config_loader, loader)
   offered = items.dup
   runner.define_singleton_method(:create_adapter) do |_source|
-    Object.new.tap { |adapter| adapter.define_singleton_method(:fetch_posts) { |since: nil| offered.dup } }
+    Object.new.tap { |adapter| adapter.define_singleton_method(:fetch_posts) { |since: nil| offered.select { |i| since.nil? || i.published_at > since } } }
   end
   out = []
   runner.define_singleton_method(:process_post) do |_source, post|
@@ -131,6 +137,12 @@ test('rss, první běh nanečisto: položky vypíše, nic neoznačí', [{}, %w[s
 
 _, out = start_source('rss', newest_first, first: {}, pending: Time.now - 2.5 * 86_400)
 test('rss se zvoleným začátkem: vyjde, co je novější', %w[starý2 starý1 nový], out)
+
+# Zdroj z průvodce: stav i začátek má, na řadu přijde až za interval
+%w[rss bluesky youtube].each do |platform|
+  known, out = start_source(platform, newest_first.first(3), first: { dry_run: true }, pending: Time.now, checked: true)
+  test("#{platform} z průvodce: běh nanečisto nečeká na interval a ukáže posty", [{}, %w[starý3 starý2 starý1]], [known, out])
+end
 
 puts "\nResults: #{$passed} passed, #{$failed} failed"
 exit($failed.zero? ? 0 : 1)

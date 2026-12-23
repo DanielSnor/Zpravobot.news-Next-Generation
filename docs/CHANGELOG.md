@@ -27,6 +27,7 @@ Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje)
 - **Syndication API** (`SyndicationMediaFetcher`, Tiery 1.5 a 3.5, doplňování videa) a přepínač `nitter_processing`. Od 18. 12. vrací na vše 403, videa ve všech kvalitách dává vlastní Nitter. Každý tweet teď jde stejnou cestou: stránka tweetu z Nitteru, a když se nenačte, položka z Nitter RSS. Mění se jen `phonearena`, `pocketlint` a `rainmaker1973`, které měly Nitter vypnutý. Klíč `nitter_processing` ve starších konfiguracích se ignoruje. Viz ADR-057
 
 ### Změněno
+- **`create_source.rb` jde ovládat i parametry** (`--platform`, `--feed-url`, `--account`, `--yes`…), umí přidat zdroj k existujícímu účtu, nastavit `ok_if_idle` a `no_trim_domains` a před uložením zkontroluje nastavení. Vypadly volby, které nic nedělaly (`soft_threshold`, `full_text_domain`, `replace_from`), a domény nitter.net a xcancel.com. Test `test_create_source`
 - Webhook server obsluhuje jen tlambot broadcast; spouštěč `bin/ifttt_webhook.rb` → `bin/webhook_server.rb`, startuje bez `IFTTT_AUTH_TOKEN`. Stará IFTTT cesta vrací 404. Test `test_ifttt_shutdown`
 - Proměnné `IFTTT_PORT`/`IFTTT_BIND` → `WEBHOOK_PORT`/`WEBHOOK_BIND`
 

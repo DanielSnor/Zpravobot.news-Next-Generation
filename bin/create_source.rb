@@ -6,11 +6,14 @@
 # ============================================================
 # Interaktivní průvodce pro vytváření nových source YAML souborů.
 #
+# Na co je odpověď v parametru, na to se průvodce neptá; s --yes se neptá na nic.
+#
 # Použití:
 #   ruby bin/create_source.rb           # Plný průvodce
 #   ruby bin/create_source.rb --quick   # Pouze povinné údaje
 #   ruby bin/create_source.rb --test    # Použít testovací prostředí
-#   ruby bin/create_source.rb --help    # Nápověda
+#   ruby bin/create_source.rb --yes --platform rss --feed-url URL --account ID
+#   ruby bin/create_source.rb --help    # Všechny parametry
 #
 # Výstup:
 #   - config/sources/{id}.yml
@@ -37,42 +40,20 @@ if __FILE__ == $PROGRAM_NAME
     exit 130
   end
 
-  if ARGV.include?('--help') || ARGV.include?('-h')
-    puts
-    puts 'ZBNW-NG Source Configuration Generator'
-    puts '=' * 40
-    puts
-    puts 'Použití:'
-    puts '  ruby bin/create_source.rb           # Plný průvodce'
-    puts '  ruby bin/create_source.rb --quick   # Pouze povinné údaje'
-    puts '  ruby bin/create_source.rb --test    # Použít testovací prostředí'
-    puts '  ruby bin/create_source.rb --help    # Tato nápověda'
-    puts
-    puts 'Kombinace:'
-    puts '  ruby bin/create_source.rb --quick --test'
-    puts
-    puts 'Popis:'
-    puts '  Interaktivní průvodce pro vytváření konfiguračních souborů'
-    puts '  pro nové zdroje (boty) v systému ZBNW-NG.'
-    puts
-    puts 'Podporované platformy:'
-    puts '  • Twitter (via Nitter)'
-    puts '  • Bluesky'
-    puts '  • RSS (včetně Facebook/Instagram via RSS.app + profile sync)'
-    puts '  • YouTube'
-    puts
-    puts 'Výstup:'
-    puts '  • config/sources/{id}.yml'
-    puts '  • config/mastodon_accounts.yml (pokud nový účet)'
-    puts '  • source_state záznam v databázi'
-    puts
-    puts 'Prostředí:'
-    puts "  Produkce: #{ConfigLocation.dir(test_mode: false)}, schéma zpravobot"
-    puts "  Test:     #{ConfigLocation.dir(test_mode: true)}, schéma zpravobot_test"
-    puts
-    exit 0
-  end
+  begin
+    answers = SourceWizard::Answers.parse(ARGV)
+    if answers.help?
+      puts SourceWizard::Answers.help
+      puts
+      puts 'Prostředí:'
+      puts "  Produkce: #{ConfigLocation.dir(test_mode: false)}, schéma zpravobot"
+      puts "  Test:     #{ConfigLocation.dir(test_mode: true)}, schéma zpravobot_test"
+      exit 0
+    end
 
-  generator = SourceGenerator.new
-  generator.run
+    SourceGenerator.new(answers: answers).run
+  rescue SourceWizard::Error => e
+    warn "\n❌ #{e.message}"
+    exit 1
+  end
 end

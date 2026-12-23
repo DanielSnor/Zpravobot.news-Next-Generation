@@ -58,7 +58,7 @@ class SourceGenerator
   }.freeze
 
   # URL domain choices for Twitter sources on non-zpravobot instances
-  TWITTER_URL_DOMAINS = %w[twitter.com x.com nitter.net xcancel.com].freeze
+  TWITTER_URL_DOMAINS = %w[x.com twitter.com].freeze
 
   # Bluesky source type UI options
   BLUESKY_SOURCE_TYPE_OPTIONS = ['Profil (handle)', 'Custom feed'].freeze
@@ -69,14 +69,6 @@ class SourceGenerator
   RSS_SOURCE_TYPE_MAP = {
     'RSS' => 'rss', 'Jiný (vlastní název)' => 'other'
   }.freeze
-
-  # Twitter URL domain UI options
-  TWITTER_URL_DOMAIN_OPTIONS = [
-    'twitter.com - originální Twitter',
-    'x.com - originální Twitter (nová doména)',
-    'nitter.net - Nitter instance',
-    'xcancel.com - další Nitter instance'
-  ].freeze
 
   # Content mode UI options
   CONTENT_MODE_OPTIONS = [

@@ -63,8 +63,9 @@ ruby bin/run_zbnw.rb --exclude-platform twitter
 # Konkrétní zdroj
 ruby bin/run_zbnw.rb --source ct24_twitter
 
-# Bez publikace
+# Bez publikace; s --source nečeká na interval zdroje
 ruby bin/run_zbnw.rb --dry-run
+ruby bin/run_zbnw.rb --source ct24_twitter --dry-run
 
 # Testovací schema
 ruby bin/run_zbnw.rb --test
@@ -89,22 +90,34 @@ ruby bin/sync_profiles.rb --platform bluesky --dry-run
 
 ### `create_source.rb` — nový zdroj
 
-Interaktivní průvodce pro vytvoření konfiguračního YAML souboru a inicializaci záznamu v DB.
+Průvodce vytvoří konfigurační YAML a v databázi nastaví, od kdy zdroj začne vydávat.
+Na co je odpověď v parametru, na to se neptá; s `--yes` se neptá vůbec a pro ostatní
+použije výchozí hodnoty.
 
 ```bash
 ruby bin/create_source.rb          # Plný průvodce
 ruby bin/create_source.rb --quick  # Pouze povinné údaje
 ruby bin/create_source.rb --test   # Testovací prostředí
+ruby bin/create_source.rb --help   # Všechny parametry
+
+# Bez otázek: RSS web k existujícímu účtu, profil z X
+ruby bin/create_source.rb --test --yes --platform rss --feed-url https://web.cz/rss \
+  --account web --social-platform twitter --social-handle web --content-mode title --url-fixes web.cz
 ```
 
-Průvodce pokrývá: platformu, handle/feed_url/channel_id, Mastodon účet, filtering, scheduling, profile sync, inicializační čas. Po dokončení automaticky vytvoří záznam v `source_state`.
+- **Účet** (`--account`) už musí být v `mastodon_accounts.yml`; nový zakládá
+  `scripts/create_mastodon_account.rb`. Token parametrem zadat nejde.
+- **Začátek** (`--start`) je bez zadání „nyní“: co zdroj nabízí teď, nevyjde.
+- **Profil bota** se bere jen z jednoho zdroje. Když ho už dodává jiný, je sync vypnutý.
+- **Před uložením** proběhne stejná kontrola nastavení, jakou dělá údržbot. S `--yes`
+  se při chybě nic neuloží a příkaz skončí s kódem 1; stejně tak, když nejde databáze.
 
 ### `manage_source.rb` — životní cyklus
 
 ```bash
-ruby bin/manage_source.rb --source ct24_twitter --pause
-ruby bin/manage_source.rb --source ct24_twitter --resume
-ruby bin/manage_source.rb --source ct24_twitter --retire
+ruby bin/manage_source.rb pause  ct24_twitter --reason "Nefunkční Nitter"
+ruby bin/manage_source.rb resume ct24_twitter
+ruby bin/manage_source.rb retire ct24_twitter
 ```
 
 ### `force_update_source.rb` — reset stavu

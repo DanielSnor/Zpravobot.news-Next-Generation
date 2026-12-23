@@ -15,6 +15,8 @@ rescue LoadError
 end
 
 # Load all parts of SourceGenerator (class reopening pattern)
+require_relative '../config/source_check'
+require_relative '../config/config_loader'
 require_relative 'init_time_helpers'
 require_relative 'config_location'
 require_relative 'constants'
@@ -28,9 +30,11 @@ require_relative 'persistence'
 class SourceGenerator
   include SourceWizard::InitTimeHelpers
 
-  def initialize(config_dir: nil, test_mode: false)
-    @test_mode = test_mode || ARGV.include?('--test')
-    @quick_mode = ARGV.include?('--quick')
+  # @param answers [SourceWizard::Answers] odpovědi zadané parametry
+  def initialize(config_dir: nil, test_mode: false, answers: SourceWizard::Answers.new)
+    @answers = answers
+    @test_mode = test_mode || answers.test?
+    @quick_mode = answers.quick?
     @new_mastodon_account = nil  # Uchovava data pro novy ucet
 
     # Urcit config_dir podle prostredi
@@ -60,6 +64,9 @@ class SourceGenerator
 
     # Sbirame data
     data = collect_data
+    if answers.unused.any?
+      raise SourceWizard::Error, "Pro tento zdroj neplatí: #{answers.unused.map { |key| flag(key) }.join(', ')}"
+    end
 
     # Generujeme YAML
     yaml_content = generate_yaml(data)
@@ -78,7 +85,7 @@ class SourceGenerator
     show_db_init_preview(data)
 
     # Potvrzeni a ulozeni
-    if confirm_save(filepath)
+    if accept_problems?(config_problems(yaml_content, data)) && confirm_save
       save_all(filepath, yaml_content, data)
       show_success(data, filepath)
     else
@@ -86,5 +93,18 @@ class SourceGenerator
       puts "\u274c Zru\u0161eno u\u017eivatelem."
       puts
     end
+  end
+
+  private
+
+  def accept_problems?(problems)
+    return true if problems.empty?
+
+    puts
+    puts '  ⚠️  Kontrola nastavení našla chyby:'
+    problems.each { |problem| puts "     • #{problem}" }
+    raise SourceWizard::Error, 'Nic není uložené' if answers.yes?
+
+    ask_yes_no('Přesto pokračovat?', default: false)
   end
 end
