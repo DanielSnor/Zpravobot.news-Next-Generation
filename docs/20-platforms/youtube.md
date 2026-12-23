@@ -49,6 +49,8 @@ Základní vlastnosti integrace:
 - neexistují webhooky pro nové příspěvky
 - obsah je získáván periodickým pollingem veřejného **RSS/Atom feedu kanálu**
 - nevyžaduje autentizaci ani YouTube Data API klíč
+- první běh nového zdroje jen označí, co zdroj právě nabízí, nic nepublikuje (neplatí,
+  když průvodce nastavil začátek); `--dry-run` posty pro kontrolu vypíše
 
 RSS/Atom feed zde slouží jako transportní vrstva. YouTube je přesto považován za **samostatnou platformu** kvůli odlišné povaze obsahu (video‑first) a specifickému modelu mapování na `Post`.
 

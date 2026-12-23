@@ -318,6 +318,7 @@ section('Orchestrator#process_source: neúspěšná publikace')
 
 def check_source(results)
   state = FakeState.new
+  state.define_singleton_method(:get_source_state) { |_sid| { last_success: NOW - 86_400, last_check: NOW - 86_400 } }
   runner = Orchestrator::Runner.new(config_dir: 'config', schema: 'zpravobot_test')
   runner.instance_variable_set(:@state_manager, state)
   posts = results.keys.map { |id| Struct.new(:id, :url, :published_at).new(id, nil, NOW) }

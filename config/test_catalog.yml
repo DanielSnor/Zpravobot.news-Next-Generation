@@ -427,7 +427,7 @@ tests:
     file: test/test_first_run.rb
     category: unit
     tags: [offline, orchestrator, state]
-    description: "První běh zdroje (--first-run i RSS přidané jen souborem) označí vše, co zdroj nabízí; další běh vydá jen nové"
+    description: "První běh zdroje (--first-run i zdroj přidaný jen souborem) označí vše, co zdroj nabízí; další běh vydá jen nové"
 
   test_broadcast_queue:
     file: test/test_broadcast_queue.rb
