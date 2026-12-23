@@ -356,13 +356,33 @@ end
   # only marked as published, so that no later run brings it either.
   def leave_out_old(source, posts, state)
     start = @state_manager.pending_start(source.id)
+    return leave_out_all(source, posts) if state.nil? && source.platform == 'rss' && !start.is_a?(Time)
+
     start = extract_since_time(state) if start == :never
     return posts unless start
 
     old, new = posts.partition { |post| undated?(post) || post.published_at <= start }
-    old.each { |post| @state_manager.mark_published(source.id, post.id || post.url, post_url: post.url) }
+    mark_left_out(source, old)
     log_info("[#{source.id}] Starting from #{start}: #{old.length} older posts left out")
     new
+  end
+
+  # An RSS source added just as a file, without the wizard or --first-run: nobody
+  # chose a start, so everything the feed offers now is old, whatever its date says.
+  # A dry run still shows the posts, that is how a new source is checked.
+  def leave_out_all(source, posts)
+    if @dry_run
+      log_info("[#{source.id}] New source: a real run would only mark these #{posts.length} posts, not publish them")
+      return posts
+    end
+
+    mark_left_out(source, posts)
+    log_info("[#{source.id}] New source: #{posts.length} existing posts left out")
+    []
+  end
+
+  def mark_left_out(source, posts)
+    posts.each { |post| @state_manager.mark_published(source.id, post.id || post.url, post_url: post.url) }
   end
 
   # @return [Adapters::BlueskyFeedSelection, nil]
