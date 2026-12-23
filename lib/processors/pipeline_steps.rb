@@ -382,6 +382,7 @@ module Processors
 
       Processors::UrlProcessor.new(
         no_trim_domains: global_no_trim + extra_no_trim,
+        page_query_domains: extra_no_trim,
         domain_rewrites: domain_rewrites
       )
     end

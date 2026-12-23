@@ -39,6 +39,7 @@ Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje)
 - **Report nových a smazaných botů** (`source_report`) dělí vlákno podle limitu zpravobot.news 2500 znaků (2450 s rezervou) místo 490. Dnešní hlášení o 48 nových botech má 3 posty místo 16. Test `test_source_report`.
 
 ### Opraveno
+- **Sledovací parametry u webů s `url.no_trim_domains`** (`utm_…`, `fbclid`, `gclid`) se z odkazu mažou, číslo článku v dotazu zůstává (lezec.cz). Zkracovačů z `global.yml` se to netýká. Test `test_engine_details`
 - **Text zkrácený na konci věty** už nemá za tečkou výpustku, když pod ním je odkaz (třetina RSS postů končila „věta. …“). Test `test_engine_details`
 - **Sledovací přípona za `#`** (`#utm_source=rss&…` u iDNES a Lidovky, `#dop_…` u Seznam Zpráv) se z odkazů maže; ostatní části za `#` zůstávají. Test `test_engine_details`
 - **Nový zdroj přidaný jen souborem nevydá staré posty** ani u Bluesky a YouTube (u RSS už dřív): první běh jen označí, co zdroj nabízí. Začátek zvolený v průvodci platí dál, `--dry-run` posty ukáže. Testy `test_first_run`, `test_lost_posts`
