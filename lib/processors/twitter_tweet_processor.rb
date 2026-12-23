@@ -47,6 +47,14 @@ module Processors
     RETRY_ATTEMPTS = HttpClient::DEFAULT_MAX_RETRIES
     RETRY_DELAYS   = HttpClient::DEFAULT_RETRY_DELAYS  # sekundy, exponential backoff
 
+    # Retweet, ke kterému X nepřiložil původní tweet: jen „RT @autor: text“,
+    # delší text useknutý na 140 znaků a zakončený třemi tečkami
+    BARE_RETWEET = /\ART @(\w{1,15}):\s+(.+)\z/m
+    CUT_OFF      = /(?:https?:\S*)?(?:…|\.\.\.)\z/
+    # Kratší začátek textu by mohl sedět i na jiný tweet
+    MIN_MATCH_LENGTH = 20
+    ORIGINAL_MAX_PAGES = 2
+
     # @param state_manager [State::StateManager]  DB state manager (ThreadingSupport + PostProcessor)
     # @param config_loader [Config::ConfigLoader]  Config loader (PostProcessor + publisher credentials)
     # @param nitter_instance [String, nil]  Globální Nitter URL (může být přepsán přes source_config)
@@ -83,6 +91,11 @@ module Processors
       unless post
         log_warn("[#{source_id}] No post available for #{post_id} → skipping")
         return :skipped
+      end
+
+      if (retweet = complete_bare_retweet(post, username, source_config))
+        post = retweet
+        in_reply_to_id = nil
       end
 
       # Pokračování vlákna, jehož předchozí díl z tohoto zdroje prokazatelně vyšel,
@@ -266,6 +279,60 @@ module Processors
 
         Media.new(type: 'video', url: m.url, alt_text: post.text.to_s.strip, url_variants: m.url_variants)
       end
+    end
+
+    # Najde k holému „RT @autor: …“ původní tweet a vrátí ho jako běžný retweet.
+    # Když se nenajde, useknutý text se aspoň jako retweet označí; neuseknutý
+    # zůstane, jak je — tak může vypadat i ručně psané „RT“.
+    #
+    # @return [Post, nil]  nil = holý retweet to není
+    def complete_bare_retweet(post, username, source_config)
+      return if post.is_repost
+
+      match = post.text.to_s.strip.match(BARE_RETWEET)
+      return unless match
+
+      source_id = source_config[:id]
+      author, text = match.captures
+      cut_off = text.match?(CUT_OFF)
+
+      if (original = find_original(author, text.sub(CUT_OFF, ''), cut_off, source_config))
+        log_info("[#{source_id}] Retweet without the original: found #{original.id} by @#{author}")
+        mark_as_repost(original, username, original.author)
+        return fetch_tweet(original.id, username, source_config, original) || original
+      end
+
+      log_warn("[#{source_id}] Retweet without the original: nothing found at @#{author}")
+      return unless cut_off
+
+      post.text = text
+      mark_as_repost(post, username, Author.new(username: author, full_name: author, url: "https://twitter.com/#{author}"))
+    end
+
+    def mark_as_repost(post, username, author)
+      post.is_repost   = true
+      post.reposted_by = username
+      post.author      = author
+      post
+    end
+
+    # @return [Post, nil]  autorův vlastní tweet, který začíná daným textem
+    def find_original(author, text, cut_off, source_config)
+      wanted = text.gsub(/\s+/, ' ').strip
+      return if cut_off && wanted.length < MIN_MATCH_LENGTH
+
+      found = nil
+      get_twitter_adapter(author, source_config).fetch_timeline(max_pages: ORIGINAL_MAX_PAGES) do |page|
+        found = page.find do |tweet|
+          own = tweet.text.to_s.gsub(/\s+/, ' ').strip
+          !tweet.is_repost && (cut_off ? own.start_with?(wanted) : own == wanted)
+        end
+        !found.nil?
+      end
+      found
+    rescue StandardError => e
+      log_warn("[#{source_config[:id]}] Timeline of @#{author} not available: #{e.message}")
+      nil
     end
 
     # Oprav is_repost metadata z fallback_post pokud Nitter HTML toto nezachytil.

@@ -306,6 +306,69 @@ result_fail = quiet { proc_fail.process(post_id: '902', username: 'testuser', so
 test "PostProcessor :failed propaguje", :failed, result_fail
 
 # ============================================================
+# 4b. Retweet, ke kterému X nepřiložil původní tweet
+# ============================================================
+
+section "4b. Holý retweet"
+
+FULL_TEXT = "Omlouvám se panu Novákovi za to,\nže jsem o něm šířil nepravdivou informaci."
+
+# @param pages [Array<Post>] tweety původního autora, nebo výjimka
+def bare_retweet(text, timeline:, filtering: {})
+  tracking = TrackingPostProcessor.new
+  processor = make_processor(post_processor: tracking)
+  asked = []
+  processor.define_singleton_method(:get_twitter_adapter) do |username, _config|
+    Object.new.tap do |adapter|
+      adapter.define_singleton_method(:fetch_timeline) do |**_opts, &block|
+        asked << username
+        raise 'HTTP 404' if timeline.nil?
+
+        block.call(timeline)
+        timeline
+      end
+      adapter.define_singleton_method(:fetch_single_post) do |id, **_opts|
+        original = (timeline || []).find { |t| t.id == id }
+        # Stránka tweetu zná jen účet, přes který se načetla
+        original ? make_post(id: id, text: original.text) : make_post(id: id, text: text)
+      end
+    end
+  end
+  quiet { processor.process(post_id: '900', username: 'testuser', source_config: source_config(filtering: filtering)) }
+  [tracking.last_post, asked]
+end
+
+def original_tweet(text, id: '800', is_repost: false)
+  Post.new(id: id, platform: 'twitter', url: "https://x.com/novak/status/#{id}", text: text, published_at: Time.now,
+           is_repost: is_repost, author: Author.new(username: 'novak', full_name: 'novak', url: ''))
+end
+
+cut = 'RT @novak: Omlouvám se panu Novákovi za to, že jsem o něm ší…'
+others = [original_tweet('Něco jiného, co s tím vůbec nesouvisí', id: '801')]
+post, asked = bare_retweet(cut, timeline: others + [original_tweet(FULL_TEXT)])
+test "useknutý retweet: vyjde celý původní tweet", ['800', FULL_TEXT], [post.id, post.text]
+test "je to retweet od správného autora", [true, 'testuser', 'novak'], [post.is_repost, post.reposted_by, post.author.username]
+test "hledalo se jen u autora", ['novak'], asked
+
+post, = bare_retweet('RT @novak: Omlouvám se panu Novákovi za to, https://t.co/ab…', timeline: [original_tweet("Omlouvám se panu Novákovi za to, https://example.com/x")])
+test "useknutá adresa na konci nevadí", '800', post.id
+
+post, = bare_retweet(cut, timeline: others)
+test "originál chybí: aspoň se označí jako retweet", ['900', true, 'novak', 'Omlouvám se panu Novákovi za to, že jsem o něm ší…'],
+     [post.id, post.is_repost, post.author.username, post.text]
+post, = bare_retweet(cut, timeline: nil)
+test "výpis autora nejde načíst: totéž", ['900', true], [post.id, post.is_repost]
+post, = bare_retweet(cut, timeline: [original_tweet(FULL_TEXT, is_repost: true)])
+test "cizí tweet ve výpisu autora není originál", '900', post.id
+
+post, = bare_retweet('RT @novak: Krátký text', timeline: [original_tweet('Krátký text')])
+test "neuseknutý retweet se najde taky", ['800', true], [post.id, post.is_repost]
+post, = bare_retweet('RT @novak: Krátký text', timeline: [original_tweet('Krátký text a pokračování')])
+test "ručně psané RT zůstane", ['900', false, 'RT @novak: Krátký text'], [post.id, post.is_repost, post.text]
+post, asked = bare_retweet('Tohle je RT @novak: Omlouvám se…', timeline: [])
+test "RT uvnitř textu se nehledá", [false, []], [post.is_repost, asked]
+
+# ============================================================
 # 5. Základní threading (thread_handling: enabled: false)
 # ============================================================
 
