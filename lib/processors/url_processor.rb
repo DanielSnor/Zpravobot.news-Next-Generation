@@ -38,6 +38,7 @@ module Processors
 	# "#utm_source=rss&utm_medium=feed": tells the site where the reader came from. Other
 	# fragments lead to a part of the page, or are the page itself (cnb.cz/#/cs/home).
 	TRACKING_FRAGMENT_REGEX = /#(?:utm|dop)_\S*\z/i.freeze
+	TRACKING_PARAM_REGEX = /\A(?:utm_\w+|fbclid|gclid)(?:=|\z)/i.freeze
 
 	# URL detection regex - matches http/https URLs
 	URL_REGEX = %r{https?://[^\s<>"']+}i.freeze
@@ -122,7 +123,10 @@ module Processors
 	# Links that say nothing in a preview, so another address may come before them
 	NO_PREVIEW_REGEX = %r{\Ahttps?://(?:[a-z0-9-]+\.)*(?:facebook|instagram|threads|twitter|x)\.(?:com|net)(?:[/?]|\z)}i.freeze
 
-	def initialize(no_trim_domains: nil, config: nil, domain_rewrites: nil)
+	# @param page_query_domains [Array<String>] sites with the page in the query: it stays
+	#   too, just without the tracking parameters. Shorteners keep theirs whole.
+	def initialize(no_trim_domains: nil, config: nil, domain_rewrites: nil, page_query_domains: [])
+	  @page_query_domains = page_query_domains.map(&:downcase)
 	  @no_trim_domains = no_trim_domains || load_from_config(config) || DEFAULT_NO_TRIM_DOMAINS
 	  @no_trim_domains = @no_trim_domains.map(&:downcase)
 	  @domain_rewrite_map = build_domain_rewrite_map(domain_rewrites || [])
@@ -180,6 +184,8 @@ module Processors
 
 	  # Rewrite alternative frontend domains (e.g., piped.video → youtube.com)
 	  url = rewrite_domain(url).sub(TRACKING_FRAGMENT_REGEX, '')
+
+	  return drop_tracking_params(url) if Utils::UrlParts.on_domain?(url, @page_query_domains)
 
 	  should_preserve_query?(url) ? url : trim_query_params(url)
 	end
@@ -443,6 +449,18 @@ module Processors
 
 	  url_lower = url.downcase
 	  @no_trim_domains.any? { |domain| url_lower.include?(domain) }
+	end
+
+	# "clanek.php?key=20737&utm_source=rss" -> "clanek.php?key=20737": the rest of the
+	# query says which page it is
+	def drop_tracking_params(url)
+	  address, fragment = url.split('#', 2)
+	  path, query = address.split('?', 2)
+	  params = query.to_s.split('&')
+	  kept = params.reject { |param| param.match?(TRACKING_PARAM_REGEX) }
+	  return url if kept.size == params.size
+
+	  "#{path}#{"?#{kept.join('&')}" if kept.any?}#{"##{fragment}" if fragment}"
 	end
 
 	# Remove query string from URL

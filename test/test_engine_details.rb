@@ -561,6 +561,15 @@ urls = Processors::UrlProcessor.new
   'totéž video podruhé zmizí' => ["Video https://youtube.com/watch?v=AAA\nhttps://youtube.com/watch?v=AAA&si=x", 'Video https://youtube.com/watch?v=AAA'],
   'text za zopakovanou adresou zůstane' => ["Přihlášky https://a.cz/x\n\nhttps://a.cz/x\n\nKonec přihlášek v pátek", "Přihlášky https://a.cz/x\n\nhttps://a.cz/x\n\nKonec přihlášek v pátek"]
 }.each { |name, (input, output)| check(name, output) { urls.process_content(input) } }
+with_global = Struct.new(:load_global_config).new({ url: { no_trim_domains: ['bit.ly'] } })
+keeping = Processors::UrlProcessingStep.new(with_global).send(:get_url_processor, extra_no_trim: ['lezec.cz'])
+{
+  'http://www.lezec.cz/clanek.php?key=20737&utm_source=rss&utm_medium=link' => 'http://www.lezec.cz/clanek.php?key=20737',
+  'http://www.lezec.cz/clanek.php?utm_source=rss&key=20737#diskuse' => 'http://www.lezec.cz/clanek.php?key=20737#diskuse',
+  'http://www.lezec.cz/clanek.php?utm_source=rss' => 'http://www.lezec.cz/clanek.php',
+  'http://www.lezec.cz/clanek.php?key=20737&strana=2' => 'http://www.lezec.cz/clanek.php?key=20737&strana=2',
+  'https://bit.ly/abc123?utm_source=x' => 'https://bit.ly/abc123?utm_source=x'
+}.each { |url, clean| check("dotaz v adrese #{url}", "Text #{clean} dál") { keeping.process_content("Text #{url} dál") } }
 check('e-mail se nemění na adresu', 'info@mail.facebook.com') { urls.apply_domain_fixes('info@mail.facebook.com', ['facebook.com']) }
 check('jiná doména se stejným koncem', 'moje-youtube.com') { urls.apply_domain_fixes('moje-youtube.com', ['youtube.com']) }
 
