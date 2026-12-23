@@ -224,7 +224,7 @@ scheduling:
 
 | Parametr | Popis |
 |---|---|
-| `source.feed_url` | URL RSS/Atom feedu |
+| `source.feed_url` | URL RSS/Atom feedu, nebo mapy zpráv (Google News sitemap) u webu bez RSS; bývá v `robots.txt`. Nese jen titulek, odkaz a datum, proto s `content.show_title_as_content: true` |
 | `rss_source_type` | `facebook`, `instagram` nebo prázdné (standardní RSS) |
 | `content.show_title_as_content` | Použít title jako text postu |
 | `content.combine_title_and_content` | Combined mode |

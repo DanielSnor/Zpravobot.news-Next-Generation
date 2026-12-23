@@ -250,6 +250,12 @@ tests:
     tags: [config, health, offline]
     description: "Kontrola nastavení zdrojů: neznámé volby, účty, dvojí zdroje"
 
+  test_news_sitemap:
+    file: "test/test_news_sitemap.rb"
+    category: unit
+    tags: [rss, adapter, offline]
+    description: "Mapa zpráv (Google News sitemap) místo RSS"
+
   test_http_client_unit:
     file: test/test_http_client_unit.rb
     category: unit

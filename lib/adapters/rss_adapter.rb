@@ -5,7 +5,7 @@
 # Fetches and parses RSS/Atom feeds
 #
 # Features:
-# - Supports both RSS 2.0 and Atom feeds
+# - Supports both RSS 2.0 and Atom feeds, and news sitemaps
 # - HTML content cleaning
 # - Media/enclosure extraction
 # - max_input_chars pre-truncation for long HTML content
@@ -16,6 +16,7 @@ require 'uri'
 require 'digest'
 require 'rexml/document'
 require_relative 'base_adapter'
+require_relative 'news_sitemap'
 require_relative '../utils/html_cleaner'
 require_relative '../utils/http_client'
 
@@ -172,6 +173,7 @@ module Adapters
       fetch_url(url) do |response|
         content = response.read
         content = sanitize_xml(content)
+        content = NewsSitemap.to_rss(content) if NewsSitemap.match?(content)
 
         # Extract media:content URLs before RSS parsing (which discards unknown namespaces)
         @media_content_map = extract_media_content_map(content)
