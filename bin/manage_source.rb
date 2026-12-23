@@ -17,7 +17,7 @@
 #   ruby bin/manage_source.rb probe  ct24_twitter          # ověří konkrétní zdroj
 #
 # Přepínače:
-#   --test          Testovací prostředí (schema zpravobot_test)
+#   --test          Testovací prostředí (schema zpravobot_test, konfigurace ze ZBNW_DIR_TEST)
 #   --reason "..."  Důvod pauzy (pouze pro pause)
 #   --help          Zobrazí tuto nápovědu
 # ============================================================
@@ -25,6 +25,7 @@
 $LOAD_PATH.unshift(File.join(__dir__, '..', 'lib'))
 
 require_relative '../lib/source_wizard/source_manager'
+require_relative '../lib/source_wizard/config_location'
 
 # ── Pomocníky pro výpis ─────────────────────────────────────
 
@@ -78,14 +79,7 @@ end
 # ── Konfigurace prostředí ────────────────────────────────────
 
 def config_dir
-  @config_dir ||=
-    if ENV['ZBNW_CONFIG_DIR']
-      ENV['ZBNW_CONFIG_DIR']
-    elsif ENV['ZBNW_DIR']
-      File.join(ENV['ZBNW_DIR'], 'config')
-    else
-      File.expand_path('../config', __dir__)
-    end
+  @config_dir ||= ConfigLocation.dir(test_mode: @test_mode)
 end
 
 def db_schema(test_mode)
@@ -164,7 +158,7 @@ if args.include?('--help') || args.include?('-h')
   exit 0
 end
 
-test_mode = args.delete('--test')
+@test_mode = test_mode = !args.delete('--test').nil?
 
 reason_idx = args.index('--reason')
 reason = nil

@@ -67,9 +67,8 @@ if __FILE__ == $PROGRAM_NAME
     puts '  • source_state záznam v databázi'
     puts
     puts 'Prostředí:'
-    config_base = ENV['ZBNW_DIR'] || '.'
-    puts "  Produkce: #{config_base}/config, schéma zpravobot"
-    puts "  Test:     #{config_base}/config, schéma zpravobot_test"
+    puts "  Produkce: #{ConfigLocation.dir(test_mode: false)}, schéma zpravobot"
+    puts "  Test:     #{ConfigLocation.dir(test_mode: true)}, schéma zpravobot_test"
     puts
     exit 0
   end
