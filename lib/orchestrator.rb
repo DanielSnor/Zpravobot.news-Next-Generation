@@ -363,7 +363,7 @@ end
     end
 
     start = @state_manager.pending_start(source.id)
-    return leave_out_all(source, posts) if state.nil? && source.platform == 'rss' && !start.is_a?(Time)
+    return leave_out_all(source, posts) if state.nil? && !start.is_a?(Time)
 
     start = extract_since_time(state) if start == :never
     return posts unless start
@@ -382,8 +382,8 @@ end
     start if start.is_a?(Time)
   end
 
-  # An RSS source added just as a file, without the wizard or --first-run: nobody
-  # chose a start, so everything the feed offers now is old, whatever its date says.
+  # A source added just as a file, without the wizard or --first-run: nobody chose
+  # a start, so everything it offers now is old, whatever its date says.
   # A dry run still shows the posts, that is how a new source is checked.
   def leave_out_all(source, posts)
     if @dry_run

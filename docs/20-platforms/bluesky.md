@@ -79,6 +79,9 @@ Oba módy poskytují strukturovaná JSON data. Získávaná data typicky obsahuj
 
 Díky tomu není nutná dodatečná rekonstrukce obsahu — Bluesky API vrací data kompletní.
 
+První běh nového zdroje jen označí, co zdroj právě nabízí, nic nepublikuje (neplatí,
+když průvodce nastavil začátek); `--dry-run` posty pro kontrolu vypíše.
+
 ---
 
 ## 4. Mapování na interní model `Post`

@@ -2,7 +2,7 @@
 # frozen_string_literal: true
 
 # Co zdroj nabízí při založení, nesmí vyjít ani v dalších bězích: s --first-run
-# i u RSS zdroje, který přibyl jen jako soubor
+# i u zdroje, který přibyl jen jako soubor
 # Run: ruby test/test_first_run.rb
 
 $LOAD_PATH.unshift File.expand_path('../lib', __dir__)
@@ -130,6 +130,19 @@ future = Item.new('s datem v budoucnu', Time.now + 7200)
   known, out = start_source('rss', newest_first + [future], first: {}, pending: pending)
   test("rss bez --first-run, #{name}: všechny položky se jen označí", (newest_first + [future]).map(&:id).sort, known.keys.sort)
   test("rss bez --first-run, #{name}: vyjde až to, co přibylo", ['nový'], out)
+end
+
+%w[bluesky youtube].each do |platform|
+  { 'nikdy nestahoval' => :never, 'obnovený po vyřazení' => nil }.each do |name, pending|
+    known, out = start_source(platform, newest_first, first: {}, pending: pending)
+    test("#{platform} bez --first-run, #{name}: staré posty se jen označí, vyjde nový", [newest_first.map(&:id).sort, ['nový']], [known.keys.sort, out])
+  end
+
+  known, out = start_source(platform, newest_first.first(3), first: { dry_run: true }, pending: :never)
+  test("#{platform}, první běh nanečisto: posty vypíše, nic neoznačí", [{}, %w[starý3 starý2 starý1]], [known, out.first(3)])
+
+  _, out = start_source(platform, newest_first, first: {}, pending: Time.now - 2.5 * 86_400)
+  test("#{platform} se zvoleným začátkem: vyjde, co je novější", %w[starý2 starý1 nový], out)
 end
 
 known, out = start_source('rss', newest_first.first(3), first: { dry_run: true }, pending: :never)

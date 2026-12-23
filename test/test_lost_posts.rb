@@ -74,6 +74,7 @@ class MemoryState
   def mark_check_success(_id, posts_published:) = @last_success = Time.now
   def mark_check_incomplete(_id, posts_published: 0, error: nil) = nil
   def mark_check_error(_id, message) = raise(message)
+  def mark_published(_id, post_id, **) = @published << post_id
   def log_fetch(*, **) = nil
   def log_publish_failure(*, **) = nil
   def publish_failing_for(_id, post_id) = @failing.include?(post_id) ? 60.0 : nil
@@ -140,9 +141,10 @@ test('druhý běh: zbytek', %w[v1 v2 v3 v4 v5], published)
 test('pak je zdroj úspěšně zkontrolovaný', true, state.last_success > Time.now - 60)
 
 published = []
-runner = runner_with(MemoryState.new, videos.reverse, published)
+state = MemoryState.new
+runner = runner_with(state, videos.reverse, published)
 quietly { runner.send(:process_source, source('youtube', { max_posts_per_run: 3 })) }
-test('nový zdroj bez stavu: jen tři nejnovější', %w[v3 v4 v5], published)
+test('nový zdroj bez stavu: nic nevyjde, všechno je vyřízené', [[], %w[v1 v2 v3 v4 v5]], [published, state.published.sort])
 
 published = []
 runner = runner_with(MemoryState.new(last_success: Time.now - 2 * 3600), videos, published)
