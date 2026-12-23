@@ -57,8 +57,9 @@ module Publishers
     # @param in_reply_to_id [String, nil] Mastodon status ID to reply to (for threading)
     # @param idempotency_key [String, nil] Same key within an hour = Mastodon returns the
     #   status it already has. Makes a retry after a timeout safe.
+    # @param language [String, nil] ISO 639-1 code; nil = default language of the account
     # @return [Hash] Response with 'url' and 'id' of created status
-    def publish(text, media_ids: [], visibility: 'public', in_reply_to_id: nil, idempotency_key: nil)
+    def publish(text, media_ids: [], visibility: 'public', in_reply_to_id: nil, idempotency_key: nil, language: nil)
       raise_if_rate_limited!
 
       if (text.nil? || text.strip.empty?) && media_ids.empty?
@@ -68,12 +69,13 @@ module Publishers
 
       reply_info = in_reply_to_id ? " [reply to #{in_reply_to_id}]" : ""
       text_len = text&.strip&.length || 0
-      log "Publishing status (#{text_len} chars, #{media_ids.size} media#{reply_info})..."
+      log "Publishing status (#{text_len} chars, #{media_ids.size} media#{", #{language}" if language}#{reply_info})..."
 
       params = { visibility: visibility }
       params[:status] = text unless text.nil? || text.strip.empty?
       params[:media_ids] = media_ids unless media_ids.empty?
       params[:in_reply_to_id] = in_reply_to_id if in_reply_to_id
+      params[:language] = language if language
 
       headers = idempotency_key ? { 'Idempotency-Key' => idempotency_key } : {}
       response = api_post('/api/v1/statuses', params, headers: headers)

@@ -554,6 +554,7 @@ module Config
       {
         id: id,
         platform: platform,
+        language: @data[:language],
         source: {
           handle: source_handle,
           nitter_instance: nitter_instance
