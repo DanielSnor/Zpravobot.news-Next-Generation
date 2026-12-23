@@ -234,9 +234,8 @@ class HealthMonitor
 
   # Ranní souhrn: stav, co přes den samo odeznělo a které zdroje ztichly
   # @param episodes [Array<Hash>] AlertStateManager#quiet_episodes
-  # @param silent [Array<Hash>] SourceWatch#silent (jen nově ztichlé)
-  # @param silent_total [Integer] kolik zdrojů mlčí celkem
-  def format_heartbeat(results, episodes: [], silent: [], silent_total: 0)
+  # @param silence [Hash] nově zjištěné: missed: a unverified: zdroje, quiet: počet; total: kolik jich mlčí celkem
+  def format_heartbeat(results, episodes: [], silence: {})
     ok, problems = results.partition(&:ok?)
     lines = ["\u{1F527} Údržbot hlásí [#{Time.now.strftime('%Y-%m-%d %H:%M')}]", '']
     lines << (problems.empty? ? '✅ Všechny systémy běží normálně.' : '⚠️ Něco není v pořádku:')
@@ -255,13 +254,24 @@ class HealthMonitor
       episodes.each { |e| lines << "   • #{e[:name]}: #{e[:count]}×, nejdéle #{format_duration_human(e[:longest_minutes])}" }
     end
 
-    if silent.any?
-      lines << '' << "\u{1F507} Nově ztichlé zdroje:"
-      silent.each { |s| lines << "   • #{SourceWatch.describe_silent(s)}" }
-    end
-    lines << "Ztichlých celkem: #{silent_total} (příkaz: ticho)" if silent_total > silent.size
+    lines.concat(silence_lines(**silence))
 
     shorten(lines << '' << '#údržbot #zpravobot')
+  end
+
+  def silence_lines(missed: [], unverified: [], quiet: 0, total: 0)
+    lines = []
+    if missed.any?
+      lines << "\u{1F507} Ztichlé zdroje, kterým něco nevyšlo:"
+      missed.each { |s| lines << "   • #{s[:source_id]}: #{s[:days].round} dní nic, nevydaných příspěvků: #{s[:missed]}" }
+    end
+    if unverified.any?
+      lines << "\u{1F507} Ztichlé zdroje, které se nepodařilo ověřit:"
+      unverified.each { |s| lines << "   • #{SourceWatch.describe_silent(s)}" }
+    end
+    lines << "Nově ztichlé, na zdroji není co vydat: #{quiet}" if quiet.positive?
+    lines << "Ztichlých celkem: #{total} (příkaz: ticho)" if total.positive?
+    lines.any? ? ['', *lines] : lines
   end
 
   def shorten(lines)

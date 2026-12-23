@@ -30,6 +30,8 @@ require 'fileutils'
 require 'stringio'
 require 'time'
 require 'health/alert_dispatcher'
+LOADED_WITH_WATCH = $LOADED_FEATURES.grep(%r{/lib/adapters/})
+require 'health/missed_posts'
 require 'monitoring/command_listener'
 require 'monitoring/source_actions'
 require 'monitoring/post_lookup'
@@ -146,12 +148,40 @@ check('ticho: zdroj s ok_if_idle se vynechá', ['tichy_rss: 8 dní nic (nejdelš
 end
 
 # =============================================================================
+section('Mlčí autor, nebo to nevydáváme my?')
+# =============================================================================
+HOUR = 3600
+LAST = Time.now - 100 * HOUR
+def offered(id, hours_ago, platform: 'twitter', **rest)
+  Post.new(platform: platform, id: id, url: "https://example.com/#{id}", text: "text #{id}",
+           published_at: Time.now - hours_ago * HOUR, author: Author.new(username: 'zb'), **rest)
+end
+missed = lambda do |posts, platform: 'twitter', filtering: {}, known: []|
+  loader = Object.new.tap { |l| l.define_singleton_method(:load_source) { |id| { id: id, platform: platform, filtering: filtering } } }
+  query = ->(_sql, _params) { known.map { |id| { 'post_id' => id } } }
+  quietly { MissedPosts.new(query, config_loader: loader, fetch: ->(_) { posts.respond_to?(:call) ? posts.call : posts }).count('zb', LAST.utc.to_s) }
+end
+
+check('běžná kontrola stahování zdrojů nenačítá', []) { LOADED_WITH_WATCH }
+check('starší než poslední vydaný se nepočítají', 0) { missed.([offered('1', 101), offered('2', 200)]) }
+check('novější, který nevyšel, se počítá', 2) { missed.([offered('1', 50), offered('2', 60), offered('3', 200)]) }
+check('vydaný nebo přeskočený se nepočítá', 1) { missed.([offered('1', 50), offered('2', 60)], known: ['2']) }
+check('čerstvý ještě čeká na svůj běh', 0) { missed.([offered('1', 1)]) }
+check('odpověď cizímu účtu na X se nevydává', 0) { missed.([offered('1', 50, is_reply: true, reply_to_handle: 'jiny')]) }
+check('co neprojde filtrem, nechybí', 1) do
+  missed.([offered('1', 50, is_repost: true), offered('2', 50)], platform: 'bluesky', filtering: { skip_retweets: true })
+end
+check('RSS bez data nejde porovnat', 0) { missed.([offered('1', 50, platform: 'rss', raw: { undated: true })], platform: 'rss') }
+check('nedostupný zdroj není totéž co mlčící', nil) { missed.(-> { raise 'HTTP 429' }) }
+
+# =============================================================================
 section('Co odejde a komu')
 # =============================================================================
 class FakeWatch
-  attr_accessor :bursts, :failing, :silent
+  attr_accessor :bursts, :failing, :silent, :offers
 
-  def initialize = (@bursts, @failing, @silent = [], [], [])
+  def initialize = (@bursts, @failing, @silent, @offers = [], [], [], {})
+  def missed(source) = @offers.fetch(source[:source_id], 0)
   def close = nil
 end
 ADMIN = 'spravce@example.com'
@@ -192,12 +222,32 @@ morning = lambda do |results = [OK]|
   quietly { bot.heartbeat(results) }
   posts[0][1]
 end
-check('ráno: ticho zdroje se ohlásí jednou, pak jen počet', [true, false, true]) do
+check('ráno: ticho autora se jen započítá, a to jednou', [[true, false], [false, false], true]) do
   first = morning.call
   second = morning.call
-  [first.include?('tichy_rss: 8 dní nic'), second.include?('tichy_rss'), second.include?('Ztichlých celkem: 1')]
+  [first, second].map { |t| [t.include?('na zdroji není co vydat: 1'), t.include?('tichy_rss')] } << second.include?('Ztichlých celkem: 1')
 end
-check('nové ticho téhož zdroje se ohlásí znovu', true) { quiet.silent[0][:last_post] = 'T2'; morning.call.include?('tichy_rss') }
+check('nové ticho téhož zdroje se započítá znovu', true) { quiet.silent[0][:last_post] = 'T2'; morning.call.include?('není co vydat: 1') }
+check('co autor vydal a nám nevyšlo, se vypíše, i když ticho už bylo ohlášené', [true, false]) do
+  quiet.offers['tichy_rss'] = 3
+  Array.new(2) { morning.call.include?('tichy_rss: 8 dní nic, nevydaných příspěvků: 3') }
+end
+check('neověřený zdroj se vypíše a zítra zkusí znovu', [true, true, true]) do
+  quiet.silent[0][:last_post] = 'T3'
+  quiet.offers['tichy_rss'] = nil
+  two = Array.new(2) { morning.call.include?("nepodařilo ověřit:\n   • tichy_rss: 8 dní nic") }
+  quiet.offers['tichy_rss'] = 0
+  two << morning.call.include?('není co vydat: 1')
+end
+check('stav uložený starší verzí se načte', [false, true]) do
+  File.write(File.join(dir('rano'), 'silence_state.json'), JSON.generate('tichy_rss' => 'T3'))
+  before = morning.call.include?('není co vydat')
+  quiet.offers['tichy_rss'] = 1
+  [before, morning.call.include?('nevydaných příspěvků: 1')]
+end
+quiet.silent = []
+check('bez ztichlých zdrojů se o tichu nepíše', false) { morning.call.match?(/tich/i) }
+quiet.silent = [{ source_id: 'tichy_rss', days: 8.0, usual_days: 2.4, last_post: 'T1' }]
 check('souhrn přijde i při problému a řekne to', [true, false]) do
   text = morning.call([OK, problem('Server', message: 'Disk: 92%')])
   [text.include?('Server: Disk: 92%'), text.include?('běží normálně')]
