@@ -399,6 +399,12 @@ tests:
     description: "PipelineSteps: DeduplicationStep, EditDetectionStep, ContentFilterStep, UrlProcessingStep"
 
 
+  test_sync_prod_to_local:
+    file: test/test_sync_prod_to_local.rb
+    category: unit
+    tags: [offline, config]
+    description: "Srovnání lokálních zdrojů a účtů podle produkce: přepsání, vyřazené, záloha, pojistky proti neúplnému stažení"
+
   test_file_cleanup:
     file: test/test_file_cleanup.rb
     category: unit

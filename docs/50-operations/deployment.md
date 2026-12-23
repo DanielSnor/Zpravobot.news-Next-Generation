@@ -155,6 +155,9 @@ Použij, když:
 - validita konfigurace
 - chování pipeline
 
+Zdroje a účty se zakládají na produkci a do Gitu nepatří. Lokální kopii podle ní srovná
+`./scripts/sync_prod_to_local.sh` (`--dry-run` jen vypíše rozdíly).
+
 ---
 
 ## 3.3 Schema deployment
