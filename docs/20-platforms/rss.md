@@ -220,6 +220,10 @@ processing:
 
 scheduling:
   priority: normal
+  priority_intervals:   # minuty; Facebook, Instagram a Threads přes RSS mají pevných 60
+    high: 10
+    normal: 20
+    low: 50
 ```
 
 ### Klíčové per-source parametry

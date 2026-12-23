@@ -70,7 +70,7 @@ module Config
       end
       configs << source_config
       merged = @merger.merge(*configs)
-      merged = apply_priority_intervals(merged, source_config)
+      merged = apply_priority_intervals(merged, source_config, configs[0...-1])
       # Resolve Mastodon credentials
       credentials_loader = method(:mastodon_credentials)
       @credentials_resolver.resolve(merged, credentials_loader, load_global)
@@ -119,6 +119,14 @@ module Config
       account = load_source(source_id).dig(:target, :mastodon_account)
       siblings = account ? load_sources_by_mastodon_account(account).map { |s| s[:id].to_s } : []
       [source_id.to_s] | siblings
+    end
+    # Jak často se čte zdroj, který si interval neurčí sám
+    # @param source_id [String, nil] u RSS rozhoduje i konec ID (web_facebook)
+    # @return [Hash{Symbol=>Integer}] priorita => minuty
+    def priority_intervals(platform, source_id = nil)
+      overlay = rss_source_type_overlay(infer_rss_source_type({ id: source_id, platform: platform }), platform)
+      intervals_from([load_global, load_platform(platform), overlay].compact) ||
+        SourceConfig::PRIORITY_INTERVALS.transform_keys(&:to_sym)
     end
     # Get Mastodon credentials for an account
     # @param account_id [String] Account identifier
@@ -235,19 +243,27 @@ module Config
     # priority zdroje (např. twitter: high 10, normal 20, low 50). Rozhodnout to
     # jde jen tady: po sloučení už nejde poznat, jestli `interval_minutes` přišel
     # z global.yml (tam je vždy), nebo ho zdroj nastavil sám.
-    # Pořadí: vlastní interval zdroje → tabulka priorit → sloučený interval.
-    def apply_priority_intervals(merged, source_config)
-      table = merged.dig(:scheduling, :priority_intervals)
-      return merged unless table.is_a?(Hash) && !table.empty?
+    # Pořadí: vlastní interval zdroje → nejbližší platforma, která interval určuje.
+    # @param defaults [Array<Hash>] vrstvy pod zdrojem, od obecné
+    def apply_priority_intervals(merged, source_config, defaults)
       return merged if source_config.dig(:scheduling, :interval_minutes)
 
       priority = (merged.dig(:scheduling, :priority) || 'normal').to_s
-      minutes = table[priority.to_sym]
+      minutes = intervals_from(defaults)&.fetch(priority.to_sym, nil)
       return merged unless minutes
 
       # Nový hash: merged[:scheduling] může být tentýž objekt jako v cache platformy
       merged[:scheduling] = merged[:scheduling].merge(interval_minutes: minutes)
       merged
+    end
+    # Rozhoduje poslední vrstva s tabulkou nebo pevným intervalem: facebook.yml
+    # (60 min) nad rss.yml (tabulka) tak drží svých 60 min pro každou prioritu.
+    def intervals_from(layers)
+      scheduling = layers.filter_map { |layer| layer[:scheduling] }
+                         .reverse.find { |s| s[:priority_intervals] || s[:interval_minutes] }
+      return nil unless scheduling
+
+      scheduling[:priority_intervals] || SourceConfig::PRIORITY_INTERVALS.keys.to_h { |name| [name.to_sym, scheduling[:interval_minutes]] }
     end
     def load_platform(platform)
       return @platforms[platform] if @platforms.key?(platform)

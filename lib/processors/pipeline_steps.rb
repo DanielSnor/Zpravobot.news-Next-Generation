@@ -315,7 +315,7 @@ module Processors
       return nil if text.nil? || text.empty?
 
       text.scan(%r{https?://[^\s>)]+}).each do |raw_url|
-        url = raw_url.sub(/[.,;:!?…]+$/, '')
+        url = Utils::UrlParts.without_punctuation(raw_url)
         return url unless Utils::UrlParts.on_domain?(url, OGP_SKIP_DOMAINS)
       end
       nil

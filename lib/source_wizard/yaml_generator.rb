@@ -93,7 +93,7 @@ class SourceGenerator
     end
 
     # Scheduling
-    lines << "# Plánování (interval se řídí prioritou: #{priority_intervals(data[:platform])})"
+    lines << "# Plánování (#{interval_note(data)})"
     lines << 'scheduling:'
     lines << "  priority: #{data[:priority] || 'normal'}"
     lines << "  max_posts_per_run: #{data[:max_posts_per_run] || 10}"
@@ -241,11 +241,12 @@ class SourceGenerator
     lines.join("\n") + "\n"
   end
 
-  # Platforma může mít intervaly vlastní (scheduling.priority_intervals)
-  def priority_intervals(platform)
-    path = File.join(@config_dir.to_s, 'platforms', "#{platform}.yml")
-    own = YAML.safe_load(File.read(path, encoding: 'UTF-8'), aliases: true)&.dig('scheduling', 'priority_intervals') if File.exist?(path)
-    PRIORITIES.map { |name| "#{name}=#{(own || Config::SourceConfig::PRIORITY_INTERVALS)[name]}min" }.join(', ')
+  # Intervaly, podle kterých zdroj opravdu pojede; některé platformy mají jeden pevný
+  def interval_note(data)
+    intervals = Config::ConfigLoader.new(@config_dir.to_s).priority_intervals(data[:platform], data[:id])
+    return "interval je pevný #{intervals.values.first} min, priorita ho nemění" if intervals.values.uniq.one?
+
+    "interval se řídí prioritou: #{PRIORITIES.map { |name| "#{name}=#{intervals[name.to_sym]}min" }.join(', ')}"
   end
 
   def generate_mastodon_account_yaml

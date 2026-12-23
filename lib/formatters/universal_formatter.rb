@@ -686,8 +686,8 @@ module Formatters
       return '' if url.nil? || url.empty?
       
       normalized = url.downcase
-      # Remove trailing punctuation (., !, ?, etc.)
-      normalized = normalized.sub(/[.,;:!?…]+$/, '')
+      # Remove trailing punctuation (., !, ?, “ etc.)
+      normalized = Utils::UrlParts.without_punctuation(normalized)
       # Remove query params, except those that say which page it is
       normalized = normalized.sub(/\?.*$/, '') + Utils::UrlParts.page_query(normalized)
       # Remove protocol

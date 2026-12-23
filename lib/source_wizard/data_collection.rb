@@ -389,7 +389,7 @@ class SourceGenerator
     # Scheduling
     separator('Scheduling')
     data[:priority] = ask_choice('Priorita', PRIORITIES, default: 'normal', key: :priority)
-    puts "  ℹ️  Interval se řídí prioritou: #{priority_intervals(data[:platform])}"
+    puts "  ℹ️  #{interval_note(data).capitalize}"
     data[:max_posts_per_run] = ask_number('Max postů na run', default: 10, key: :max_posts)
     puts
 

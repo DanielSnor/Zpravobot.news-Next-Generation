@@ -38,6 +38,8 @@ Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje)
 - **Report nových a smazaných botů** (`source_report`) dělí vlákno podle limitu zpravobot.news 2500 znaků (2450 s rezervou) místo 490. Dnešní hlášení o 48 nových botech má 3 posty místo 16. Test `test_source_report`.
 
 ### Opraveno
+- **Priorita u RSS nic neměnila.** `rss.yml` měl pevných 15 minut, které prioritu přebily, takže se i zdroje s `low` četly každých 20 minut. RSS má teď stejnou tabulku jako X (`high` 10, `normal` 20, `low` 50 minut); Facebook, Instagram a Threads přes RSS drží svých 60 minut. `create_source.rb` vypisuje intervaly, které opravdu platí. Testy `test_nitter_polling`, `test_create_source`
+- **Uvozovka za odkazem se brala jako součást adresy** (`https://a.cz/x“`): náhled článku se nenačetl, odkaz na Bluesky vedl jinam a týž odkaz se mohl v postu zopakovat. Test `test_engine_details`
 - **Posty, které Mastodon nepřijal, se tiše ztrácely.** Neúspěšný tweet se označil jako viděný a u Bluesky se posunul `last_success`, takže se k nim runner nevrátil; zdroj se přitom hlásil jako úspěšný. Teď tweet zůstane neviděný, `last_success` stojí (`mark_check_incomplete`, platí i pro posty odložené rate limitem) a selhání je v `activity_log` i v `last_error`. Zkouší se nejvýš 12 hodin (`PUBLISH_RETRY_SECONDS`). Publikace nese `Idempotency-Key`, aby opakování po timeoutu neudělalo duplicitu; Mastodon klíč drží hodinu. Testy `test_nitter_polling`, `test_post_processor`, `test_mastodon_publisher`
 - **Úprava postu bez známého ID na Mastodonu** skončila chybou místo publikace nového postu. Test `test_post_processor`
 - **Chyba při skládání vlákna** zahodila celý tweet; teď vyjde z RSS bez vlákna. Test `test_twitter_tweet_processor`

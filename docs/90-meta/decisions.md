@@ -390,7 +390,7 @@ Priorita `high/normal/low` mohla být jen interní konfigurace intervalů, nebo 
 
 **Rozhodnutí:**
 Priority mají dvojí efekt:
-1. **Scheduling interval** (Orchestrátor): `high` = 5 min, `normal` = 20 min, `low` = 55 min
+1. **Scheduling interval** (Orchestrátor): `high` = 5 min, `normal` = 20 min, `low` = 55 min. Od prosince 2026 platí tabulka `scheduling.priority_intervals` platformy (X a RSS: 10/20/50 min); platformy s pevným `interval_minutes` prioritu nerozlišují (YouTube 30, Bluesky 10, Facebook, Instagram a Threads 60)
 2. **IFTTT fronta**: `high` = okamžité zpracování; `normal`/`low` = batch s 2minutovým zpožděním pro správné seřazení threadů
 
 **Důsledky:**
