@@ -4,6 +4,7 @@ require 'json'
 require 'open3'
 require 'time'
 require 'yaml'
+require_relative '../config/config_loader'
 require_relative '../source_wizard/source_manager'
 require_relative '../utils/database_helpers'
 
@@ -39,6 +40,16 @@ module Monitoring
       text[/^\s*mastodon_account:\s*["']?([^"'\s#]+)/, 1]
     rescue Errno::ENOENT
       nil
+    end
+
+    # Zdroje, ze kterých bot přebírá profil: zapnuté a se zapnutým syncem
+    def profile_sources(ids)
+      # Stejné nastavení i podmínky jako bin/sync_profiles.rb, včetně výchozích hodnot platformy
+      loader = Config::ConfigLoader.new(@config_dir)
+      ids.select do |id|
+        source = loader.load_source(id)
+        source[:enabled] != false && source.dig(:profile_sync, :enabled) != false
+      end
     end
 
     def paused?(source_id)

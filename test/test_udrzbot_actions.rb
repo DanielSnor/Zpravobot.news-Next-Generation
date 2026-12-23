@@ -273,6 +273,12 @@ end
 write_source(root, 'adent_twitter', 'adent')
 write_source(root, 'dva_twitter', 'dvojity')
 write_source(root, 'dva_rss', 'dvojity')
+File.write(File.join(root, 'mastodon_accounts.yml'), "trojity:\n  token: x\n")
+profile = lambda do |id, on, enabled: true|
+  write_source(root, id, 'trojity', enabled: enabled)
+  File.write(File.join(root, 'sources', "#{id}.yml"), "platform: rss\nprofile_sync:\n  enabled: #{on}\n", mode: 'a')
+end
+%w[tri_instagram tri_rss tri_twitter tri_youtube].each { |id| profile.(id, false) }
 
 config = { health_log_dir: dir('prikazy'), database: { schema: 'zpravobot_test' }, command_listener: { action_accounts: [ADMIN], response_visibility: 'direct' } }
 manager = SourceManager.new(config_dir: root, db_schema: 'zpravobot_test')
@@ -296,8 +302,25 @@ check('obnov se na nic neptá a zapne ho', [true, true]) { [run.('obnov', 'adent
 check('bot s víc zdroji: nic se neudělá, vypíší se', [true, true]) do
   [run.('pozastav', 'dvojity').include?('pozastav dva_rss'), %w[dva_rss dva_twitter].all? { |id| yaml.(id).include?('enabled: true') }]
 end
+synced = []
+actions.define_singleton_method(:run_sync) { |id| synced << id; ["Synced:  1\n", 0] }
+check('sync bota s víc zdroji vezme ten, ze kterého se bere profil', [true, ['tri_instagram']]) do
+  profile.('tri_instagram', true)
+  profile.('tri_rss', false)
+  profile.('tri_twitter', true, enabled: false)
+  [run.('sync', '@ trojity@zpravobot.news').include?('Profil tri_instagram je zkontrolovaný'), synced]
+end
+check('sync: když se profil bere z víc zdrojů, vypíše jen ty', [true, false, 1]) do
+  profile.('tri_youtube', true)
+  reply = run.('sync', 'trojity')
+  [reply.include?("sync tri_instagram\n  sync tri_youtube"), reply.include?('tri_rss'), synced.size]
+end
+check('sync: bot, který profil nepřebírá', [true, 1]) do
+  %w[tri_instagram tri_youtube].each { |id| profile.(id, false) }
+  [run.('sync', 'trojity').include?('nemá zdroj, ze kterého by se bral profil'), synced.size]
+end
 check('cesta místo zdroje neprojde', true) { run.('pozastav', '../sources/adent_twitter').include?('neznám') }
-check('zásahy jsou zapsané i s autorem', [%w[pause resume], [ADMIN]]) do
+check('zásahy jsou zapsané i s autorem', [%w[pause resume sync], [ADMIN]]) do
   log = File.readlines(File.join(config[:health_log_dir], 'actions.jsonl')).map { |l| JSON.parse(l) }
   [log.map { |l| l['action'] }, log.map { |l| l['by'] }.uniq]
 end

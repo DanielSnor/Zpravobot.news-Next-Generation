@@ -324,16 +324,21 @@ module Monitoring
     end
 
     def handle_sync(args)
-      with_source(args, 'sync') { |id, _| actions.sync_profile(id, by: @context[:account]) }
+      with_source(args, 'sync', among: ->(ids) { actions.profile_sources(ids) }) { |id, _| actions.sync_profile(id, by: @context[:account]) }
     end
 
     # Příkaz musí mířit na jeden zdroj; když má bot víc zdrojů, vypíše je
-    def with_source(args, command)
+    # @param among [Proc, nil] ze zdrojů bota vybere ty, kterých se příkaz týká
+    def with_source(args, command, among: nil)
       # Zmínka se z HTML vrací jako "@ jmeno"
       name, reason = args.to_s.gsub(/@\s+/, '@').split(/\s+/, 2)
       return "Chybí zdroj, například: #{command} adent_twitter" unless name
 
       found = actions.find(name)
+      if among && found.size > 1
+        found = among.call(found)
+        return "'#{name}' nemá zdroj, ze kterého by se bral profil." if found.empty?
+      end
       case found.size
       when 0 then "Zdroj ani bota '#{name}' neznám."
       when 1 then yield found.first, reason.to_s

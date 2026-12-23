@@ -5,8 +5,8 @@ require 'did_you_mean'
 
 module Config
   # Chyby v nastavení zdrojů, které by jinak prošly mlčky: překlep v názvu volby
-  # (platila by výchozí hodnota), účet bez přístupových údajů a dva zdroje, které
-  # vydávají totéž na stejný účet.
+  # (platila by výchozí hodnota), účet bez přístupových údajů, dva zdroje, které
+  # vydávají totéž na stejný účet, a bot s profilem z víc zdrojů.
   class SourceCheck
     # Volby, které kód čte. Nová volba patří i sem.
     # nitter_processing už nic nedělá (ADR-057), ale zůstalo ve stovkách zdrojů.
@@ -53,6 +53,7 @@ module Config
       sources.each { |id, source| check_keys(id, source) }
       check_accounts(sources)
       check_twins(sources)
+      check_profiles(sources)
       @problems
     end
 
@@ -112,6 +113,31 @@ module Config
       groups.each_value do |group|
         ids = group.map(&:first)
         @problems << "#{ids.join(' a ')}: stejný zdroj na stejný účet, vše vyjde #{ids.size}×" if ids.size > 1
+      end
+    end
+
+    # Profil bota se bere z jediného zdroje, jinak by se dva navzájem přepisovaly
+    def check_profiles(sources)
+      with_profile = sources.select { |_, source| profile_sync?(source) }
+      with_profile.group_by { |_, source| source.dig('target', 'mastodon_account') }.each do |account, group|
+        next if account.nil? || group.size < 2
+
+        @problems << "#{account}: profil se bere z víc zdrojů (#{group.map(&:first).join(', ')}), profile_sync má mít zapnutý jen jeden"
+      end
+    end
+
+    def profile_sync?(source)
+      own = source['profile_sync']
+      enabled = own['enabled'] if own.is_a?(Hash)
+      enabled = platform_default(source['platform']) if enabled.nil?
+      enabled != false
+    end
+
+    def platform_default(platform)
+      @platform_defaults ||= {}
+      @platform_defaults.fetch(platform) do
+        path = File.join(@config_dir, 'platforms', "#{platform}.yml")
+        @platform_defaults[platform] = File.exist?(path) ? (read(path) || {}).dig('profile_sync', 'enabled') : nil
       end
     end
   end
