@@ -38,6 +38,9 @@ require_relative '../support/loggable'
 module Syncers
   class ImageCacheManager
     include Support::Loggable
+    # Mastodon takes no larger avatar or header
+    MAX_IMAGE_SIZE = 8 * 1024 * 1024
+
 
     # 14 dní: Twitter se synchronizuje po skupinách jednou týdně, takže TTL 7 dní
     # vypršelo přesně v okamžiku dalšího běhu a cache nikdy nezabrala.
@@ -268,7 +271,8 @@ module Syncers
     end
 
     def download_image(url)
-      response = HttpClient.download(url, **@download_options)
+      response = HttpClient.download(url, max_size: MAX_IMAGE_SIZE, **@download_options)
+      log "  Image over #{MAX_IMAGE_SIZE / 1024 / 1024} MB, skipped", level: :warn if response == :too_large
 
       return nil unless response&.is_a?(Net::HTTPSuccess)
 

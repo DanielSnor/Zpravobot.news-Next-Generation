@@ -121,7 +121,15 @@ module State
           SQL
           [source_id, post_id, post_url, mastodon_status_id, platform_uri]
         )
+        true
       end
+    rescue PG::UniqueViolation => e
+      # The status belongs to another post, as after an edit. The post is done all
+      # the same; without a row it would be sent again and after an hour come out twice.
+      return false unless mastodon_status_id
+
+      log_warn("[PublishedPostsRepository] #{source_id}/#{post_id} recorded without a status ID: #{e.message}")
+      mark_published(source_id, post_id, post_url: post_url, platform_uri: platform_uri)
     end
 
     # Update post_id on an existing record identified by mastodon_status_id.
@@ -130,10 +138,11 @@ module State
     # @param mastodon_status_id [String] Existing Mastodon status ID
     # @param new_post_id [String] New source post ID
     # @param new_post_url [String, nil] New source post URL
-    # @return [Boolean] false when the post is out, but the database does not know it
+    # @return [Boolean, Symbol] false when the database does not know about the edit,
+    #   :missing when it has no record of the status at all
     def mark_updated(mastodon_status_id, new_post_id, new_post_url: nil)
       record('mark updated') do
-        @db.conn.exec_params(
+        result = @db.conn.exec_params(
           <<~SQL,
             UPDATE published_posts
             SET post_id = $2, post_url = COALESCE($3, post_url)
@@ -141,7 +150,11 @@ module State
           SQL
           [mastodon_status_id, new_post_id, new_post_url]
         )
+        result.cmd_tuples.zero? ? :missing : true
       end
+    rescue PG::UniqueViolation => e
+      log_warn("[PublishedPostsRepository] #{new_post_id} already has a record: #{e.message}")
+      true
     end
 
     # Find Mastodon status ID by platform URI
@@ -226,16 +239,12 @@ module State
 
     # The post is already on Mastodon, so a lost connection gets a second chance
     # (@db.conn opens a new one).
-    # @return [Boolean]
+    # @return [Object] what the block returns, or false when the database failed twice
     def record(action)
       attempts ||= 0
       yield
-      true
-    rescue PG::UniqueViolation => e
-      # The status is recorded under another ID, as after an edit. Failing here
-      # would publish the post again and again.
-      log_warn("[PublishedPostsRepository] Already recorded (#{action}): #{e.message}")
-      true
+    rescue PG::UniqueViolation
+      raise # not an outage, the caller knows what it means
     rescue PG::Error => e
       attempts += 1
       retry if attempts < 2

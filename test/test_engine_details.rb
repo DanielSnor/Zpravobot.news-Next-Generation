@@ -589,19 +589,24 @@ test('jiný odkaz ne', false, card_blocker.send(:contains_mention?, 'Čtěte htt
 
 # Post vyšel, ale databáze ho nezapsala: nesmí se tvářit jako hotový
 class BrokenConnection
-  attr_reader :calls
+  attr_reader :calls, :rows
 
-  def initialize(*errors)
+  def initialize(*errors, changed: 1)
     @errors = errors
+    @changed = changed
     @calls = 0
+    @rows = []
   end
 
   def conn = self
 
-  def exec_params(*)
+  def exec_params(_sql, params)
     @calls += 1
     error = @errors.shift
     raise error if error
+
+    @rows << params
+    Struct.new(:cmd_tuples).new(@changed)
   end
 end
 
@@ -615,7 +620,20 @@ lost = PG::ConnectionBad.new('lost')
 test('zápis projde napoprvé', [true, 1], record.call)
 test('ztracené spojení: zápis se zopakuje', [true, 2], record.call(lost))
 test('selže i podruhé: přizná to', [false, 2], record.call(lost, lost))
-test('už zapsaný pod jiným ID není chyba', [true, 1], record.call(PG::UniqueViolation.new('uq')))
+repository_with = lambda do |db|
+  State::PublishedPostsRepository.new(db).tap do |r|
+    %i[log_error log_warn].each { |name| r.define_singleton_method(name) { |*| nil } }
+  end
+end
+db = BrokenConnection.new(PG::UniqueViolation.new('uq'))
+test('status patří jinému postu: zapíše se bez něj', [true, [['s', 'p', 'u', nil, nil]]],
+     [repository_with.call(db).mark_published('s', 'p', post_url: 'u', mastodon_status_id: '1'), db.rows])
+db = BrokenConnection.new(PG::UniqueViolation.new('uq'), PG::UniqueViolation.new('uq'))
+test('ani bez něj: přizná to', false, repository_with.call(db).mark_published('s', 'p', mastodon_status_id: '1'))
+test('úprava: řádek změněn', true, repository_with.call(BrokenConnection.new).mark_updated('1', 'p'))
+test('úprava: záznam chybí', :missing, repository_with.call(BrokenConnection.new(changed: 0)).mark_updated('1', 'p'))
+test('úprava: post už záznam má', true,
+     repository_with.call(BrokenConnection.new(PG::UniqueViolation.new('uq'))).mark_updated('1', 'p'))
 
 class ForgetfulState
   attr_reader :recorded, :extended
@@ -637,7 +655,7 @@ class ForgetfulState
 
   def answer(row)
     ok = @answers.shift
-    @recorded << row unless ok == false
+    @recorded << row unless [false, :missing].include?(ok)
     ok
   end
 end
@@ -668,10 +686,12 @@ update = lambda do |*answers|
   pp.define_singleton_method(:update_mastodon_status) { |*| { success: true } }
   %i[log_error log_warn log_info].each { |name| pp.define_singleton_method(name) { |*| nil } }
   result = pp.send(:process_as_update, tweet('Upravený text'), CONFIG, EDIT, {})
-  [result.status, result.mastodon_id, state.extended]
+  [result.status, result.mastodon_id, state.extended, state.recorded.last]
 end
-test('nezapsaná úprava se zkusí znovu', [:failed, 'm1', [%w[98 m1]]], update.call(false))
-test('zapsaná úprava je hotová', [:published, 'm1', []], update.call(true))
+test('nezapsaná úprava se zkusí znovu', [:failed, 'm1', [%w[98 m1]], nil], update.call(false))
+test('zapsaná úprava je hotová', [:published, 'm1', [], %w[99 m1]], update.call(true))
+test('úprava bez záznamu ho založí', [:published, 'm1', [], %w[99 m1]], update.call(:missing, true))
+test('ani založit nejde: zkusí se znovu', [:failed, 'm1', [%w[98 m1]], nil], update.call(:missing, false))
 
 puts
 puts "Passed: #{$passed}, Failed: #{$failed}"
