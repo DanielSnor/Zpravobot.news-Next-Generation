@@ -25,8 +25,8 @@ filtering:
 # - combine_title_and_content: true = titulek + separator + perex
 content:
   show_title_as_content: false
-  combine_title_and_content: false
-  title_separator: " — "
+  combine_title_and_content: true   # Titulek na vlastním řádku, pod ním text
+  title_separator: "\n\n"
   max_input_chars: 2000             # Pre-truncation pro dlouhé HTML feedy
 
 # ------------------------------------------------------------
@@ -68,7 +68,7 @@ mentions:
 # PROCESSING - Zpracování textu
 # ------------------------------------------------------------
 processing:
-  max_length: 200                   # Maximální délka finálního příspěvku
+  max_length: 500                   # Maximální délka celého příspěvku i s odkazem
   trim_strategy: smart              # Strategie zkracování
 
 # ------------------------------------------------------------

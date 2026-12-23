@@ -17,7 +17,9 @@ module Processors
 
     TRIM_STRATEGIES = %i[sentence word smart hard].freeze
 
-    def initialize(max_length: 500, strategy: :smart, tolerance_percent: 12)
+    # @param mark_whole_sentences [Boolean] "…" also after a text cut at the end of a sentence
+    def initialize(max_length: 500, strategy: :smart, tolerance_percent: 12, mark_whole_sentences: true)
+      @mark_whole_sentences = mark_whole_sentences
       @max_length = max_length
       @strategy = TRIM_STRATEGIES.include?(strategy) ? strategy : :smart
       @tolerance_percent = tolerance_percent.clamp(5, 25)
@@ -130,7 +132,7 @@ module Processors
         result = text[0...chosen].strip
         result = clean_url_artifacts(result)
         # Indicate truncation if text continues beyond the sentence boundary
-        if chosen < text.length && (result.length + 2) <= @max_length
+        if @mark_whole_sentences && chosen < text.length && (result.length + 2) <= @max_length
           result += ' …'
         end
         result

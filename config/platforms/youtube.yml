@@ -21,8 +21,8 @@ filtering:
 # ------------------------------------------------------------
 content:
   show_title_as_content: false
-  combine_title_and_content: true   # Titulek + separator + popis
-  title_separator: " — "
+  combine_title_and_content: true   # Titulek na vlastním řádku, pod ním popis
+  title_separator: "\n\n"
   max_input_chars: 1000             # Pre-truncation pro úsporu paměti
 
 # ------------------------------------------------------------
@@ -66,7 +66,7 @@ mentions:
 # PROCESSING - Zpracování textu
 # ------------------------------------------------------------
 processing:
-  max_length: 250                   # Maximální délka finálního příspěvku
+  max_length: 500                   # Maximální délka celého příspěvku i s odkazem
   trim_strategy: smart              # Strategie zkracování
 
 # ------------------------------------------------------------

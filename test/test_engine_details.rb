@@ -584,6 +584,18 @@ section('Krácení, filtry a odrážky')
 base = "#{'Slovo ' * 30}vyšla nová verze 2"
 trimmed = Processors::ContentProcessor.new(max_length: base.length + 2).process("#{base}.0 s mnoha novinkami a opravami")
 check('„verze 2.0“ useknutá za tečkou není věta', true) { trimmed.end_with?('…') }
+shortened = ->(text, max = 200) { processor(StubMastodon.new).trim_text(text, { id: 'zb_rss', platform: 'rss', processing: { max_length: max } }) }
+sentence = "#{'Slovo ' * 29}konec."
+check('text s odkazem uříznutý za větou je bez výpustky', "#{sentence}\n\nhttps://a.cz/x") { shortened.call("#{sentence} Další věta se už nevejde.\n\nhttps://a.cz/x") }
+check('uprostřed věty výpustka zůstane', true) { shortened.call("#{'Slovo ' * 60}\n\nhttps://a.cz/x").end_with?("Slovo…\n\nhttps://a.cz/x") }
+check('bez odkazu výpustka řekne, že text pokračuje', "#{sentence} …") { shortened.call("#{sentence} Další věta se už nevejde.") }
+{
+  'https://www.idnes.cz/x.A261223_isva#utm_source=rss&utm_medium=feed' => 'https://www.idnes.cz/x.A261223_isva',
+  'https://www.idnes.cz/x.A261223_isva#utm_source=rss%26utm_medium=feed' => 'https://www.idnes.cz/x.A261223_isva',
+  'https://www.seznamzpravy.cz/clanek/1#dop_ab_variant=0%26dop_source=x' => 'https://www.seznamzpravy.cz/clanek/1',
+  'https://www.znesnaze21.cz/sbirka/a#o-sbirce' => 'https://www.znesnaze21.cz/sbirka/a#o-sbirce',
+  'https://www.cnb.cz/#/cs/home' => 'https://www.cnb.cz/#/cs/home'
+}.each { |url, clean| check("adresa #{url[0, 60]}", "Text #{clean} dál") { urls.process_content("Text #{url} dál") } }
 
 warnings = []
 Logging.singleton_class.send(:alias_method, :original_warn, :warn)

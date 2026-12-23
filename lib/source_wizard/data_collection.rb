@@ -74,7 +74,7 @@ class SourceGenerator
 
     # Vychozi content mode pro RSS/YouTube
     if %w[rss youtube].include?(data[:platform]) && data[:content_mode].nil?
-      data[:content_mode] = 'text'
+      data[:content_mode] = default_content_mode(data)
     end
 
     # Vychozi hodnoty pro thread_handling
@@ -413,7 +413,7 @@ class SourceGenerator
     # Content (RSS/YouTube)
     if %w[rss youtube].include?(data[:platform])
       separator('Content')
-      data[:content_mode] = ask_content_mode
+      data[:content_mode] = ask_content_mode(data)
 
       if data[:platform] == 'youtube'
         data[:include_thumbnail] = ask_yes_no('Zahrnout thumbnail?', default: true, key: :thumbnail)
@@ -535,9 +535,15 @@ class SourceGenerator
     puts
   end
 
+  # rss.app titles are just the beginning of the text
+  def default_content_mode(data)
+    social = %w[facebook instagram threads].include?(data[:rss_source_type]) || data[:id].to_s.match?(Config::ConfigLoader::RSS_SOURCE_TYPE_FROM_ID)
+    social ? 'text' : 'combined'
+  end
+
   # Ask for content mode (RSS/YouTube)
-  def ask_content_mode
-    choice = ask_choice('Způsob sestavení obsahu', CONTENT_MODE_OPTIONS, default: CONTENT_MODE_OPTIONS.first,
+  def ask_content_mode(data)
+    choice = ask_choice('Způsob sestavení obsahu', CONTENT_MODE_OPTIONS, default: CONTENT_MODE_MAP.key(default_content_mode(data)),
                                                               key: :content_mode, values: CONTENT_MODE_MAP.invert)
     CONTENT_MODE_MAP[choice]
   end

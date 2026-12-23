@@ -74,11 +74,11 @@ class SourceGenerator
   CONTENT_MODE_OPTIONS = [
     'Text - použít popis/obsah',
     'Titulek místo textu - použít pouze titulek',
-    'Kombinovat titulek a text - titulek + oddělovač + popis'
+    'Titulek a text - titulek na vlastním řádku, pod ním popis'
   ].freeze
   CONTENT_MODE_MAP = {
     'Text - použít popis/obsah' => 'text',
     'Titulek místo textu - použít pouze titulek' => 'title',
-    'Kombinovat titulek a text - titulek + oddělovač + popis' => 'combined'
+    'Titulek a text - titulek na vlastním řádku, pod ním popis' => 'combined'
   }.freeze
 end

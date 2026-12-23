@@ -72,7 +72,7 @@ kept = "Nadpis\n\nKrátký odstavec, za kterým je adresa článku na webu https
 test('krátký text se nezmění', kept, processor.trim_text(kept, limited))
 
 filter = config(processing: { content_replacements: [{ pattern: 'reklama', replacement: 'inzerce', literal: true }] })
-replaced = Processors::FormatStep.new.send(:apply_replacements, "Nadpis\n\nDlouhý odstavec, ve kterém je slovo reklama a potom adresa https://web.cz/reklama", filter)
+replaced = Processors::FormatStep.new.send(:apply_replacements, "Nadpis\n\nDlouhý odstavec, ve kterém je slovo reklama a potom adresa https://web.cz/reklama", nil, filter)
 test('náhrada platí i v posledním odstavci, adresa zůstane',
      "Nadpis\n\nDlouhý odstavec, ve kterém je slovo inzerce a potom adresa https://web.cz/reklama", replaced)
 
