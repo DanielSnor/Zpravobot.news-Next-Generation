@@ -21,6 +21,7 @@ module Adapters
           handle: source.source_handle,
           playlist_id: source.source_playlist_id,
           source_name: source.source_name,
+          language: source.data[:language],
           no_shorts: source.data.dig(:content, :no_shorts) || false
         )
       when 'bluesky'
