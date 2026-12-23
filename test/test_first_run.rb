@@ -1,7 +1,8 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# --first-run: co zdroj nabízí při založení, nesmí vyjít ani v dalších bězích
+# Co zdroj nabízí při založení, nesmí vyjít ani v dalších bězích: s --first-run
+# i u RSS zdroje, který přibyl jen jako soubor
 # Run: ruby test/test_first_run.rb
 
 $LOAD_PATH.unshift File.expand_path('../lib', __dir__)
@@ -48,7 +49,8 @@ class MemoryState
   def initialize = @published = {}
   def connect = nil
   def disconnect = nil
-  def pending_start(_id) = nil
+  attr_writer :pending_start
+  def pending_start(_id) = @pending_start
   def published?(_source, id) = @published.key?(id)
   def skipped_recently?(*) = false
   def publish_failing_for(*) = nil
@@ -63,15 +65,17 @@ class MemoryState
   def mark_check_success(*, **) = @checked = true
 end
 
-Item = Struct.new(:id, :published_at) do
+Item = Struct.new(:id, :published_at, :raw) do
   def url = "https://example.com/#{id}"
   def external_reply? = false
 end
 
 # Založí zdroj a pustí běžný běh, do kterého přibude jeden nový post
-# @return [Array] evidence po --first-run, co vydal další běh
-def start_source(platform, items)
+# @param first [Hash] volby prvního běhu
+# @return [Array] evidence po prvním běhu, co vydaly oba běhy
+def start_source(platform, items, first: { first_run: true }, pending: nil)
   state = MemoryState.new
+  state.pending_start = pending
   runner = Orchestrator::Runner.new(config_dir: 'config', schema: 'zpravobot_test')
   runner.instance_variable_set(:@state_manager, state)
   loader = Object.new
@@ -85,13 +89,14 @@ def start_source(platform, items)
   end
   out = []
   runner.define_singleton_method(:process_post) do |_source, post|
-    next :skipped if state.published?('zb', post.id)
+    next :skipped if state.published?('zb', post.id) || out.include?(post.id)
 
     out << post.id
     :published
   end
 
-  quietly { runner.run_source('zb', first_run: true) }
+  quietly { runner.run_source('zb', **first) }
+  state.pending_start = nil
   known = state.published.dup
   offered.unshift(Item.new('nový', Time.now - 60))
   quietly { runner.run_source('zb') }
@@ -112,6 +117,20 @@ test('rss: prázdný zdroj nic neoznačí', {}, known)
 test('rss: první článek prázdného zdroje vyjde', ['nový'], out)
 
 test('bluesky: další běh vydá jen to, co přibylo', ['nový'], start_source('bluesky', newest_first).last)
+
+# Zdroj přidaný jen jako soubor: první je hned běžný běh
+future = Item.new('s datem v budoucnu', Time.now + 7200)
+{ 'nikdy nestahoval' => :never, 'obnovený po vyřazení' => nil }.each do |name, pending|
+  known, out = start_source('rss', newest_first + [future], first: {}, pending: pending)
+  test("rss bez --first-run, #{name}: všechny položky se jen označí", (newest_first + [future]).map(&:id).sort, known.keys.sort)
+  test("rss bez --first-run, #{name}: vyjde až to, co přibylo", ['nový'], out)
+end
+
+known, out = start_source('rss', newest_first.first(3), first: { dry_run: true }, pending: :never)
+test('rss, první běh nanečisto: položky vypíše, nic neoznačí', [{}, %w[starý3 starý2 starý1]], [known, out.first(3)])
+
+_, out = start_source('rss', newest_first, first: {}, pending: Time.now - 2.5 * 86_400)
+test('rss se zvoleným začátkem: vyjde, co je novější', %w[starý2 starý1 nový], out)
 
 puts "\nResults: #{$passed} passed, #{$failed} failed"
 exit($failed.zero? ? 0 : 1)

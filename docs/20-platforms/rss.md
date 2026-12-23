@@ -70,6 +70,8 @@ Z pohledu systému:
 - každý feed je samostatný zdroj
 - nové položky jsou detekovány pomocí identifikátorů a timestampů
 - systém neočekává real‑time chování
+- první běh nového zdroje jen označí, co feed právě nabízí, nic nepublikuje (neplatí,
+  když průvodce nastavil začátek); `--dry-run` položky pro kontrolu vypíše
 
 Polling model:
 
