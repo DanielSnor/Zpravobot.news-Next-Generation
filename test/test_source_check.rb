@@ -26,7 +26,8 @@ end
 
 def check(sources)
   Dir.mktmpdir do |dir|
-    FileUtils.mkdir_p(File.join(dir, 'sources'))
+    %w[sources platforms].each { |name| FileUtils.mkdir_p(File.join(dir, name)) }
+    File.write(File.join(dir, 'platforms/rss.yml'), "profile_sync:\n  enabled: false\n")
     File.write(File.join(dir, 'mastodon_accounts.yml'), "bot:\n  token: x\nother:\n  token: x\n")
     sources.each { |id, yaml| File.write(File.join(dir, 'sources', "#{id}.yml"), yaml) }
     yield dir
@@ -52,6 +53,15 @@ test('stejný feed na stejný účet', ['a a b: stejný zdroj na stejný účet,
      problems('a' => source, 'b' => source))
 test('stejný feed na jiný účet je v pořádku', [], problems('a' => source, 'b' => source(account: 'other')))
 test('pozastavený zdroj se nehlásí', [], problems('a' => source, 'b' => source.sub('enabled: true', 'enabled: false')))
+SYNC_ON = "profile_sync:\n  enabled: true\n"
+other_feed = 'https://rss.example/b.xml'
+test('profil z víc zdrojů', ['bot: profil se bere z víc zdrojů (a, b), profile_sync má mít zapnutý jen jeden'],
+     problems('a' => source(extra: SYNC_ON), 'b' => source(feed: other_feed, extra: SYNC_ON)))
+test('profil z jednoho zdroje je v pořádku', [],
+     problems('a' => source(extra: SYNC_ON), 'b' => source(feed: other_feed, extra: "profile_sync:\n  enabled: false\n")))
+test('bez profile_sync platí výchozí hodnota platformy', [], problems('a' => source(extra: SYNC_ON), 'b' => source(feed: other_feed)))
+test('platforma s profilem zapnutým od začátku', 1,
+     problems('a' => source(extra: SYNC_ON), 'b' => source(feed: other_feed).sub('platform: rss', 'platform: twitter')).size)
 test('neznámý účet', ['a: účet nikdo není v mastodon_accounts.yml'], problems('a' => source(account: 'nikdo')))
 test('chyba v zápisu', true, problems('a' => "platform: [rss\n").first.to_s.start_with?('a: chyba v zápisu'))
 test('prázdný soubor', ['a: soubor není platné nastavení'], problems('a' => ''))

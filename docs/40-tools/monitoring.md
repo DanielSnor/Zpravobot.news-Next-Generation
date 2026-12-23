@@ -82,7 +82,7 @@ Podrobné CLI viz [`cli.md`](cli.md).
 | 8 | ProblematicSources | Top 10 zdrojů s opakovanými chybami nebo dlouhým výpadkem (viz [konfigurace níže](#problematické-zdroje)) |
 | 9 | RecurringWarnings | Opakující se WARN patterny v logu (normalizované) |
 | 11 | RunnerHealth | Staleness a po sobě jdoucí crashe cron runneru |
-| 12 | Nastavení zdrojů | Překlepy v názvech voleb, chybějící účet, dva zdroje se stejným feedem na stejný účet. Novou volbu je třeba přidat do `Config::SourceCheck::KNOWN` |
+| 12 | Nastavení zdrojů | Překlepy v názvech voleb, chybějící účet, dva zdroje se stejným feedem na stejný účet, bot s `profile_sync` zapnutým u víc zdrojů. Novou volbu je třeba přidat do `Config::SourceCheck::KNOWN` |
 
 ### Alert úrovně
 
@@ -147,7 +147,7 @@ Zásahy smí jen účty z `command_listener.action_accounts`; ostatní povolené
 | `@udrzbot pozastav <zdroj> [důvod]` | Jako `manage_source.rb pause` |
 | `@udrzbot obnov <zdroj>` | Jako `manage_source.rb resume` od teď |
 | `@udrzbot spusť <zdroj>` | Zdroj se stáhne v nejbližším běhu |
-| `@udrzbot sync <zdroj>` | Srovná profil bota |
+| `@udrzbot sync <zdroj>` | Srovná profil bota; u bota s víc zdroji vybere ten, ze kterého se profil bere |
 | `@udrzbot návrhy`, `ano 3`, `ne 3` | Vyřízení návrhů |
 
 Místo ID zdroje jde napsat i jméno bota; má-li víc zdrojů, údržbot je vypíše. Provedené zásahy se zapisují do `logs/health/actions.jsonl`, otevřené návrhy do `logs/health/proposals.json`. Mazat posty ani vyřazovat zdroje údržbot neumí.
