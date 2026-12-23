@@ -169,6 +169,8 @@ class MockPost
                 :has_video, :raw, :thread_context, :reply_to_handle,
                 :platform
 
+  def social? = %w[twitter bluesky].include?(platform)
+
   def initialize(attrs = {})
     @id             = attrs[:id]             || 'test_123'
     @url            = attrs[:url]            || 'https://example.com/post/123'
@@ -477,4 +479,6 @@ class PostProcessorTest
 end
 
 # Run tests
-PostProcessorTest.new.run_all
+suite = PostProcessorTest.new
+suite.run_all
+exit(suite.instance_variable_get(:@failed).zero? ? 0 : 1)

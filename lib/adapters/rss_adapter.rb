@@ -15,6 +15,7 @@ require 'net/http'
 require 'uri'
 require 'digest'
 require 'rexml/document'
+require_relative '../utils/image_caption'
 require_relative 'base_adapter'
 require_relative 'news_sitemap'
 require_relative '../utils/html_cleaner'
@@ -191,6 +192,7 @@ module Adapters
     # Keyed by guid AND link so entry_media can find it via either.
     def extract_media_content_map(xml)
       map = {}
+      @caption_map = {}
       doc = REXML::Document.new(xml)
 
       doc.elements.each('/rss/channel/item') do |item|
@@ -203,11 +205,12 @@ module Adapters
           url = child.attributes['url']
           urls << url if url && !url.empty?
         end
-        next if urls.empty?
+        captions = item_captions(item)
 
         # Register under both guid and link so either can be used as lookup key
         [item.elements['guid']&.text&.strip, item.elements['link']&.text&.strip].compact.uniq.each do |key|
-          map[key] = urls.first
+          map[key] = urls.first if urls.any?
+          @caption_map[key] = captions if captions.any?
         end
       end
 
@@ -216,6 +219,33 @@ module Adapters
       log "media:content extraction failed: #{e.message}", level: :warn
       {}
     end
+
+    # Pictures of the item the website described itself
+    # @return [Hash{String => String}] name of the picture => caption
+    def item_captions(item)
+      captions = {}
+      children = item.elements.to_a
+      pictures = children.select { |child| child.expanded_name == 'media:content' }
+      # Next to media:content it belongs to the first one, inside to its parent
+      beside = children.find { |child| child.expanded_name == 'media:description' }
+
+      pictures.each_with_index do |picture, index|
+        own = picture.elements.to_a.find { |child| child.expanded_name == 'media:description' }
+        # ekonom.cz leaves the description empty and describes the picture in the title
+        own = picture.elements.to_a.find { |child| child.expanded_name == 'media:title' } if own && element_text(own).empty?
+        own ||= beside if index.zero?
+        name = Utils::ImageCaption.picture_name(picture.attributes['url'])
+        captions[name] ||= element_text(own) if own && name
+      end
+      children.each do |child|
+        next unless %w[description content:encoded].include?(child.expanded_name)
+
+        captions = Utils::ImageCaption.from_html(element_text(child)).merge(captions)
+      end
+      captions
+    end
+
+    def element_text(element) = element.texts.map(&:value).join.strip
 
     # Strip trailing garbage after the closing root element tag.
     # Some servers inject <script>, tracking pixels, etc. after the
@@ -431,14 +461,14 @@ module Adapters
       if entry.respond_to?(:enclosure) && entry.enclosure
         enclosure = entry.enclosure
         url = resolve_media_url(enclosure.url)
-        return [Media.new(type: guess_media_type(enclosure.type), url: url, alt_text: '')] if url
+        return [Media.new(type: guess_media_type(enclosure.type), url: url, alt_text: caption_of(entry, url))] if url
       end
 
       # Fallback: media:content (e.g. RSS.app feeds from Facebook/Instagram)
       if @media_content_map
         key = entry_id(entry) || entry_link(entry)
         url = resolve_media_url(@media_content_map[key.to_s])
-        return [Media.new(type: 'image', url: url, alt_text: '')] if url
+        return [Media.new(type: 'image', url: url, alt_text: caption_of(entry, url))] if url
       end
 
       []
@@ -446,6 +476,13 @@ module Adapters
       source_id = @source_name || 'unknown'
       log "[#{source_id}] Error extracting media: #{e.message} (#{e.class})", level: :warn
       []
+    end
+
+    # What the feed says about the picture, '' when nothing useful
+    def caption_of(entry, url)
+      captions = (@caption_map || {})[(entry_id(entry) || entry_link(entry)).to_s] || {}
+      caption = captions[Utils::ImageCaption.picture_name(url)]
+      Utils::ImageCaption.clean(caption, title: entry_title(entry), text: entry_text(entry))
     end
 
     # Resolve relative media URLs against the feed's base URL.

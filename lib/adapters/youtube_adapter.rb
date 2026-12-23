@@ -34,6 +34,7 @@ module Adapters
   #
   class YouTubeAdapter < BaseAdapter
     USER_AGENT = 'Mozilla/5.0 (compatible; Zpravobot/1.0; +https://zpravobot.news)'
+    THUMBNAIL_LABELS = { 'cs' => 'Náhled videa', 'sk' => 'Náhľad videa', 'en' => 'Video thumbnail' }.freeze
 
     def platform
       'youtube'
@@ -245,7 +246,7 @@ module Adapters
         text: description.empty? ? (entry_title(entry) || '') : description,
         published_at: entry_time(entry),
         author: entry_author(feed, entry),
-        media: build_media(video_id, yt_media),
+        media: build_media(video_id, yt_media, entry_title(entry)),
         
         # YouTube videos aren't social posts
         is_repost: false,
@@ -264,17 +265,14 @@ module Adapters
     end
 
     # Build media array with thumbnail
-    def build_media(video_id, yt_media)
+    def build_media(video_id, yt_media, title = nil)
       return [] unless video_id
       
       thumbnail_url = yt_media[:thumbnail_url] || 
                       "https://i.ytimg.com/vi/#{video_id}/hqdefault.jpg"
       
-      # Build alt_text with dimensions if available
-      alt_text = "Video thumbnail"
-      if yt_media[:thumbnail_width] && yt_media[:thumbnail_height]
-        alt_text = "Video thumbnail (#{yt_media[:thumbnail_width]}x#{yt_media[:thumbnail_height]})"
-      end
+      label = THUMBNAIL_LABELS.fetch(config[:language].to_s, THUMBNAIL_LABELS['cs'])
+      alt_text = [label, title.to_s.strip.lines.first.to_s.strip].reject(&:empty?).join(': ')
       
       [
         Media.new(

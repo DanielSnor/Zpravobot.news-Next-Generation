@@ -33,6 +33,7 @@ require_relative 'thumbnail_phash'
 require_relative '../utils/ogp_fetcher'
 require_relative '../utils/trailing_url'
 require_relative '../utils/truncation_detector'
+require_relative '../utils/post_language'
 require_relative 'edit_detector'
 
 MENTION_BLOCKER_PNG_PATH = File.join(__dir__, '../../assets/white_strip_1280x1.png')
@@ -639,6 +640,8 @@ module Processors
         return { success: false, skipped: true, error: 'empty_content' }
       end
 
+      language = { language: language_of(post, source_config) }.compact
+
       # Publish
       begin
         result = publisher.publish(
@@ -646,7 +649,8 @@ module Processors
           media_ids: media_ids,
           visibility: visibility,
           in_reply_to_id: in_reply_to_id,
-          idempotency_key: idempotency_key
+          idempotency_key: idempotency_key,
+          **language
         )
       rescue StandardError => e
         # Fallback: if parent post doesn't exist, retry as standalone
@@ -656,7 +660,8 @@ module Processors
             text,
             media_ids: media_ids,
             visibility: visibility,
-            idempotency_key: idempotency_key
+            idempotency_key: idempotency_key,
+            **language
           )
         else
           raise
@@ -669,6 +674,12 @@ module Processors
       raise
     rescue StandardError => e
       { success: false, error: e.message }
+    end
+
+    # Judged by what the author wrote, without the header and the quoted post
+    def language_of(post, source_config)
+      title = post.title unless post.social?
+      Utils::PostLanguage.guess([title, post.text].compact.join("\n"), home: source_config[:language])
     end
 
     # Upload the media of a post, new or edited, with the substitutes for those that

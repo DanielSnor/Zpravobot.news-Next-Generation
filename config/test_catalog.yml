@@ -423,6 +423,18 @@ tests:
     tags: [offline, orchestrator, state]
     description: "--dry-run nic nezapisuje, ostrý běh po něm posty vydá"
 
+  test_image_captions:
+    file: test/test_image_captions.rb
+    category: unit
+    tags: [offline, rss, youtube, adapters]
+    description: "Popisky obrázků z feedu: párování podle jména souboru, vynechání opakovaných a nicneříkajících, náhled videa"
+
+  test_post_language:
+    file: test/test_post_language.rb
+    category: unit
+    tags: [offline, processors, publishers]
+    description: "Jazyk postu: jiná písma, běžná slova, mlčení při nejistotě, cesta od nastavení zdroje po dotaz na Mastodon"
+
   test_post_titles:
     file: test/test_post_titles.rb
     category: unit
