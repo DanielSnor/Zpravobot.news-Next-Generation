@@ -417,6 +417,12 @@ tests:
     tags: [offline, orchestrator, state]
     description: "--dry-run nic nezapisuje, ostrý běh po něm posty vydá"
 
+  test_first_run:
+    file: test/test_first_run.rb
+    category: unit
+    tags: [offline, orchestrator, state]
+    description: "--first-run označí vše, co zdroj nabízí; další běh vydá jen nové"
+
   test_broadcast_queue:
     file: test/test_broadcast_queue.rb
     category: unit

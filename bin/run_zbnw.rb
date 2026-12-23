@@ -95,7 +95,7 @@ OptionParser.new do |opts|
     options[:dry_run] = true
   end
 
-  opts.on('--first-run', 'Initialize state - mark latest valid post as published without publishing') do
+  opts.on('--first-run', 'Initialize state - mark all current posts as published without publishing') do
     options[:first_run] = true
   end
 

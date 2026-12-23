@@ -660,6 +660,47 @@ end
 end
 
 # ─────────────────────────────────────────────────────────────
+section('--test pracuje s testovací konfigurací')
+# ─────────────────────────────────────────────────────────────
+
+# env.sh v testovací instalaci ukazuje ZBNW_DIR a ZBNW_CONFIG_DIR na produkci
+SERVER_ENV = {
+  'ZBNW_DIR' => '/srv/prod', 'ZBNW_CONFIG_DIR' => '/srv/prod/config', 'ZBNW_DIR_TEST' => '/srv/test'
+}.freeze
+MANAGE_SOURCE = File.expand_path('../bin/manage_source.rb', __dir__)
+
+def with_env(values)
+  old = values.keys.to_h { |key| [key, ENV[key]] }
+  values.each { |key, value| ENV[key] = value }
+  yield
+ensure
+  old.each { |key, value| ENV[key] = value }
+end
+
+# Databáze je schválně nedostupná: cestu nástroj vypíše dřív, než se připojí
+def shown_config(*args, env: SERVER_ENV)
+  env = env.merge('CLOUDRON_POSTGRESQL_URL' => 'postgres://nikdo@127.0.0.1:1/nic', 'DATABASE_URL' => nil)
+  IO.popen([env, RbConfig.ruby, MANAGE_SOURCE, 'status', *args, err: %i[child out]], &:read)[/Config: (.*)/, 1]
+end
+
+def generator_config(env: SERVER_ENV, **options)
+  with_env(env) { SourceGenerator.new(**options).instance_variable_get(:@config_dir) }
+end
+
+own_config = File.expand_path('../config', __dir__)
+without_test_dir = SERVER_ENV.merge('ZBNW_DIR_TEST' => nil)
+
+test('manage_source --test: testovací konfigurace', '/srv/test/config', shown_config('--test'))
+test('manage_source bez --test: produkční', '/srv/prod/config', shown_config)
+test('manage_source --test bez ZBNW_DIR_TEST: vlastní instalace, ne produkce',
+     own_config, shown_config('--test', env: without_test_dir))
+test('create_source --test: testovací konfigurace', '/srv/test/config', generator_config(test_mode: true))
+test('create_source bez --test: produkční', '/srv/prod/config', generator_config)
+test('create_source --test bez ZBNW_DIR_TEST: vlastní instalace, ne produkce',
+     own_config, generator_config(env: without_test_dir, test_mode: true))
+test('výslovně zadaná konfigurace platí i s --test', '/tmp/x', generator_config(config_dir: '/tmp/x', test_mode: true))
+
+# ─────────────────────────────────────────────────────────────
 puts
 puts '=' * 60
 puts "Results: #{$passed} passed, #{$failed} failed"

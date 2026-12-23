@@ -16,6 +16,7 @@ end
 
 # Load all parts of SourceGenerator (class reopening pattern)
 require_relative 'init_time_helpers'
+require_relative 'config_location'
 require_relative 'constants'
 require_relative 'ui_helpers'
 require_relative 'helpers'
@@ -33,13 +34,7 @@ class SourceGenerator
     @new_mastodon_account = nil  # Uchovava data pro novy ucet
 
     # Urcit config_dir podle prostredi
-    if config_dir
-      @config_dir = config_dir
-    elsif @test_mode
-      @config_dir = ENV.fetch('ZBNW_CONFIG_DIR', ENV['ZBNW_DIR'] ? "#{ENV['ZBNW_DIR']}/config" : 'config')
-    else
-      @config_dir = ENV.fetch('ZBNW_CONFIG_DIR', ENV['ZBNW_DIR'] ? "#{ENV['ZBNW_DIR']}/config" : 'config')
-    end
+    @config_dir = config_dir || ConfigLocation.dir(test_mode: @test_mode)
 
     # Schema databaze
     @db_schema = @test_mode ? 'zpravobot_test' : ENV.fetch('ZPRAVOBOT_SCHEMA', 'zpravobot')

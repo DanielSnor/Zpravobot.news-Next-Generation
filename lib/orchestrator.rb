@@ -739,33 +739,18 @@ end
       return
     end
 
-    posts = posts.reverse
-    valid_post = posts.find do |post|
-      post_id = post.id || post.url
-      next if @state_manager.published?(source.id, post_id)
-
-      skip_reason = should_skip_for_first_run?(source, post)
-      !skip_reason
+    # Everything the source offers now is left out, not just the newest post: RSS
+    # has no date filter, so the next run would publish whatever is not recorded.
+    posts.each do |post|
+      @state_manager.mark_published(
+        source.id, post.id || post.url,
+        post_url: post.url,
+        platform_uri: post.respond_to?(:uri) ? post.uri : nil,
+        mastodon_status_id: nil
+      )
     end
 
-    if valid_post.nil?
-      log_info("[#{source.id}] No valid posts found")
-      @stats.increment(:skipped)
-      @state_manager.mark_check_success(source.id, posts_published: 0)
-      return
-    end
-
-    post_id = valid_post.id || valid_post.url
-    platform_uri = valid_post.respond_to?(:uri) ? valid_post.uri : nil
-
-    @state_manager.mark_published(
-      source.id, post_id,
-      post_url: valid_post.url,
-      platform_uri: platform_uri,
-      mastodon_status_id: nil
-    )
-
-    log_info("[#{source.id}] ✅ Initialized with post: #{post_id}")
+    log_info("[#{source.id}] ✅ Initialized, #{posts.length} existing posts left out")
     @state_manager.mark_check_success(source.id, posts_published: 0)
     @stats.increment(:processed)
     rescue StandardError => e
@@ -773,23 +758,6 @@ end
     @state_manager.mark_check_error(source.id, e.message)
     @stats.increment(:errors)
     end
-  end
-
-  # Simplified skip check for first run (no PostProcessor needed)
-  def should_skip_for_first_run?(source, post)
-    filtering = source.filtering
-
-    if post.is_reply
-    is_self_reply = post.is_thread_post
-    return 'is_self_reply_thread' if is_self_reply && filtering[:skip_self_replies]
-    return 'is_external_reply' if !is_self_reply && filtering[:skip_replies]
-    end
-
-    return 'is_retweet' if filtering[:skip_retweets] && post.is_repost
-
-    return 'is_quote' if filtering[:skip_quotes] && post.is_quote
-
-    nil
   end
 
   # ============================================
