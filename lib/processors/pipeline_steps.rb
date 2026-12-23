@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative '../utils/image_caption'
 require_relative '../utils/trailing_url'
 require_relative '../utils/url_parts'
 require_relative 'content_filter'
@@ -198,6 +199,7 @@ module Processors
     def add_previews(post, source_id, processed_text, source_config)
       enrich_ogp(post, source_id, processed_text, source_config)
       enrich_link_card(post, source_id, source_config)
+      enrich_caption(post, source_id, source_config)
     end
 
     private
@@ -228,6 +230,24 @@ module Processors
         log_debug("[#{source_id}] OGP: přeskočen — post již má #{post.media.size} médium/médií")
       end
     end
+
+    # Some websites describe the picture only in the article, not in the feed
+    def enrich_caption(post, source_id, source_config)
+      return if @dry_run || !source_config.dig(:processing, :caption_from_article)
+
+      index = post.media.index(&:image?)
+      image = post.media[index] if index
+      return if image.nil? || !image.alt_text.empty?
+
+      captions = article_fetcher.fetch_captions(post.url)
+      caption = Utils::ImageCaption.clean(captions[Utils::ImageCaption.picture_name(image.url)], title: post.title, text: post.text)
+      return log_debug("[#{source_id}] Popisek obrázku v článku nenalezen") if caption.empty?
+
+      post.media[index] = Media.new(type: image.type, url: image.url, alt_text: caption, url_variants: image.url_variants)
+      log_info("[#{source_id}] Popisek obrázku z článku: #{caption[0, 80]}")
+    end
+
+    def article_fetcher = Utils::OgpFetcher.new
 
     def enrich_link_card(post, source_id, source_config)
       return unless source_config.dig(:processing, :ogp_fetch_link_card)

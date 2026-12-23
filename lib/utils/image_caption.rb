@@ -17,6 +17,8 @@ module Utils
     SIZE_SUFFIX = /(?:-\d+x\d+|-scaled)+\z/
     FILE_NAME = /\.(?:jpe?g|png|webp|gif|avif)\z|\A(?:img|dsc|screenshot|snímek obrazovky)[\s_\d-]/i
     ILLUSTRATION = /\A\(?ilustra\p{L}+(?:\s+(?:foto\p{L}*|obr\p{L}+|snímek|snímka|záběr))?\)?\.?\z/i
+    # What somebody said, not what is in the picture. A short one may be a name of a work.
+    QUOTE = /\A[„“"»«][^“”"»«]{40,}/
     IMG_TAG = /<img\b[^>]*>/im
 
     module_function
@@ -45,7 +47,7 @@ module Utils
       caption = caption.to_s.gsub(/<!\[CDATA\[|\]\]>/, '')
       caption = HtmlCleaner.clean(caption).gsub(/[[:space:]]+/, ' ').strip
       return '' if caption.length < MIN_LENGTH || !caption.include?(' ')
-      return '' if caption.match?(FILE_NAME) || caption.match?(ILLUSTRATION)
+      return '' if caption.match?(FILE_NAME) || caption.match?(ILLUSTRATION) || caption.match?(QUOTE)
       return '' if caption.match?(/\A\p{Ll}(?!\p{Lu})/) # "dárek vánoce rodina": keywords for search engines
       return '' if repeats?(caption, title) || opens?(caption, text)
 

@@ -27,7 +27,7 @@ module Config
       'content' => %w[show_title_as_content combine_title_and_content title_separator description_max_lines
                       include_views include_view_count include_thumbnail max_input_chars no_shorts],
       'processing' => %w[max_length post_length trim_strategy smart_tolerance_percent truncation_indicator
-                         content_replacements url_domain_fixes ogp_fetch_link_card text_from_link_card
+                         content_replacements url_domain_fixes ogp_fetch_link_card text_from_link_card caption_from_article
                          video_dedup_hours max_video_size_mb],
       'profile_sync' => %w[enabled language retention_days social_profile sync_avatar sync_banner sync_bio sync_fields],
       'thread_handling' => %w[enabled mode show_indicator indicator_position fetch_context cache_enabled cache_ttl_hours],

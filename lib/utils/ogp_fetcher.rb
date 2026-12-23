@@ -5,6 +5,7 @@ require 'uri'
 require_relative 'public_address'
 require 'resolv'
 require_relative '../support/loggable'
+require_relative 'image_caption'
 
 module Utils
   # Fetches og:image meta tag from article URLs using a browser-like User-Agent.
@@ -27,6 +28,7 @@ module Utils
     MAX_RETRIES = 1        # 1 retry = celkem 2 pokusy
     RETRY_DELAY = 1        # sekunda před retry
     MAX_BODY_BYTES = 32_768 # číst prvních 32KB — moderní <head> bývá větší kvůli inline stylům
+    MAX_ARTICLE_BYTES = 400_000 # obrázek článku bývá hluboko v <body>
     MAX_REDIRECTS = 5       # více redirectů pro www↔non-www, http→https apod.
 
     # SSRF protection — block requests to private/internal/special-use networks.
@@ -61,7 +63,30 @@ module Utils
       end
     end
 
+    # Pictures the article describes itself. One attempt: a post is worth publishing
+    # without a caption, so nothing waits for it.
+    #
+    # @param url [String] Article URL
+    # @return [Hash{String => String}] name of the picture => its alt, empty on failure
+    def fetch_captions(url)
+      return {} unless url.to_s.start_with?('http://', 'https://')
+
+      ImageCaption.from_html(readable(fetch_html_partial(url, max_bytes: MAX_ARTICLE_BYTES).to_s))
+    rescue StandardError => e
+      log_warn "Caption fetch failed: #{e.message}"
+      {}
+    end
+
     private
+
+    # @param html [String] bytes as they came
+    # @return [String] valid UTF-8
+    def readable(html)
+      charset = html.b[/<meta[^>]+charset=["']?([\w-]+)/in, 1] || 'UTF-8'
+      return html.dup.force_encoding('UTF-8').scrub('') if charset.casecmp?('utf-8')
+
+      html.dup.force_encoding(charset).encode('UTF-8', invalid: :replace, undef: :replace, replace: '')
+    end
 
     # Fetch first MAX_BODY_BYTES of HTML from URL with redirect following.
     # Uses streaming read_body to avoid downloading full page.
@@ -69,7 +94,7 @@ module Utils
     # @param url [String] URL to fetch
     # @param redirects_left [Integer] Remaining redirect budget
     # @return [String, nil] Partial HTML body or nil on failure
-    def fetch_html_partial(url, redirects_left: MAX_REDIRECTS)
+    def fetch_html_partial(url, redirects_left: MAX_REDIRECTS, max_bytes: MAX_BODY_BYTES)
       uri = URI(url)
       return nil unless uri.is_a?(URI::HTTP) || uri.is_a?(URI::HTTPS)
 
@@ -106,14 +131,14 @@ module Utils
           location = URI.join(url, location).to_s unless location.start_with?('http')
           # Recursive call validates the redirect target's IP again — žádný extra
           # check tady není potřeba, brání se TOCTOU stejně jako úvodní volání.
-          return fetch_html_partial(location, redirects_left: redirects_left - 1)
+          return fetch_html_partial(location, redirects_left: redirects_left - 1, max_bytes: max_bytes)
 
         when Net::HTTPSuccess
           response.read_body do |chunk|
             partial_body += chunk
-            break if partial_body.bytesize > MAX_BODY_BYTES
+            break if partial_body.bytesize > max_bytes
           end
-          return partial_body.empty? ? nil : partial_body[0, MAX_BODY_BYTES]
+          return partial_body.empty? ? nil : partial_body[0, max_bytes]
 
         else
           log_warn "OGP: HTTP #{response.code} pro #{url}"
