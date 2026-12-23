@@ -33,4 +33,9 @@ module FormatHelpers
       .gsub(/\n{3,}/, "\n\n")     # Max 2 consecutive newlines
       .strip
   end
+
+  # A title as it goes to a post: one line, without HTML entities
+  def clean_title(title)
+    clean_text(title).gsub(/\s+/, ' ')
+  end
 end

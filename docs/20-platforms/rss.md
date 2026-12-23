@@ -178,11 +178,13 @@ Cílem je publikovat **validní, i když ne vždy úplný výstup**.
 
 | Mode | Chování |
 |---|---|
-| `text` (default) | Použije `description` položky |
+| `text` | Použije `description` položky |
 | `title` | Použije pouze `title` |
-| `combined` | Kombinuje `title` a `description` (oddělené odstavcem) |
+| `combined` (default) | `title` na vlastním řádku, pod ním `description`; když titulek text jen opakuje, vyjde jednou |
 
-Combined mode je výchozí pro Facebook a Instagram zdroje.
+Facebook, Instagram a Threads přes rss.app mají `text`: titulek je tam jen začátek textu.
+`content_replacements` se použijí na titulek a na text zvlášť. Patička WordPressu
+(„Článek X se nejdříve objevil na Y“) se odstraňuje sama.
 
 ---
 
@@ -215,7 +217,7 @@ mentions:
                         # (zabraňuje nežádoucím Mastodon profile card)
 
 processing:
-  max_length: 2400
+  max_length: 500       # celý post i s odkazem
   trim_strategy: smart
 
 scheduling:

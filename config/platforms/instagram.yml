@@ -37,6 +37,12 @@ mentions:
   value: "instagram.com"
 
 # ------------------------------------------------------------
+# CONTENT - Titulek z rss.app je jen začátek textu, případně „X Posted“
+# ------------------------------------------------------------
+content:
+  combine_title_and_content: false
+
+# ------------------------------------------------------------
 # FORMATTING - Formátování výstupu
 # ------------------------------------------------------------
 formatting:

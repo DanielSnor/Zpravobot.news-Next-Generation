@@ -545,7 +545,9 @@ module Processors
       processor = Processors::ContentProcessor.new(
         max_length: effective_max,
         strategy: strategy,
-        tolerance_percent: tolerance
+        tolerance_percent: tolerance,
+        # The link below already says that there is more to read
+        mark_whole_sentences: url_suffix.nil?
       )
       processed = processor.process(text_for_processing)
 

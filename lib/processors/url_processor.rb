@@ -35,6 +35,10 @@ module Processors
 	  1url.cz jdem.cz sdu.sk sqzr.cz
 	].freeze
 
+	# "#utm_source=rss&utm_medium=feed": tells the site where the reader came from. Other
+	# fragments lead to a part of the page, or are the page itself (cnb.cz/#/cs/home).
+	TRACKING_FRAGMENT_REGEX = /#(?:utm|dop)_\S*\z/i.freeze
+
 	# URL detection regex - matches http/https URLs
 	URL_REGEX = %r{https?://[^\s<>"']+}i.freeze
 
@@ -175,7 +179,7 @@ module Processors
 	  return '' if url.match?(/#{ELLIPSIS_PATTERN}/)
 
 	  # Rewrite alternative frontend domains (e.g., piped.video → youtube.com)
-	  url = rewrite_domain(url)
+	  url = rewrite_domain(url).sub(TRACKING_FRAGMENT_REGEX, '')
 
 	  should_preserve_query?(url) ? url : trim_query_params(url)
 	end

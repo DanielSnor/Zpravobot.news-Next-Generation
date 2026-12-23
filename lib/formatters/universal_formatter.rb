@@ -369,7 +369,7 @@ module Formatters
       # Prefix před textem (přeskočit pokud je pouze "\n")
       text_prefix = should_include_text_prefix?(config) ? config[:prefix_post_text] : ''
       
-      title = post.title.to_s.strip
+      title = FormatHelpers.clean_title(post.title)
       content = clean_text(post.text).strip  # Strip pro odstranění leading/trailing newlines (např. po content_replacements)
       
       text = if config[:show_title_as_content]
@@ -806,8 +806,8 @@ module Formatters
       normalized.gsub!(%r{https?://\S+}, '')
       # Odstranit hashtags
       normalized.gsub!(/#\S+/, '')
-      # Normalizovat whitespace
-      normalized.gsub!(/\s+/, ' ')
+      # Normalizovat whitespace, i pevné mezery
+      normalized.gsub!(/[[:space:]]+/, ' ')
       normalized.strip
     end
 
@@ -856,7 +856,7 @@ module Formatters
 
     def needs_title_handling?(post, config)
       return false unless post.title
-      return false if post.title.to_s.strip.empty?
+      return false if post.title.to_s.strip.empty? || generic_title?(post.title)
       
       config[:show_title_as_content] || config[:combine_title_and_content]
     end

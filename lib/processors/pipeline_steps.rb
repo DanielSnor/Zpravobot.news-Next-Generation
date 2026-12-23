@@ -430,7 +430,7 @@ module Processors
         Formatters::RssFormatter.new(base.merge(
           show_title_as_content:     content[:show_title_as_content]     || false,
           combine_title_and_content: content[:combine_title_and_content] || false,
-          title_separator:           content[:title_separator]           || ' — ',
+          title_separator:           content[:title_separator]           || "\n\n",
           rss_source_type:           source_config[:rss_source_type]     || 'rss'
         ))
 
@@ -467,13 +467,13 @@ module Processors
       formatted_text = formatter.format(ctx.post)
       ctx.options[:on_format]&.call(formatted_text)
 
-      ctx.formatted_text = apply_replacements(formatted_text, ctx.source_config)
+      ctx.formatted_text = apply_replacements(formatted_text, ctx.post, ctx.source_config)
       nil
     end
 
     private
 
-    def apply_replacements(text, source_config)
+    def apply_replacements(text, post, source_config)
       replacements = (source_config.dig(:processing, :content_replacements) || [])
       return text if replacements.empty?
 
@@ -481,8 +481,21 @@ module Processors
       body, url_suffix = TrailingUrl.split(text, max_label: 0)
 
       filter = filter_for(source_config[:id], replacements)
-      result = filter.apply_replacements(body)
+      result = title_and_text(body, post, source_config).map { |part| filter.apply_replacements(part) }
+      result = result.size == 1 ? result.first : result.map(&:strip).reject(&:empty?).join("\n\n")
       url_suffix ? "#{result}#{url_suffix}" : result
+    end
+
+    # A title standing above the text is replaced on its own: the rules know only the
+    # text, "drop all below the first paragraph" would leave just the title of it.
+    # @return [Array<String>] title and text, or the whole text
+    def title_and_text(body, post, source_config)
+      content = source_config[:content] || {}
+      separator = content[:title_separator].to_s
+      return [body] unless content[:combine_title_and_content] && separator.include?("\n")
+
+      heading = "#{FormatHelpers.clean_title(post.title)}#{separator}"
+      heading != separator && body.start_with?(heading) ? [heading.strip, body.delete_prefix(heading)] : [body]
     end
 
     def filter_for(source_id, replacements)

@@ -227,7 +227,7 @@ mentions:
   type: none
 
 processing:
-  max_length: 2400
+  max_length: 500       # celý post i s odkazem
   trim_strategy: smart
 
 scheduling:

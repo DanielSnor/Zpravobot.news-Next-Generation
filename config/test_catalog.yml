@@ -423,6 +423,12 @@ tests:
     tags: [offline, orchestrator, state]
     description: "--dry-run nic nezapisuje, ostrý běh po něm posty vydá"
 
+  test_post_titles:
+    file: test/test_post_titles.rb
+    category: unit
+    tags: [offline, rss, youtube, formatters]
+    description: "Titulek nad textem u RSS a YouTube: opakování, patičky, pravidla zdroje zvlášť pro titulek a text, délka"
+
   test_first_run:
     file: test/test_first_run.rb
     category: unit

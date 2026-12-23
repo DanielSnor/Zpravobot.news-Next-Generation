@@ -71,6 +71,9 @@ module Formatters
       'threads'   => 'Processors::ThreadsProcessor'
     }.freeze
 
+    # What WordPress adds below an excerpt: "Článek X se nejdříve objevil na Y."
+    SITE_FOOTER = /\A(.*?)\s*(?:The post|Článek|Článok|Příspěvek|Príspevok)\s(?:(?!\s(?:The post|Článek|Článok|Příspěvek|Príspevok)\s).){1,300}?\s(?:appeared first on|first appeared on|se nejdříve objevil na|se poprvé objevil na|zobrazený najskôr)\s.{1,80}\z/m
+
     def initialize(config = {})
       @config = DEFAULT_CONFIG.merge(HashHelpers.symbolize_keys(config))
 
@@ -140,11 +143,16 @@ module Formatters
     # Vrací upravený post (nebo originál, pokud žádný procesor není registrován).
     def apply_social_preprocessing(post)
       processor_class = resolve_processor_class
-      return post unless processor_class
+      return without_footer(post) unless processor_class
       return post unless post.respond_to?(:text) && post.text
 
       processed_text = processor_class.new.process(post.text)
       wrap_with_text(post, processed_text)
+    end
+
+    def without_footer(post)
+      text = post.text.to_s[SITE_FOOTER, 1]
+      text ? wrap_with_text(post, text) : post
     end
 
     def resolve_processor_class

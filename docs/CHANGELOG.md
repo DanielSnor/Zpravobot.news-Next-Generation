@@ -27,6 +27,7 @@ Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje)
 - **Syndication API** (`SyndicationMediaFetcher`, Tiery 1.5 a 3.5, doplňování videa) a přepínač `nitter_processing`. Od 18. 12. vrací na vše 403, videa ve všech kvalitách dává vlastní Nitter. Každý tweet teď jde stejnou cestou: stránka tweetu z Nitteru, a když se nenačte, položka z Nitter RSS. Mění se jen `phonearena`, `pocketlint` a `rainmaker1973`, které měly Nitter vypnutý. Klíč `nitter_processing` ve starších konfiguracích se ignoruje. Viz ADR-057
 
 ### Změněno
+- **RSS a YouTube mají v postu titulek** na vlastním řádku a pod ním text, celkem do 500 znaků (dřív jen text do 200, u YouTube 250). Titulek, který text jen opakuje, vyjde jednou. `content_replacements` se použijí na titulek a na text zvlášť, patičku WordPressu odstraní engine sám. Facebook, Instagram a Threads se nemění. `create_source.rb` má tuhle podobu jako výchozí. Test `test_post_titles`
 - **`create_source.rb` jde ovládat i parametry** (`--platform`, `--feed-url`, `--account`, `--yes`…), umí přidat zdroj k existujícímu účtu, nastavit `ok_if_idle` a `no_trim_domains` a před uložením zkontroluje nastavení. Vypadly volby, které nic nedělaly (`soft_threshold`, `full_text_domain`, `replace_from`), a domény nitter.net a xcancel.com. Test `test_create_source`
 - Webhook server obsluhuje jen tlambot broadcast; spouštěč `bin/ifttt_webhook.rb` → `bin/webhook_server.rb`, startuje bez `IFTTT_AUTH_TOKEN`. Stará IFTTT cesta vrací 404. Test `test_ifttt_shutdown`
 - Proměnné `IFTTT_PORT`/`IFTTT_BIND` → `WEBHOOK_PORT`/`WEBHOOK_BIND`
@@ -38,6 +39,8 @@ Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje)
 - **Report nových a smazaných botů** (`source_report`) dělí vlákno podle limitu zpravobot.news 2500 znaků (2450 s rezervou) místo 490. Dnešní hlášení o 48 nových botech má 3 posty místo 16. Test `test_source_report`.
 
 ### Opraveno
+- **Text zkrácený na konci věty** už nemá za tečkou výpustku, když pod ním je odkaz (třetina RSS postů končila „věta. …“). Test `test_engine_details`
+- **Sledovací přípona za `#`** (`#utm_source=rss&…` u iDNES a Lidovky, `#dop_…` u Seznam Zpráv) se z odkazů maže; ostatní části za `#` zůstávají. Test `test_engine_details`
 - **Nový zdroj přidaný jen souborem nevydá staré posty** ani u Bluesky a YouTube (u RSS už dřív): první běh jen označí, co zdroj nabízí. Začátek zvolený v průvodci platí dál, `--dry-run` posty ukáže. Testy `test_first_run`, `test_lost_posts`
 - **Priorita u RSS nic neměnila.** `rss.yml` měl pevných 15 minut, které prioritu přebily, takže se i zdroje s `low` četly každých 20 minut. RSS má teď stejnou tabulku jako X (`high` 10, `normal` 20, `low` 50 minut); Facebook, Instagram a Threads přes RSS drží svých 60 minut. `create_source.rb` vypisuje intervaly, které opravdu platí. Testy `test_nitter_polling`, `test_create_source`
 - **Uvozovka za odkazem se brala jako součást adresy** (`https://a.cz/x“`): náhled článku se nenačetl, odkaz na Bluesky vedl jinam a týž odkaz se mohl v postu zopakovat. Test `test_engine_details`
