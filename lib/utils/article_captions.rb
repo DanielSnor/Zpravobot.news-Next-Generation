@@ -23,13 +23,16 @@ module Utils
     # What a size adds to a name: o_7792619_1024.jpg, koala-1440x810-c.png
     RESIZED = /(?:[-_](?:\d+x\d+|\d{3,4}|[a-z]|scaled))*/
 
+    META_TAG = /<meta\b[^>]*>/im
+    SIZE = /(?:-\d+x\d+(?:-[a-z])?|-scaled)*/
+
     module_function
 
     # @param html [String] page of the article
     # @param picture [String] address of the picture in the post
     # @return [Array<String>] raw captions, the most reliable first
     def find(html, picture)
-      same = matcher(picture)
+      same = matcher(picture) || main_picture_matcher(html, picture)
       return [] unless same
 
       alts = html.scan(ImageCaption::IMG_TAG).filter_map { |tag| ImageCaption.attribute(tag, 'alt') if shows?(tag, same) }
@@ -43,20 +46,41 @@ module Utils
       name && /\A(?:[a-z][-_])?#{Regexp.escape(name)}#{RESIZED}\z/
     end
 
-    def name_of(url)
+    # "1-5.jpg" or "zuna.jpg" may be any picture. It is enough when the page gives it as
+    # its main one and shows no other of that name.
+    def main_picture_matcher(html, picture)
+      return unless FILE.match?(picture.to_s)
+
+      main = html.scan(META_TAG).find { |tag| ImageCaption.attribute(tag, 'property') == 'og:image' }
+      return unless main && place_of(ImageCaption.attribute(main, 'content')) == place_of(picture)
+
+      name = File.basename(place_of(picture))
+      same = /\A#{Regexp.escape(name)}#{SIZE}\z/
+      shown = html.scan(ImageCaption::IMG_TAG).flat_map { |tag| addresses(tag) }.select { |url| same.match?(name_of(url, min: 1).to_s) }
+      same if shown.map { |url| place_of(url) }.uniq.size == 1
+    end
+
+    # @return [String] path without the size and the extension
+    def place_of(url)
+      url.to_s.sub(%r{\A(?:https?:)?//[^/]+}i, '').split(/[?#]/).first.to_s.downcase.sub(/\.\w{3,4}\z/, '').sub(/#{SIZE}\z/, '')
+    end
+
+    def name_of(url, min: ImageCaption::MIN_NAME_LENGTH)
       url = url.to_s
       # /_next/image?url=https%3A%2F%2Fweb.sk%2Fphoto.jpg&w=640
       inner = url[/[?&]url=([^&]+)/, 1]
       url = URI.decode_www_form_component(inner) if inner
-      (url[CODE, 1]&.downcase unless FILE.match?(url)) || ImageCaption.picture_name(url)
+      (url[CODE, 1]&.downcase unless FILE.match?(url)) || ImageCaption.picture_name(url, min: min)
     rescue ArgumentError
       nil
     end
 
     def shows?(html, same)
-      html.scan(SOURCE).flatten.compact.any? do |value|
-        HtmlCleaner.decode_html_entities(value).split(/\s+/).any? { |address| same.match?(name_of(address).to_s) }
-      end
+      addresses(html).any? { |address| same.match?(name_of(address, min: 1).to_s) }
+    end
+
+    def addresses(html)
+      html.scan(SOURCE).flatten.compact.flat_map { |value| HtmlCleaner.decode_html_entities(value).split(/\s+/) }
     end
 
     # One caption under a gallery does not say which picture it describes
@@ -68,7 +92,7 @@ module Utils
     def structured(html, same)
       html.scan(JSON_LD).flatten.flat_map do |json|
         image_objects(JSON.parse(json)).filter_map do |image|
-          image['caption'] if image['caption'].is_a?(String) && image.values_at('url', 'contentUrl').any? { |url| same.match?(name_of(url).to_s) }
+          image['caption'] if image['caption'].is_a?(String) && image.values_at('url', 'contentUrl').any? { |url| same.match?(name_of(url, min: 1).to_s) }
         end
       rescue JSON::ParserError
         []

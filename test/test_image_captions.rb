@@ -72,7 +72,7 @@ end
 
 puts "\nObrázek v textu článku"
 IN_HTML = '<content:encoded><![CDATA[<p><img class="x" src="https://web.cz/up/%s" alt="Josef Chuchma. Foto: &#268;T"> Text</p>]]></content:encoded>'
-check('jiná velikost téhož obrázku', 'Josef Chuchma. Foto: ČT') { alt("<media:content url=\"https://web.cz/up/chuchma-scaled.jpg?w=5\" medium=\"image\"/>#{format(IN_HTML, 'chuchma-1200x800.jpg')}") }
+check('jiná velikost téhož obrázku', 'Josef Chuchma.') { alt("<media:content url=\"https://web.cz/up/chuchma-scaled.jpg?w=5\" medium=\"image\"/>#{format(IN_HTML, 'chuchma-1200x800.jpg')}") }
 check('jiný obrázek', '') { alt("<media:content url=\"https://web.cz/up/budova.jpg\" medium=\"image\"/>#{format(IN_HTML, 'chuchma.jpg')}") }
 check('v postu obrázek není', nil) { alt(format(IN_HTML, 'chuchma.jpg')) }
 
@@ -123,6 +123,15 @@ check('obrázek načítaný až později', [PERSON]) { found(img('/top/parlament
   'jméno, které nic neříká' => ['crop', 'crop'], 'společná složka všech fotek' => ['e6ffb6c50bc1424ab10ecf09e063cd63/kocka_6.jpg', 'e6ffb6c50bc1424ab10ecf09e063cd63/pes_9.jpg!w=212!h=79.jpg']
 }.each { |name, (feed, page)| check(name, []) { found(img("/img/#{page}"), PAGE + feed) } }
 
+puts "\nKrátké jméno souboru"
+def main(path) = "<meta property=\"og:image\" content=\"https://web.cz/up/2026/12/#{path}\" />"
+SHORT = 'https://web.cz/up/2026/12/1-5-1024x576.jpg'
+check('hlavní fotka článku', [PERSON]) { found(main('1-5.jpg') + img('/fly/77/1-5-1440x810-c.jpg'), SHORT) }
+check('stránka hlavní fotku neuvádí', []) { found(img('/fly/77/1-5-1440x810-c.jpg'), SHORT) }
+check('hlavní je jiná fotka téhož jména', []) { found(main('1-5.jpg').sub('/12/', '/11/') + img('/fly/77/1-5-1440x810-c.jpg'), SHORT) }
+check('na stránce jsou dvě fotky téhož jména', []) { found(main('1-5.jpg') + img('/fly/77/1-5-1440x810-c.jpg') + img('/fly/12/1-5-180x100-c.jpg', 'Jiný článek'), SHORT) }
+check('podobné krátké jméno', []) { found(main('1-5.jpg') + img('/fly/77/1-52.jpg') + img('/fly/77/1-5-2.jpg'), SHORT) }
+
 puts "\nPopisek pod fotkou a ve strukturovaných datech"
 BELOW = 'Loď v přístavu v Oděse'
 def figure(alt, *others) = "<figure>#{img('/foto/parlament.jpg', alt)}#{others.join}<figcaption><p>#{BELOW}</p></figcaption></figure>"
@@ -145,11 +154,19 @@ puts "\nCo popisek není"
   'výplň' => 'Ilustrační foto.', 'jméno souboru' => 'IMG 2041 final.jpg', 'klíčová slova' => 'dárce klokánek nadílka',
   'citace' => '„Ukrajina je připravena zajistit vše potřebné pro toto příměří,“ uvedl Zelenskyj.',
   'jen autor fotky' => 'Foto: Pastoral Brothers', 'výplň s autorem' => 'Ilustračné foto: Shutterstock', 'výplň a dvakrát autor' => 'Ilustrační foto FOTO: Freepik FOTO: Freepik',
+  'výplň ze šablony' => 'Obrázek článku', 'výplň k příspěvku' => 'Úvodní foto k příspěvku', 'anglická výplň' => 'Featured image',
+  'titulek s autorem' => 'Srbsko má kandidáta na premiéra Foto: ČTK',
   'jedno slovo' => 'parlament', 'začátek textu i s datem' => 'Vládu povede bankéř. (23. prosince 2026)'
 }.each { |name, caption| check(name, '') { Utils::ImageCaption.clean(caption, title: 'Srbsko má kandidáta na premiéra', text: 'Vládu povede bankéř.') } }
 check('jméno z titulku říká, kdo na snímku je', 'Lance Henriksen') { Utils::ImageCaption.clean('Lance Henriksen', title: 'Zemřel Lance Henriksen, legendární herec a hlas generála') }
 check('název díla v uvozovkách', '„Hej, mistře!“ na hlavním nádraží') { Utils::ImageCaption.clean('„Hej, mistře!“ na hlavním nádraží') }
-check('autor za popiskem nevadí', 'Matúš Šutaj Eštok. FOTO: TASR/Roman Hanc') { Utils::ImageCaption.clean('Matúš Šutaj Eštok. FOTO: TASR/Roman Hanc') }
+{
+  'autor za popiskem' => ['Matúš Šutaj Eštok. FOTO: TASR/Roman Hanc', 'Matúš Šutaj Eštok.'],
+  'autor dvakrát' => ['Volodymyr Zelenskyj FOTO: Kancelář prezidenta / se souhlasem FOTO: Kancelář prezidenta / se souhlasem', 'Volodymyr Zelenskyj'],
+  'autor v závorce' => ['Budova parlamentu (Zdroj: ČTK)', 'Budova parlamentu'], 'autor za značkou' => ['Budova parlamentu, © Reuters', 'Budova parlamentu'],
+  'zmínka není autor' => ['Zpěvačka a kapela @lucie na pódiu', 'Zpěvačka a kapela @lucie na pódiu'],
+  'obrázek něčeho určitého' => ['Obrázek článku ze starých novin', 'Obrázek článku ze starých novin']
+}.each { |name, (caption, clean)| check(name, clean) { Utils::ImageCaption.clean(caption) } }
 check('slovo autor popisek nezruší', 'Autor knihy na křtu') { Utils::ImageCaption.clean('Autor knihy na křtu') }
 check('značka s malým písmenem', 'iPhone Duo na stole') { Utils::ImageCaption.clean('iPhone Duo na stole') }
 
