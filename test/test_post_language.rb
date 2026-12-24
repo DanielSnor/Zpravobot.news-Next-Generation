@@ -51,6 +51,12 @@ puts "\nPozná"
   'ja' => '悪いことしたら跳ね返ってくる、伝説の映像です',
   'zh' => '极客圈这两天直接炸锅了上刚冒出一个开源项目'
 }.each { |language, text| check(language, language) { guess(text) } }
+{
+  'cizí text s českými jmény' => 'The match of Jiří Novák and Petra Dvořáková was the best of the season and we want more of them.',
+  'co-host a ten nejsou česká slova' => 'The co-host of the show has been here for ten years and we are proud of all that he did.',
+  'dlouhý cizí text s jedním českým slovem' => 'This is the story of a woman who was in the city when the war began and what she did for all of them with svíčková on the table.'
+}.each { |name, text| check(name, 'en') { guess(text) } }
+check('jedno české slovo u zdroje v angličtině nevadí', 'en') { guess('The band is on the road and we are playing na Moravě for the first time.', home: 'en') }
 check('zkratky měn a čísla nejsou česká slova', nil) { guess('GDP per capita: Guyana $39k Uruguay $27k Panama $21k Chile $18k', home: 'en') }
 check('čeština u zdroje v angličtině', 'cs') { guess('Přes 200 investorů na streamu! Chcete mít kontext k dění na trzích? Tak se přidejte', home: 'en') }
 
@@ -61,6 +67,9 @@ puts "\nMlčí"
   'slovenština' => 'Medzi Ruskom a Ukrajinou začalo v stredu platiť prvé z troch krátkodobých prímerí.',
   'krátký výkřik' => 'What a goal!',
   'česká věta s anglickým názvem' => 'Dnes hrajeme The House of the Rising Sun a taky The End od The Doors, přijďte.',
+  'krátká česká zpráva s dlouhým názvem' => 'Dua Lipa vydala singl The End of the World as We Know It. Poslouchejte na Spotify.',
+  'krátká zpráva s otázkou v názvu' => 'Vyšlo album What Is It All For? Poslouchejte na Spotify.',
+  'česká zpráva s německým názvem' => 'Die Toten Hosen vydávají album Alles aus Liebe und noch mehr. Turné startuje v Praze.',
   'česká poznámka a cizí text za >' => "Stojí za přečtení\n> This is what the world looks like when the war is over and we are not there.",
   'bulharština' => 'Това е една много дълга и интересна история за България',
   'jen odkaz a zmínky' => '@the_and_of https://example.com/this/is/the/and/of #the #and #of',

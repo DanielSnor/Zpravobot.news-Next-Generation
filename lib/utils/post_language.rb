@@ -6,7 +6,8 @@ module Utils
   # Answers only when sure: nil leaves the default language of the account. A Czech post
   # labelled as English would vanish from the timelines of those who read Czech only,
   # a missed English one stays as it was. So short texts, mixed ones and Czech without
-  # diacritics get nil.
+  # diacritics get nil. In a short post of a Czech source one Czech word is enough for that:
+  # "Vyšlo album What Is It All For? Poslouchejte na Spotify."
   module PostLanguage
     # Words that carry the grammar. One that several languages share counts for each.
     WORDS = {
@@ -49,6 +50,12 @@ module Utils
     # Czech or Slovak words in a foreign text: one is a coincidence, more is a mixed text
     CZECH_SLOVAK_LEAD = 4
 
+    # In a source at home even one tells a Czech sentence with a long foreign title,
+    # unless the foreign words are this many times more
+    HOME_LEAD = 8
+    # Not these: "co-host", "pro", "ten years"
+    ALSO_ENGLISH = %w[co pro ten pre ho mi].freeze
+
     # "> " starts the text of another author
     QUOTED = /^>.*/m
 
@@ -71,8 +78,9 @@ module Utils
       return by_script(letters) if letters.size >= MIN_LETTERS && letters.size - latin >= letters.size * SCRIPT_SHARE
       return nil if latin < letters.size * 0.9
 
-      language = by_words(text)
-      return nil if CZECH_SLOVAK.include?(language) && (home.nil? || CZECH_SLOVAK.include?(home))
+      home_czech = home.nil? || CZECH_SLOVAK.include?(home)
+      language = by_words(text, home_czech: home_czech)
+      return nil if CZECH_SLOVAK.include?(language) && home_czech
 
       language
     end
@@ -99,21 +107,27 @@ module Utils
       ukrainian ? 'uk' : 'ru'
     end
 
-    def by_words(text)
+    def by_words(text, home_czech: false)
       words = text.tr('’', "'").scan(/(?<![\p{L}\p{N}$€£])\p{L}+(?:'\p{L}+)?/)
       return nil if words.size < MIN_WORDS
 
       hits = Hash.new(0)
       grammar = Hash.new { |hash, language| hash[language] = [] }
+      czech = 0
       words.each do |word|
         languages = LANGUAGES_OF[word.downcase]
         # Only lower case: "Dvořák" is a name in any language
         languages |= CZECH_SLOVAK if word.match?(/\A\p{Ll}/) && word.match?(CZECH_SLOVAK_LETTERS)
         languages |= ['pl'] if word.match?(/\A\p{Ll}/) && word.match?(POLISH_LETTERS)
         languages.each { |language| hits[language] += 1; grammar[language] << word.downcase }
+        # "na", "v", "že"; not "to", "on" or "se", which other languages have too, nor "S&P"
+        czech += 1 if languages.any? && (languages - CZECH_SLOVAK - ['pl']).empty? && word.match?(/\A\p{Ll}/) && !ALSO_ENGLISH.include?(word)
       end
       best, count = hits.max_by { |_, hit| hit }
       return nil if best.nil? || grammar[best].uniq.size < MIN_HITS || count < words.size * MIN_SHARE
+
+      # Polish shares too many words with Czech for this
+      return nil if home_czech && ![*CZECH_SLOVAK, 'pl'].include?(best) && count < czech * HOME_LEAD
 
       sure?(hits, best, count) ? best : nil
     end

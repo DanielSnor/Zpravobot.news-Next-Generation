@@ -10,6 +10,9 @@ module Utils
       'facebook.com' => %w[id story_fbid fbid v]
     }.freeze
 
+    # bbc.co.uk, mvcr.gov.cz: the site is one level below. Not every short name: e15.cz is a site.
+    SHARED_SUFFIXES = %w[co com gov org net ac edu].freeze
+
     module_function
 
     # "https://a.cz/x“." -> "https://a.cz/x": what the sentence adds after an address.
@@ -65,7 +68,7 @@ module Utils
       labels = host_of(url)&.split('.')
       return nil unless labels && labels.size > 1
 
-      labels.last(labels[-2].length <= 3 && labels.last.length == 2 && labels.size > 2 ? 3 : 2).join('.')
+      labels.last(SHARED_SUFFIXES.include?(labels[-2]) && labels.last.length == 2 && labels.size > 2 ? 3 : 2).join('.')
     end
 
     def host_of(url)

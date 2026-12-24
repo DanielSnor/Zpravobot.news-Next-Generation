@@ -396,9 +396,7 @@ module Processors
     def update_mastodon_status(mastodon_id, text, post, source_config)
       publisher = get_publisher(source_config)
       
-      # An edit without media_ids takes the attachments off the status
-      text, media_ids = prepare_media(publisher, text, post, source_config)
-      media_ids = attached_media(publisher, mastodon_id) if media_ids.empty? && post.media.any? { |m| m.type != 'link_card' }
+      text, media_ids = prepare_media(publisher, text, post, source_config, edited_id: mastodon_id)
 
       # Try update
       result = publisher.update_status(
@@ -684,18 +682,29 @@ module Processors
 
     # Upload the media of a post, new or edited, with the substitutes for those that
     # do not go up: the frame of a video, a link to it, the profile card blocker.
+    # @param edited_id [String, nil] the status being edited
     # @return [Array(String, Array<String>)] text and media IDs
-    def prepare_media(publisher, text, post, source_config, video_data_cache: nil)
+    def prepare_media(publisher, text, post, source_config, video_data_cache: nil, edited_id: nil)
       max_video_mb = source_config.dig(:processing, :max_video_size_mb)
       max_size = max_video_mb ? max_video_mb * 1024 * 1024 : nil
 
       # Upload media (pass pre-downloaded video data if available to avoid double download)
       media_ids = upload_media(publisher, post, video_data_cache: video_data_cache, max_size: max_size)
 
+      has_real_video = post.media.any? { |m| m.type == 'video' } || post.has_video
+
+      # An edit replaces all the attachments: when some did not go up, the status keeps
+      # what it has, unless the new ones are at least as many. A video that did not go up
+      # has its frame below; that is better than anything but the video itself.
+      incomplete = edited_id && media_ids.size < [uploadable_media(post).size, Publishers::MastodonPublisher::MAX_MEDIA_COUNT].min
+      kept = incomplete ? attached_media(publisher, edited_id) : []
+      if kept.size > media_ids.size && (!has_real_video || video_among?(kept))
+        return [with_video_link(text, post, source_config, kept), kept.map { |m| m['id'] }]
+      end
+
       # Video fallback: pokud měl post video (type: 'video' v media NEBO post.has_video) ale upload selhal,
       # zkus nejdřív nahrát náhled jako náhradní obrázek;
       # pokud to nejde (nebo thumbnail není k dispozici), přidej odkaz na originál.
-      has_real_video = post.media.any? { |m| m.type == 'video' } || post.has_video
       if media_ids.empty? && has_real_video
         thumbnail_url = post.media.find { |m| m.type == 'video_thumbnail' }&.url
         if thumbnail_url
@@ -724,6 +733,8 @@ module Processors
         text = add_video_link(text, post, source_config)
       end
 
+      media_ids = kept.map { |m| m['id'] } if media_ids.empty?
+
       # Profile card blocker: pokud text obsahuje mention ale nemáme žádná média,
       # přidáme průhledný 1×1px PNG aby Mastodon nezobrazil profile card prvního zmíněného profilu.
       if media_ids.empty? && contains_mention?(text)
@@ -735,10 +746,21 @@ module Processors
     end
 
     def attached_media(publisher, mastodon_id)
-      Array(publisher.get_status(mastodon_id)&.dig('media_attachments')).map { |m| m['id'] }
+      Array(publisher.get_status(mastodon_id)&.dig('media_attachments'))
     rescue StandardError => e
       log_warn("Attachments of #{mastodon_id} not found: #{e.message}")
       []
+    end
+
+    # The kept attachments of an edited status may be just the frame of its video
+    def with_video_link(text, post, source_config, kept)
+      return text if post.media.none? { |m| m.type == 'video_thumbnail' } || video_among?(kept)
+
+      add_video_link(text, post, source_config)
+    end
+
+    def video_among?(attachments)
+      attachments.any? { |m| %w[video gifv].include?(m['type']) }
     end
 
     # Link to the original of a video that did not go up, unless the text has it already
@@ -754,9 +776,9 @@ module Processors
       enforce_hard_limit("#{text}\n#{video_prefix} #{url}", source_config)
     end
 
-    def upload_media(publisher, post, video_data_cache: nil, max_size: nil)
-      return [] unless post.media
-      return [] if post.media.empty?
+    # @return [Array<Media>] what Mastodon takes of the media of a post
+    def uploadable_media(post)
+      return [] if post.media.nil? || post.media.empty?
 
       # Filter out non-uploadable media types before upload
       uploadable = post.media.reject do |media|
@@ -776,6 +798,12 @@ module Processors
         log "Mixed media (video + image) detected — dropping images, keeping video only"
         uploadable = uploadable.reject { |m| m.type == 'image' }
       end
+      uploadable
+    end
+
+    def upload_media(publisher, post, video_data_cache: nil, max_size: nil)
+      uploadable = uploadable_media(post)
+      return [] if uploadable.empty?
 
       publisher_opts = max_size ? { max_size: max_size } : {}
 

@@ -27,6 +27,9 @@ Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje)
 - **Syndication API** (`SyndicationMediaFetcher`, Tiery 1.5 a 3.5, doplňování videa) a přepínač `nitter_processing`. Od 18. 12. vrací na vše 403, videa ve všech kvalitách dává vlastní Nitter. Každý tweet teď jde stejnou cestou: stránka tweetu z Nitteru, a když se nenačte, položka z Nitter RSS. Mění se jen `phonearena`, `pocketlint` a `rainmaker1973`, které měly Nitter vypnutý. Klíč `nitter_processing` ve starších konfiguracích se ignoruje. Viz ADR-057
 
 ### Změněno
+- **Úprava postu nepřijde o fotky**: když se při úpravě nenahrají všechny, zůstanou původní přílohy, i když text někoho zmiňuje
+- **Přesunutý článek** se pozná i u webů s krátkou doménou (`www.e15.cz` → `zpravy.e15.cz`), dřív vyšel podruhé
+- **Jazyk postu**: krátká česká zpráva s dlouhým cizím názvem už nedostane štítek cizího jazyka
 - **Několikadenní výpadek runneru zůstává vážnou chybou**: kontrola hledala poslední dokončený běh jen v dnešním a včerejším logu a třetí den ohlásila, že je vyřešeno
 - **Kontrola nastavení** hlásí i překlep, chybějící účet a neznámou platformu v `profile_sync.social_profile` a volby, které engine nečte (`url.replace_from`, `url.domain_fixes`, `thumbnail.upload_as_media`, `filtering.allow_self_retweets`, `formatting.show_real_name`, `formatting.show_platform_emoji`, `thread_handling.fetch_context`, `cache_enabled`, `cache_ttl_hours`); zmizely i z `config/platforms`
 - **`create_source.rb --profile-sync` bez `--handle`** u Instagramu, Threads a YouTube skončí chybou, dřív založil zdroj s vypnutým profilem
