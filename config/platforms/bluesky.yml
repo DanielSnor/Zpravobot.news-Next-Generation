@@ -13,7 +13,6 @@ filtering:
   skip_replies: true                # Přeskočit cizí odpovědi
   skip_retweets: false              # Přeskočit reposty
   skip_quotes: false                # Přeskočit quote posty
-  allow_self_retweets: true         # Povolit reposty vlastních postů
   banned_phrases: []                # Seznam zakázaných frází
   required_keywords: []             # Požadovaná klíčová slova
 
@@ -49,9 +48,7 @@ formatting:
 # URL - Úprava odkazů
 # ------------------------------------------------------------
 url:
-  replace_from: []                  # Seznam URL k nahrazení (regex)
   replace_to: ""                    # Náhradní URL
-  domain_fixes: []                  # Domény bez https:// (automaticky se doplní)
 
 # ------------------------------------------------------------
 # MENTIONS - Zpracování zmínek

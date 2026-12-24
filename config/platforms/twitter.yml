@@ -20,7 +20,6 @@ filtering:
   skip_self_replies: false          # Povolit vlastní odpovědi (vlákna)
   skip_retweets: false              # Přeskočit retweety
   skip_quotes: false                # Přeskočit quote tweety
-  allow_self_retweets: true         # Povolit retweety vlastních tweetů
   banned_phrases: []                # Seznam zakázaných frází
   required_keywords: []             # Požadovaná klíčová slova
 
@@ -29,11 +28,8 @@ filtering:
 # ------------------------------------------------------------
 thread_handling:
   mode: 'individual'                # Režim zpracování vláken
-  fetch_context: false              # Načítat kontext z HTML
   show_indicator: true              # Zobrazit 🧵 indikátor
   indicator_position: 'end'         # Pozice indikátoru: start / end
-  cache_enabled: true               # Použít cache pro kontext vláken
-  cache_ttl_hours: 2                # TTL cache v hodinách
 
 # ------------------------------------------------------------
 # FORMATTING - Formátování výstupu
@@ -86,11 +82,6 @@ formatting:
 # Klíč `domain:` byl odstraněn — nečetl ho žádný kód.
 url:
   replace_to: "https://x.com/"
-  replace_from:
-    - "https://twitter.com/"
-    - "https://x.com/"
-    - "https://xcancel.com/"
-    - "https://nitter.net/"
 
 # ------------------------------------------------------------
 # MENTIONS - Zpracování zmínek

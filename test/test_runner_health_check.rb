@@ -437,6 +437,27 @@ done_with_errors = ["#{ts(Time.now - 400)} INFO: [Runner] Platform complete: {er
 r = health(main_ok(500) + done_with_errors * 5)
 test("finished runs with one bad source are not crashes", :ok, r.level)
 
+section("Outage of several days")
+
+# @param days [Hash{Integer => Array<String>}] days ago => lines
+def health_days(days)
+  Dir.mktmpdir do |dir|
+    days.each { |ago, lines| File.write(File.join(dir, "runner_#{(Date.today - ago).strftime('%Y%m%d')}.log"), lines.join("\n") + "\n") }
+    HealthChecks::RunnerHealthCheck.new(FakeConfig.new(log_dir: dir)).run
+  end
+end
+def stuck(ago) = ["#{ts(Time.now - ago)} === ZBNW runner finished (non_twitter, exit code: 3) ==="]
+
+day = 86_400
+r = health_days(3 => main_ok(3 * day), 2 => stuck(2 * day), 1 => stuck(day), 0 => stuck(60))
+test("stuck for 3 days: still critical, with the length", [:critical, true], [r.level, r.message.start_with?("Runner neběží 72h")])
+r = health_days(3 => main_ok(3 * day) + twitter_ok(3 * day), 2 => main_ok(2 * day), 1 => main_ok(day), 0 => main_ok(60))
+test("X off for 3 days, the rest runs: critical", [:critical, true], [r.level, r.message.start_with?("Runner X neběží 72h")])
+r = health_days(2 => stuck(2 * day), 1 => stuck(day), 0 => stuck(60))
+test("no finished run in any log: critical", :critical, r.level)
+r = health_days(3 => main_ok(3 * day))
+test("no log since: critical", :critical, r.level)
+
 # =============================================================================
 # Summary
 # =============================================================================

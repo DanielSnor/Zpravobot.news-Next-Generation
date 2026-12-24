@@ -142,6 +142,9 @@ section('Špatné zadání: chyba, nic se neuloží')
   'parametr jiné platformy' => [RSS + %w[--channel-id UCabc], /neplatí: --channel-id/],
   'špatný začátek' => [RSS + %w[--start vcera], /--start vcera/],
   'počet postů není číslo' => [RSS + %w[--max-posts hodne], /--max-posts hodne/],
+  'profil Instagramu bez účtu' => [%w[--yes --platform instagram --feed-url https://rss.app/feeds/a.xml --account web --profile-sync], /potřebuje i --handle/],
+  'profil Threads bez účtu' => [%w[--yes --platform threads --feed-url https://rss.app/feeds/a.xml --account web --profile-sync], /potřebuje i --handle/],
+  'profil YouTube bez účtu' => [%w[--yes --platform youtube --channel-id UCabc --account web --profile-sync], /potřebuje i --handle/],
   'kanál bez UC' => [%w[--yes --platform youtube --channel-id web --account web], /UC/],
   'špatný feed na Bluesky' => [%w[--yes --platform bluesky --feed-url https://web.cz --account web], /formát URL/]
 }.each do |name, (params, message)|

@@ -11,33 +11,33 @@ module Config
     # Volby, které kód čte. Nová volba patří i sem.
     KNOWN = {
       nil => %w[id enabled platform language bluesky_source_type rss_source_type source target scheduling filtering
-                formatting content processing profile_sync thread_handling mentions url truncation thumbnail
+                formatting content processing profile_sync thread_handling mentions url truncation
                 monitoring feed_selection],
       'source' => %w[handle local_handle feed_url feed_name channel_id playlist_id no_shorts nitter_instance
                      browserless_token facebook_cookies instagram_cookies],
       'target' => %w[mastodon_account mastodon_instance mastodon_token visibility],
       'scheduling' => %w[priority priority_intervals interval_minutes max_posts_per_run skip_hours],
       'filtering' => %w[banned_phrases required_keywords skip_replies skip_self_replies skip_retweets
-                        skip_quotes allow_self_retweets],
+                        skip_quotes],
       'formatting' => %w[source_name url_domain rewrite_domains platform_emoji prefix_repost prefix_quote prefix_thread
                          prefix_video prefix_post_text prefix_post_url prefix_self_reference self_reference_texts
-                         move_url_to_end include_quoted_text show_author_header show_platform_emoji show_real_name
-                         read_more_prefix max_length],
+                         move_url_to_end include_quoted_text show_author_header read_more_prefix max_length],
       'content' => %w[show_title_as_content combine_title_and_content title_separator description_max_lines
                       include_views include_view_count max_input_chars no_shorts],
       'processing' => %w[max_length post_length trim_strategy smart_tolerance_percent truncation_indicator
                          content_replacements url_domain_fixes ogp_fetch_link_card text_from_link_card caption_from_article
                          video_dedup_hours max_video_size_mb],
       'profile_sync' => %w[enabled language retention_days social_profile sync_avatar sync_banner sync_bio sync_fields],
-      'thread_handling' => %w[enabled mode show_indicator indicator_position fetch_context cache_enabled cache_ttl_hours],
+      'profile_sync.social_profile' => %w[platform handle],
+      'thread_handling' => %w[enabled mode show_indicator indicator_position],
       'mentions' => %w[type value],
-      'url' => %w[replace_from replace_to domain_fixes domain_rewrites no_trim_domains],
+      'url' => %w[replace_to domain_rewrites no_trim_domains],
       'truncation' => %w[max_length],
-      'thumbnail' => %w[upload_as_media],
       'monitoring' => %w[ok_if_idle],
       'feed_selection' => %w[window_hours min_likes max_per_author skip_labels skip_handles]
     }.freeze
 
+    PROFILE_PLATFORMS = %w[twitter bluesky facebook instagram threads youtube].freeze
     IDENTITY = %w[feed_url channel_id playlist_id handle].freeze
 
     def initialize(config_dir)
@@ -93,8 +93,25 @@ module Config
     def check_keys(id, source)
       unknown(id, source, nil)
       source.each { |section, values| unknown(id, values, section) if values.is_a?(Hash) && KNOWN.key?(section) }
+      profile = source.dig('profile_sync', 'social_profile') if source['profile_sync'].is_a?(Hash)
+      check_social_profile(id, profile) if profile
     end
 
+    # Bez platformy nebo účtu by se profil mlčky přeskakoval
+    def check_social_profile(id, profile)
+      section = 'profile_sync.social_profile'
+      return @problems << "#{id}: #{section} má mít platform a handle" unless profile.is_a?(Hash)
+      return if unknown(id, profile, section).any?
+
+      missing = KNOWN[section].select { |key| profile[key].to_s.strip.empty? }
+      if missing.any?
+        @problems << "#{id}: v #{section} chybí #{missing.join(' a ')}"
+      elsif !PROFILE_PLATFORMS.include?(profile['platform'].to_s)
+        @problems << "#{id}: z platformy #{profile['platform']} se profil brát neumí (#{section})"
+      end
+    end
+
+    # @return [Array<String>] neznámé volby
     def unknown(id, values, section)
       (values.keys.map(&:to_s) - KNOWN[section]).each do |key|
         name = [section, key].compact.join('.')

@@ -377,6 +377,18 @@ class SourceGenerator
     wanted
   end
 
+  # Bez účtu se profil nemá odkud brát: sync se vypne, výslovné --profile-sync je chyba
+  # @return [String, nil]
+  def ask_profile_handle(prompt, data)
+    handle = ask(prompt, required: false, key: :handle).strip.delete_prefix('@')
+    return handle unless handle.empty?
+    raise SourceWizard::Error, "#{flag(:profile_sync)} potřebuje i #{flag(:handle)}, účet, ze kterého se profil bere" if given?(:profile_sync)
+
+    puts '  ⚠️  Handle nevyplněn — sync profilu bude zakázán'
+    data[:profile_sync_enabled] = false
+    nil
+  end
+
   def ask_list(prompt, key)
     ask(prompt, required: false, key: key).split(',').map { |item| item.strip.gsub(/["']/, '') }.reject(&:empty?)
   end
@@ -475,12 +487,7 @@ class SourceGenerator
       if data[:profile_sync_enabled]
         if data[:platform] == 'rss' && data[:rss_source_type] == 'instagram'
           puts '  Instagram handle (bez @, např. tom.holic)'
-          handle = ask('Instagram handle', required: false, key: :handle).strip
-          handle = handle.gsub(/^@/, '')
-          if handle.empty?
-            puts '  ⚠️  Handle nevyplněn — sync profilu bude zakázán'
-            data[:profile_sync_enabled] = false
-          else
+          if (handle = ask_profile_handle('Instagram handle', data))
             data[:social_profile_platform] = 'instagram'
             data[:social_profile_handle] = handle
           end
@@ -488,12 +495,7 @@ class SourceGenerator
 
         if data[:platform] == 'rss' && data[:rss_source_type] == 'threads'
           puts '  Threads handle (bez @, např. jirikostaf1)'
-          handle = ask('Threads handle', required: false, key: :handle).strip
-          handle = handle.gsub(/^@/, '')
-          if handle.empty?
-            puts '  ⚠️  Handle nevyplněn — sync profilu bude zakázán'
-            data[:profile_sync_enabled] = false
-          else
+          if (handle = ask_profile_handle('Threads handle', data))
             data[:social_profile_platform] = 'threads'
             data[:social_profile_handle] = handle
           end
@@ -502,13 +504,7 @@ class SourceGenerator
         if data[:platform] == 'youtube'
           puts '  YouTube handle (bez @, např. MistrdaBingu)'
           puts '  ℹ️  Bez handle nebude sync profilu fungovat'
-          handle = ask('YouTube handle', required: false, key: :handle).strip
-          handle = handle.gsub(/^@/, '')
-          data[:handle] = handle.empty? ? nil : handle
-          if data[:handle].nil?
-            puts '  ⚠️  Handle nevyplněn — sync profilu bude zakázán'
-            data[:profile_sync_enabled] = false
-          end
+          data[:handle] = ask_profile_handle('YouTube handle', data)
         end
 
         if data[:profile_sync_enabled]
