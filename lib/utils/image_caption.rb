@@ -19,6 +19,8 @@ module Utils
     ILLUSTRATION = /\A\(?ilustra\p{L}+(?:\s+(?:foto\p{L}*|obr\p{L}+|snímek|snímka|záběr))?\)?\.?\z/i
     # What somebody said, not what is in the picture. A short one may be a name of a work.
     QUOTE = /\A[„“"»«][^“”"»«]{40,}/
+    # "Ilustrační foto FOTO: Freepik": who took it is not what is in it
+    CREDIT = /(?:\A|[\s(])(?:(?:foto|zdroj|autor)\s*:|[©@]).*\z/i
     IMG_TAG = /<img\b[^>]*>/im
 
     module_function
@@ -47,11 +49,17 @@ module Utils
       caption = caption.to_s.gsub(/<!\[CDATA\[|\]\]>/, '')
       caption = HtmlCleaner.clean(caption).gsub(/[[:space:]]+/, ' ').strip
       return '' if caption.length < MIN_LENGTH || !caption.include?(' ')
+      return '' if credit_only?(caption)
       return '' if caption.match?(FILE_NAME) || caption.match?(ILLUSTRATION) || caption.match?(QUOTE)
       return '' if caption.match?(/\A\p{Ll}(?!\p{Lu})/) # "dárek vánoce rodina": keywords for search engines
       return '' if repeats?(caption, title) || opens?(caption, text)
 
       caption
+    end
+
+    def credit_only?(caption)
+      rest = caption.sub(CREDIT, '').strip
+      rest != caption && (rest.length < MIN_LENGTH || rest.match?(ILLUSTRATION))
     end
 
     # The title once more, also with the name of the website: "Title | Web". A name that
