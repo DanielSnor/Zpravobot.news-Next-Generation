@@ -502,6 +502,10 @@ module Processors
       end
     end
 
+    # What an address of hundreds of characters leaves for the text. Mastodon counts any
+    # address as 23 characters, so the post still fits.
+    MIN_BODY_CHARS = 200
+
     def process_content(text, source_config, fallback_url: nil)
       processing = source_config[:processing] || {}
       formatting = source_config[:formatting] || {}
@@ -525,6 +529,8 @@ module Processors
         url_suffix = "\n#{read_more_prefix}#{fallback_url}"
       end
 
+      url_suffix = @url_step.clean_suffix(url_suffix, source_config) if url_suffix
+
       # effective_max is the budget for the text body (before suffix is re-attached).
       # When max_length is a total-post limit (Mastodon instance limit ≥500 or explicit truncation.max_length),
       # subtract suffix_len so the full post (body + suffix) stays within the limit.
@@ -532,7 +538,7 @@ module Processors
       # separately and does NOT count towards the body budget — do not subtract.
       suffix_len = url_suffix ? url_suffix.length : 0
       effective_max = if truncation[:max_length] || max_length >= 500
-                        max_length - suffix_len  # Total-post limit: make room for suffix
+                        [max_length - suffix_len, [MIN_BODY_CHARS, max_length / 2].min].max # Total-post limit: make room for suffix
                       else
                         max_length               # Body-only limit: suffix is appended on top
                       end

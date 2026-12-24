@@ -613,6 +613,28 @@ base = "#{'Slovo ' * 30}vyšla nová verze 2"
 trimmed = Processors::ContentProcessor.new(max_length: base.length + 2).process("#{base}.0 s mnoha novinkami a opravami")
 check('„verze 2.0“ useknutá za tečkou není věta', true) { trimmed.end_with?('…') }
 shortened = ->(text, max = 200) { processor(StubMastodon.new).trim_text(text, { id: 'zb_rss', platform: 'rss', processing: { max_length: max } }) }
+# Celý post i s krokem, který z adresy odebere sledovací parametry
+def composed(url, text: 'Vláda dnes schválila rozpočet na příští rok. ' * 30, no_trim: [])
+  config = { id: 'zb_rss', platform: 'rss', processing: { max_length: 500 }, url: { no_trim_domains: no_trim } }
+  steps = processor(StubMastodon.new)
+  steps.instance_variable_get(:@url_step).call(steps.trim_text("#{text.strip}\n\n#{url}", config), config)
+end
+clean = composed('https://a.cz/clanek')
+check('zkrácený post s odkazem se drží limitu', true) { clean.length.between?(420, 500) && clean.end_with?("\n\nhttps://a.cz/clanek") }
+check('sledovací parametry neubírají z textu', clean) { composed("https://a.cz/clanek?utm_source=rss&utm_campaign=#{'x' * 150}") }
+check('sledování za křížkem neubírá z textu', clean) { composed("https://a.cz/clanek#utm_source=rss&utm_campaign=#{'x' * 150}") }
+check('dotaz, který určuje stránku, zůstane a počítá se', true) do
+  post = composed('https://a.cz/clanek.php?key=20737&utm_source=rss', no_trim: ['a.cz'])
+  post.length <= 500 && post.end_with?("\n\nhttps://a.cz/clanek.php?key=20737")
+end
+{ 440 => 'text se skoro nevešel', 497 => 'zbyly tři tečky', 800 => 'rozpočet pod nulou' }.each do |length, before|
+  url = "https://a.cz/#{'x' * (length - 13)}"
+  check("adresa o #{length} znacích nechá textu kolem 200 znaků (dřív #{before})", [true, true]) do
+    post = composed(url)
+    [post.delete_suffix("\n\n#{url}").length.between?(120, 225), post.end_with?(url)]
+  end
+end
+check('krátký text s dlouhou adresou zůstane celý', "Krátký text.\n\nhttps://a.cz/#{'x' * 540}") { composed("https://a.cz/#{'x' * 540}", text: 'Krátký text.') }
 sentence = "#{'Slovo ' * 29}konec."
 check('text s odkazem uříznutý za větou je bez výpustky', "#{sentence}\n\nhttps://a.cz/x") { shortened.call("#{sentence} Další věta se už nevejde.\n\nhttps://a.cz/x") }
 check('uprostřed věty výpustka zůstane', true) { shortened.call("#{'Slovo ' * 60}\n\nhttps://a.cz/x").end_with?("Slovo…\n\nhttps://a.cz/x") }

@@ -377,8 +377,7 @@ module Processors
 
     def call(text, source_config)
 
-      source_no_trim = source_config.dig(:url, :no_trim_domains) || []
-      url_processor = get_url_processor(extra_no_trim: source_no_trim)
+      url_processor = processor_for(source_config)
       processing = source_config[:processing] || {}
 
       source_fixes = processing[:url_domain_fixes] || []
@@ -390,7 +389,21 @@ module Processors
       url_processor.link_bare_addresses(url_processor.process_content(text))
     end
 
+    # The address at the end of a post as it will be after #call, so that what gets
+    # removed from it ("?utm_source=rss") does not take room from the text
+    # @param suffix [String] address with what precedes it, see TrailingUrl
+    def clean_suffix(suffix, source_config)
+      suffix.sub(%r{https?://\S+\z}) do |url|
+        clean = processor_for(source_config).process_url(url)
+        clean.empty? ? url : clean
+      end
+    end
+
     private
+
+    def processor_for(source_config)
+      get_url_processor(extra_no_trim: source_config.dig(:url, :no_trim_domains) || [])
+    end
 
     def get_url_processor(extra_no_trim: [])
       cfg = @global_config ||= (@config_loader.load_global_config rescue {})
