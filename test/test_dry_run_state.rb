@@ -63,6 +63,7 @@ class RecordingState
 end
 
 Item = Struct.new(:id, :published_at) do
+  def is_repost = false
   def url = nil
   def external_reply? = false
 end

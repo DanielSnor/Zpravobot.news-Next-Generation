@@ -16,8 +16,10 @@ module Utils
     # src, srcset, data-src, data-srcset: a page may load its pictures later
     SOURCE = /\s(?:data-)?src(?:set)?\s*=\s*(?:"([^"]*)"|'([^']*)')/im
 
-    # /img/6b2ce0f2e912e548a94b5479/1180/614/CROP: the picture is named by a folder
+    # /img/6b2ce0f2e912e548a94b5479/1180/614/CROP: the picture is named by a folder.
+    # Not when a file follows: a web may keep all its pictures in one such folder.
     CODE = %r{/(\h{24,})/}
+    FILE = /\.(?:jpe?g|png|gif|webp|avif)(?:[!?#]|\z)/i
     # What a size adds to a name: o_7792619_1024.jpg, koala-1440x810-c.png
     RESIZED = /(?:[-_](?:\d+x\d+|\d{3,4}|[a-z]|scaled))*/
 
@@ -46,7 +48,7 @@ module Utils
       # /_next/image?url=https%3A%2F%2Fweb.sk%2Fphoto.jpg&w=640
       inner = url[/[?&]url=([^&]+)/, 1]
       url = URI.decode_www_form_component(inner) if inner
-      url[CODE, 1]&.downcase || ImageCaption.picture_name(url)
+      (url[CODE, 1]&.downcase unless FILE.match?(url)) || ImageCaption.picture_name(url)
     rescue ArgumentError
       nil
     end

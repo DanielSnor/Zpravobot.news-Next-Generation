@@ -85,7 +85,7 @@ class MemoryState
   def touch_twitter_seen(_id, ids) = @seen.merge(ids.map(&:to_s))
 end
 
-FeedPost = Struct.new(:id, :published_at, :external) do
+FeedPost = Struct.new(:id, :published_at, :external, :is_repost) do
   def url = nil
   def external_reply? = external
 end
@@ -191,9 +191,42 @@ test('známý jen připnutý nahoře: ostatní jsou nové', %w[91 92], poll(%w[5
 test('tweet, který Mastodon nevzal, se zkouší dál', %w[60], poll(%w[90 80 60], seen: %w[90 80], failing: %w[60]).first)
 
 # =============================================================================
-section('X: rekonstrukce vlákna nevydává staré tweety')
+section('X: známý tweet nahoře nezahodí nové pod sebou')
 # =============================================================================
 def snowflake(time) = (((time.to_f * 1000).to_i - 1_288_834_974_657) << 22).to_s
+def ago(hours) = snowflake(Time.now - hours * 3600)
+
+# Skutečné stránkování: další stránka se čte, dokud blok neřekne dost
+def poll_pages(*pages, seen:, reposts: [], last_success: Time.now - 3000)
+  published = []
+  state = MemoryState.new(seen: seen, last_success: last_success)
+  pages = pages.map { |ids| ids.map { |id| FeedPost.new(id, Time.now, false, reposts.include?(id)) } }
+  runner = runner_with(state, [], published)
+  adapter = Object.new
+  adapter.define_singleton_method(:fetch_timeline) do |max_pages: 3, &enough|
+    pages.first(max_pages).each_with_object([]) { |page, all| all.concat(page); break all if enough&.call(page) }
+  end
+  runner.define_singleton_method(:create_adapter) { |_source| adapter }
+  quietly { runner.send(:process_twitter_polling, source('twitter')) }
+  published
+end
+
+fresh = [0.2, 0.4, 0.6, 0.8].map { |hours| ago(hours) }
+known_old = ago(200)
+known = ago(2)
+long_ago = [ago(3000), ago(3001)]
+test('vlastní retweet staršího tweetu', fresh.reverse, poll_pages([fresh[0], known_old, *fresh[1..]], seen: [known_old], reposts: [known_old]))
+test('nové pokračují na druhé stránce', fresh.reverse,
+     poll_pages([fresh[0], known_old, fresh[1]], [*fresh[2..], known], seen: [known_old, known], reposts: [known_old]))
+test('nový retweet starého cizího tweetu mezi čerstvými', [fresh[1], long_ago[0], fresh[0]],
+     poll_pages([long_ago[1], known_old, fresh[0], long_ago[0], fresh[1]], seen: [long_ago[1], known_old], reposts: [long_ago[0]]))
+test('staré tweety pod čerstvými se dál nevydají', fresh.first(2).reverse,
+     poll_pages([fresh[0], known_old, fresh[1], *long_ago], seen: [known_old]))
+test('po dvoudenním výpadku vyjdou i dva dny staré', [ago(47)], poll_pages([known_old, ago(100), ago(47)], seen: [known_old, ago(100)], last_success: Time.now - 48 * 3600))
+
+# =============================================================================
+section('X: rekonstrukce vlákna nevydává staré tweety')
+# =============================================================================
 
 chain_state = Object.new
 def chain_state.find_by_post_id(_source, _id) = nil
