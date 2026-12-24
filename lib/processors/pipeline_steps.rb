@@ -239,9 +239,11 @@ module Processors
       image = post.media[index] if index
       return if image.nil? || !image.alt_text.empty?
 
-      captions = article_fetcher.fetch_captions(post.url)
-      caption = Utils::ImageCaption.clean(captions[Utils::ImageCaption.picture_name(image.url)], title: post.title, text: post.text)
-      return log_debug("[#{source_id}] Popisek obrázku v článku nenalezen") if caption.empty?
+      captions = article_fetcher.fetch_captions(post.url, image.url)
+                                .map { |found| Utils::ImageCaption.clean(found, title: post.title, text: post.text) }.reject(&:empty?)
+      # Photo agencies describe their pictures in English, the website right below in Czech or Slovak
+      caption = captions.find { |found| !found.ascii_only? } || captions.first
+      return log_debug("[#{source_id}] Popisek obrázku v článku nenalezen") unless caption
 
       post.media[index] = Media.new(type: image.type, url: image.url, alt_text: caption, url_variants: image.url_variants)
       log_info("[#{source_id}] Popisek obrázku z článku: #{caption[0, 80]}")

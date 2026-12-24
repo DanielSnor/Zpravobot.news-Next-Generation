@@ -5,7 +5,7 @@ require 'uri'
 require_relative 'public_address'
 require 'resolv'
 require_relative '../support/loggable'
-require_relative 'image_caption'
+require_relative 'article_captions'
 
 module Utils
   # Fetches og:image meta tag from article URLs using a browser-like User-Agent.
@@ -63,18 +63,19 @@ module Utils
       end
     end
 
-    # Pictures the article describes itself. One attempt: a post is worth publishing
+    # What the article says about its picture. One attempt: a post is worth publishing
     # without a caption, so nothing waits for it.
     #
     # @param url [String] Article URL
-    # @return [Hash{String => String}] name of the picture => its alt, empty on failure
-    def fetch_captions(url)
-      return {} unless url.to_s.start_with?('http://', 'https://')
+    # @param picture [String] address of the picture in the post
+    # @return [Array<String>] raw captions, the most reliable first, empty on failure
+    def fetch_captions(url, picture)
+      return [] unless url.to_s.start_with?('http://', 'https://')
 
-      ImageCaption.from_html(readable(fetch_html_partial(url, max_bytes: MAX_ARTICLE_BYTES).to_s))
+      ArticleCaptions.find(readable(fetch_html_partial(url, max_bytes: MAX_ARTICLE_BYTES).to_s), picture)
     rescue StandardError => e
       log_warn "Caption fetch failed: #{e.message}"
-      {}
+      []
     end
 
     private

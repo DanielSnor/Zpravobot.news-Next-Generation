@@ -106,15 +106,50 @@ check('zkouška nanečisto nic nestahuje', ['', 0]) { from_article(ARTICLE, dry_
 check('popisek z feedu stačí', ['Zasedání parlamentu', 0]) { from_article(ARTICLE, item: "#{CONTENT}/><media:description>Zasedání parlamentu</media:description>") }
 check('bez obrázku se nestahuje', [nil, 0]) { from_article(ARTICLE, item: '') }
 
+puts "\nKterá fotka na stránce je ta z postu"
+PAGE = 'https://web.cz/foto/'
+def found(html, picture = "#{PAGE}parlament.jpg") = Utils::ArticleCaptions.find(html, picture)
+def img(src, alt = PERSON, name: 'src') = "<img class=\"x\" #{name}=\"#{src}\" alt=\"#{alt}\">"
+{
+  'rozměr na konci' => ['7792619.jpg', 'o_7792619_1024.jpg'], 'ořez WordPressu' => ['Koala-1024x576.png', 'Koala-1440x810-c.png'],
+  'kód ve složce' => ['6b2a5d68e912e548a94b40b1/350/197?_sig=a', '6b2a5d68e912e548a94b40b1/1048/590/CROP?_sig=b']
+}.each { |name, (feed, page)| check(name, [PERSON]) { found(img("/img/#{page}"), PAGE + feed) } }
+check('adresa schovaná v parametru', [PERSON]) { found(img('/_next/image?url=https%3A%2F%2Fweb.cz%2Ffoto%2Fparlament.jpg&amp;w=16 16w', name: 'srcSet')) }
+check('obrázek načítaný až později', [PERSON]) { found(img('/top/parlament.jpg', name: 'data-src')) }
+{
+  'jiná fotka z téže série' => ['profimedia-1.jpg', 'profimedia-1065788650.jpg'], 'jiné číslo' => ['defence.jpg', 'defence-2.jpg'],
+  'jiný kód' => ['6b2a5d68e912e548a94b40b1/350/197', '6b2aa62de912e548a94b4510/350/197'], 'delší jméno' => ['bourka.jpg', 'bourka-praha.jpg'],
+  'jméno, které nic neříká' => ['crop', 'crop']
+}.each { |name, (feed, page)| check(name, []) { found(img("/img/#{page}"), PAGE + feed) } }
+
+puts "\nPopisek pod fotkou a ve strukturovaných datech"
+BELOW = 'Loď v přístavu v Oděse'
+def figure(alt, *others) = "<figure>#{img('/foto/parlament.jpg', alt)}#{others.join}<figcaption><p>#{BELOW}</p></figcaption></figure>"
+def json_ld(url, extra = '') = "<script type=\"application/ld+json\">{\"@graph\":[{\"@type\":\"ImageObject\",\"url\":\"#{url}\",\"caption\":\"#{PERSON}\"}]}#{extra}</script>"
+check('pod fotkou bez alt', [BELOW, 1]) { from_article(figure('').b) }
+check('alt je jen výplň', [BELOW, 1]) { from_article(figure('Ilustrační foto').b) }
+check('fotka má vlastní alt', ['Zasedání parlamentu', 1]) { from_article(figure('Zasedání parlamentu').b) }
+check('anglický popisek agentury ustoupí', [BELOW, 1]) { from_article(figure('FILE PHOTO: A cargo vessel leaves a port in the Black Sea in Odesa').b) }
+check('anglický popisek je lepší než žádný', ['A cargo vessel leaves a port in the Black Sea in Odesa', 1]) do
+  from_article(img('/foto/parlament.jpg', 'A cargo vessel leaves a port in the Black Sea in Odesa').b)
+end
+check('popisek pod galerií nepatří jedné fotce', ['', 1]) { from_article(figure('', img('/foto/jina.jpg', '')).b) }
+check('strukturovaná data', [PERSON, 1]) { from_article(json_ld('https:\/\/web.cz\/foto\/parlament.jpg').b) }
+check('data o jiné fotce', ['', 1]) { from_article(json_ld('https://web.cz/foto/logo-webu.jpg').b) }
+check('rozbitá data', ['', 1]) { from_article(json_ld('https://web.cz/foto/parlament.jpg', '}').b) }
+
 puts "\nCo popisek není"
 {
   'titulek' => 'Srbsko má kandidáta na premiéra', 'titulek s názvem webu' => 'Srbsko má kandidáta na premiéra | Web',
   'výplň' => 'Ilustrační foto.', 'jméno souboru' => 'IMG 2041 final.jpg', 'klíčová slova' => 'dárce klokánek nadílka',
   'citace' => '„Ukrajina je připravena zajistit vše potřebné pro toto příměří,“ uvedl Zelenskyj.',
+  'jen autor fotky' => 'Foto: Pastoral Brothers', 'výplň s autorem' => 'Ilustračné foto: Shutterstock', 'výplň a dvakrát autor' => 'Ilustrační foto FOTO: Freepik FOTO: Freepik',
   'jedno slovo' => 'parlament', 'začátek textu i s datem' => 'Vládu povede bankéř. (23. prosince 2026)'
 }.each { |name, caption| check(name, '') { Utils::ImageCaption.clean(caption, title: 'Srbsko má kandidáta na premiéra', text: 'Vládu povede bankéř.') } }
 check('jméno z titulku říká, kdo na snímku je', 'Lance Henriksen') { Utils::ImageCaption.clean('Lance Henriksen', title: 'Zemřel Lance Henriksen, legendární herec a hlas generála') }
 check('název díla v uvozovkách', '„Hej, mistře!“ na hlavním nádraží') { Utils::ImageCaption.clean('„Hej, mistře!“ na hlavním nádraží') }
+check('autor za popiskem nevadí', 'Matúš Šutaj Eštok. FOTO: TASR/Roman Hanc') { Utils::ImageCaption.clean('Matúš Šutaj Eštok. FOTO: TASR/Roman Hanc') }
+check('slovo autor popisek nezruší', 'Autor knihy na křtu') { Utils::ImageCaption.clean('Autor knihy na křtu') }
 check('značka s malým písmenem', 'iPhone Duo na stole') { Utils::ImageCaption.clean('iPhone Duo na stole') }
 
 puts "\nYouTube"
