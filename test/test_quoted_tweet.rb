@@ -56,7 +56,7 @@ test 'switched off per source: no block', false,
      Formatters::TwitterFormatter.new(source_name: 'Zdroj', include_quoted_text: false).format(post).include?('↪️')
 
 # A 500-character bot: the quotation is shortened, the comment and the link are not
-processor = Processors::PostProcessor.allocate
+processor = Processors::PostProcessor.new(state_manager: nil, config_loader: nil)
 config = { platform: 'twitter', formatting: {}, processing: {}, truncation: { max_length: 500 } }
 comment = 'Vlastní komentář, který musí zůstat celý. ' * 3
 text = "Zdroj 𝕏💬:\n\n#{comment.strip}\n\n↪️ Autor (@autor@twitter.com):\n„#{'Citovaná věta. ' * 60}“\n\nhttps://x.com/u/status/1"
