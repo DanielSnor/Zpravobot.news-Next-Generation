@@ -106,7 +106,7 @@ tweetu, pokud je Nitter HTML nezachytil.
 
 Do prosince 2026 existovaly Tiery 1.5 a 3.5 přes Syndication API a přepínač
 `nitter_processing`. Obojí je zrušené (ADR‑057); klíč `nitter_processing`
-ve starších konfiguracích zdrojů se ignoruje.
+byl ze zdrojů odstraněn a kontrola nastavení ho hlásí jako neznámý.
 
 ### Indikace zkráceného textu
 

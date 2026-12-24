@@ -49,6 +49,10 @@ test('překlep v názvu oddílu', ['a: neznámá volba filterng, nemá být filt
      problems('a' => source(extra: "filterng:\n  skip_replies: true\n")))
 test('volba v nesprávném oddílu', ['a: neznámá volba processing.skip_replies'],
      problems('a' => source(extra: "processing:\n  skip_replies: true\n")))
+{ 'nitter_processing' => "nitter_processing:\n  enabled: true\n", 'truncation.soft_threshold' => "truncation:\n  soft_threshold: 950\n",
+  'truncation.full_text_domain' => "truncation:\n  full_text_domain: x.com\n", 'content.include_thumbnail' => "content:\n  include_thumbnail: true\n" }.each do |key, extra|
+  test("zrušená volba #{key} se hlásí", true, problems('a' => source(extra: extra)).join.start_with?("a: neznámá volba #{key}"))
+end
 test('stejný feed na stejný účet', ['a a b: stejný zdroj na stejný účet, vše vyjde 2×'],
      problems('a' => source, 'b' => source))
 test('stejný feed na jiný účet je v pořádku', [], problems('a' => source, 'b' => source(account: 'other')))
