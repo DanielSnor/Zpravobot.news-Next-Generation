@@ -279,6 +279,7 @@ class HealthMonitor
     content.length > 2400 ? "#{content[0..2350]}\n\n[...zkráceno]\n#údržbot #zpravobot" : content
   end
 
+  # @return [String, true, false] ID zprávy (true, když ho odpověď nemá)
   def post_to_mastodon(content, visibility: 'private')
     token = @config[:alert_bot_token]
 
@@ -306,11 +307,13 @@ class HealthMonitor
 
     if response.code.to_i == 200
       puts "\u2705 Posted to Mastodon (#{visibility})"
-      true
+      JSON.parse(response.body)['id'] || true
     else
       puts "\u274c Mastodon post failed: #{response.code} #{response.body}"
       false
     end
+  rescue JSON::ParserError
+    true
   rescue StandardError => e
     puts "\u274c Mastodon post error: #{e.message}"
     false

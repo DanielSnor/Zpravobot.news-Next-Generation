@@ -70,7 +70,7 @@ class SourceManager
     yaml_path = source_yaml_path(source_id)
     return false unless validate_source_exists!(yaml_path, source_id)
 
-    unless edit_yaml_resume(yaml_path)
+    unless resumed_yaml(yaml_path)
       puts "  ⚠️  V #{yaml_path} se nepodařilo zapnout `enabled`, nic se nezměnilo."
       return false
     end
@@ -81,7 +81,9 @@ class SourceManager
       init_time = ask_init_time
     end
 
-    with_db do |conn|
+    # Nejdřív databáze: zapnutý zdroj bez začátku by vydal i to, co vyšlo během pauzy
+    saved = with_db do |conn|
+      conn.exec('BEGIN')
       conn.exec_params(
         <<~SQL,
           UPDATE source_state
@@ -96,7 +98,14 @@ class SourceManager
         [source_id, init_time]
       )
       log_start(conn, source_id, init_time)
+      conn.exec('COMMIT')
+      true
     end
+    if !saved && db_available?
+      puts '  ⚠️  Začátek se nepodařilo zapsat do databáze, zdroj zůstává pozastavený. Zkus to později.'
+      return false
+    end
+    edit_yaml_resume(yaml_path)
 
     puts
     puts "  \u25B6  #{source_id}: reaktivováno"
@@ -371,16 +380,22 @@ class SourceManager
   # YAML resume: enabled: false + pause komentáře → enabled: true
   # @return [Boolean] zdroj je po úpravě opravdu zapnutý
   def edit_yaml_resume(yaml_path)
+    content = resumed_yaml(yaml_path)
+    return false unless content
+
+    File.write(yaml_path, content, encoding: 'UTF-8')
+    true
+  end
+
+  # @return [String, nil] YAML se zapnutým zdrojem; nil, když ho zapnout neumíme
+  def resumed_yaml(yaml_path)
     content = File.read(yaml_path, encoding: 'UTF-8')
 
     content = content.gsub(
       /^enabled:[ \t]*false[ \t]*(?:#[^\n]*)?\n(?:#\s*paused_at:[^\n]*\n)?(?:#\s*paused_reason:[^\n]*\n)?/,
       "enabled: true\n"
     )
-    return false unless YAML.safe_load(content, permitted_classes: [Date, Time, Symbol], aliases: true)&.fetch('enabled', true)
-
-    File.write(yaml_path, content, encoding: 'UTF-8')
-    true
+    content if YAML.safe_load(content, permitted_classes: [Date, Time, Symbol], aliases: true)&.fetch('enabled', true)
   end
 
   def mastodon_accounts_path

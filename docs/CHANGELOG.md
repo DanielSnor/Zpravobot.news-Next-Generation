@@ -27,6 +27,9 @@ Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje)
 - **Syndication API** (`SyndicationMediaFetcher`, Tiery 1.5 a 3.5, doplňování videa) a přepínač `nitter_processing`. Od 18. 12. vrací na vše 403, videa ve všech kvalitách dává vlastní Nitter. Každý tweet teď jde stejnou cestou: stránka tweetu z Nitteru, a když se nenačte, položka z Nitter RSS. Mění se jen `phonearena`, `pocketlint` a `rainmaker1973`, které měly Nitter vypnutý. Klíč `nitter_processing` ve starších konfiguracích se ignoruje. Viz ADR-057
 
 ### Změněno
+- **Obnovený zdroj z X nevydá tweety z doby pauzy**, stejně jako ostatní platformy. `obnov` i `manage_source.rb resume` zapnou zdroj, až když je zvolený začátek zapsaný v databázi; jinak zůstane pozastavený a příkaz to řekne
+- **RSS: články nad limit jednoho běhu vyjdou v dalších bězích**, pokud nejsou starší než 12 hodin. Dřív se starší z nich nevydaly nikdy
+- **Holé „ano“ platí jen jako odpověď na zprávu s jediným čekajícím návrhem**, jinak údržbot vypíše, co na odpověď čeká
 - **Nové tweety pod vlastním retweetem se neztrácejí**: když účet znovu sdílel starší tweet nebo na něj odpověděl, engine vše pod ním od 22. 12. považoval za staré a nečetl další stránku. O stáří teď rozhoduje čas v ID tweetu
 - **Popisek z článku nepatří jiné fotce**: weby, které mají všechny fotky v jedné složce s kódem (Ekolist), se párují podle jména souboru
 - **Úklid nastavení zdrojů**: volby `nitter_processing`, `truncation.soft_threshold`, `truncation.full_text_domain` a `content.include_thumbnail`, které engine nečetl, zmizely ze zdrojů, z průvodce i z kontroly nastavení, ta je teď hlásí jako neznámé. `source.no_shorts`, jak ho zapisuje `create_source.rb`, opravdu vynechá Shorts (engine hledal jen `content.no_shorts`)
