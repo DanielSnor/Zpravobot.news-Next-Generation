@@ -112,6 +112,7 @@ def found(html, picture = "#{PAGE}parlament.jpg") = Utils::ArticleCaptions.find(
 def img(src, alt = PERSON, name: 'src') = "<img class=\"x\" #{name}=\"#{src}\" alt=\"#{alt}\">"
 {
   'rozměr na konci' => ['7792619.jpg', 'o_7792619_1024.jpg'], 'ořez WordPressu' => ['Koala-1024x576.png', 'Koala-1440x810-c.png'],
+  'rozměr za vykřičníkem' => ['e6ffb6c50bc1424ab10ecf09e063cd63/kocka_6.jpg', 'mC/e6ffb6c50bc1424ab10ecf09e063cd63/kocka_6.jpg!w=666.jpg'],
   'kód ve složce' => ['6b2a5d68e912e548a94b40b1/350/197?_sig=a', '6b2a5d68e912e548a94b40b1/1048/590/CROP?_sig=b']
 }.each { |name, (feed, page)| check(name, [PERSON]) { found(img("/img/#{page}"), PAGE + feed) } }
 check('adresa schovaná v parametru', [PERSON]) { found(img('/_next/image?url=https%3A%2F%2Fweb.cz%2Ffoto%2Fparlament.jpg&amp;w=16 16w', name: 'srcSet')) }
@@ -119,7 +120,7 @@ check('obrázek načítaný až později', [PERSON]) { found(img('/top/parlament
 {
   'jiná fotka z téže série' => ['profimedia-1.jpg', 'profimedia-1065788650.jpg'], 'jiné číslo' => ['defence.jpg', 'defence-2.jpg'],
   'jiný kód' => ['6b2a5d68e912e548a94b40b1/350/197', '6b2aa62de912e548a94b4510/350/197'], 'delší jméno' => ['bourka.jpg', 'bourka-praha.jpg'],
-  'jméno, které nic neříká' => ['crop', 'crop']
+  'jméno, které nic neříká' => ['crop', 'crop'], 'společná složka všech fotek' => ['e6ffb6c50bc1424ab10ecf09e063cd63/kocka_6.jpg', 'e6ffb6c50bc1424ab10ecf09e063cd63/pes_9.jpg!w=212!h=79.jpg']
 }.each { |name, (feed, page)| check(name, []) { found(img("/img/#{page}"), PAGE + feed) } }
 
 puts "\nPopisek pod fotkou a ve strukturovaných datech"

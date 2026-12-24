@@ -547,11 +547,14 @@ end
 
     posts = if seeded
       # Další stránka jen tehdy, když na téhle žádný známý tweet není. První položka
-      # sama nestačí: připnutý tweet je nahoře vždy.
+      # sama nestačí: připnutý tweet je nahoře vždy. Ani známý výš nestačí, když stránka
+      # končí čerstvým tweetem: vlastní retweet nebo odpověď vrací nahoru staré tweety.
       adapter.fetch_timeline do |page|
         page_ids = page.map { |p| p.id.to_s }
         known = @state_manager.twitter_seen_ids(source.id, page_ids)
-        known.include?(page_ids.last) || page_ids.drop(1).any? { |id| known.include?(id) }
+        own = page.reverse.find { |p| !p.is_repost }
+        known.include?(page_ids.last) ||
+          (page_ids.drop(1).any? { |id| known.include?(id) } && !(own && fresh_tweet?(source, own)))
       end
     else
       adapter.fetch_timeline(max_pages: 1)
@@ -618,14 +621,25 @@ end
 
   # Neviděné tweety pod posledním známým nejsou nové: dostaly se na stránku, protože
   # účet něco smazal, a v evidenci chybí (starší než seed, nebo jim vypršela).
-  # Výjimkou je tweet, který Mastodon nevzal a pořád se zkouší.
+  # Výjimkou je tweet, který Mastodon nevzal a pořád se zkouší, a vše od čerstvého
+  # tweetu výš: známý tweet pod sebe nové dostane, když ho účet znovu sdílí nebo na něj
+  # odpoví. Retweet se posuzuje podle okolí, protože má ID (a tedy čas) původního tweetu.
   # @return [Array<Post>]
   def tweets_below_known(source, posts, seen)
     last_known = posts.rindex { |p| seen.include?(p.id.to_s) }
     # Známá jen první položka = připnutý tweet, o ostatních nic neříká
     return [] if last_known.nil? || last_known.zero?
 
-    posts.drop(last_known + 1).reject { |p| @state_manager.publish_failing_for(source.id, p.id.to_s) }
+    below = posts.drop(last_known + 1)
+    last_fresh = below.rindex { |p| !p.is_repost && fresh_tweet?(source, p) }
+    below = below.drop(last_fresh + 1) if last_fresh
+    below.reject { |p| @state_manager.publish_failing_for(source.id, p.id.to_s) }
+  end
+
+  # Podle času v ID: mladší než den, nebo než poslední úspěšné čtení, když je starší
+  def fresh_tweet?(source, post)
+    limit = [extract_since_time(@state_manager.get_source_state(source.id)), Time.now - 86_400].compact.min
+    Time.at(((post.id.to_i >> 22) + 1_288_834_974_657) / 1000.0) > limit
   end
 
   def cleanup_twitter_seen

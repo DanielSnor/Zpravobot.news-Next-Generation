@@ -37,7 +37,9 @@ module Utils
 
     # @return [String, nil] what the addresses of all sizes of a picture have in common
     def picture_name(url)
-      name = File.basename(url.to_s.split(/[?#]/).first.to_s, '.*').downcase.sub(SIZE_SUFFIX, '')
+      # photo.jpg!w=666.jpg is photo.jpg in another size
+      path = url.to_s.split(/[?#]/).first.to_s.sub(/(\.\w{3,4})!.*\z/, '\1')
+      name = File.basename(path, '.*').downcase.sub(SIZE_SUFFIX, '')
       name if name.length >= MIN_NAME_LENGTH
     end
 
