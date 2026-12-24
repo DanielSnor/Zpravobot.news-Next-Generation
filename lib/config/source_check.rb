@@ -9,11 +9,10 @@ module Config
   # vydávají totéž na stejný účet, a bot s profilem z víc zdrojů.
   class SourceCheck
     # Volby, které kód čte. Nová volba patří i sem.
-    # nitter_processing už nic nedělá (ADR-057), ale zůstalo ve stovkách zdrojů.
     KNOWN = {
       nil => %w[id enabled platform language bluesky_source_type rss_source_type source target scheduling filtering
                 formatting content processing profile_sync thread_handling mentions url truncation thumbnail
-                monitoring feed_selection nitter_processing],
+                monitoring feed_selection],
       'source' => %w[handle local_handle feed_url feed_name channel_id playlist_id no_shorts nitter_instance
                      browserless_token facebook_cookies instagram_cookies],
       'target' => %w[mastodon_account mastodon_instance mastodon_token visibility],
@@ -25,7 +24,7 @@ module Config
                          move_url_to_end include_quoted_text show_author_header show_platform_emoji show_real_name
                          read_more_prefix max_length],
       'content' => %w[show_title_as_content combine_title_and_content title_separator description_max_lines
-                      include_views include_view_count include_thumbnail max_input_chars no_shorts],
+                      include_views include_view_count max_input_chars no_shorts],
       'processing' => %w[max_length post_length trim_strategy smart_tolerance_percent truncation_indicator
                          content_replacements url_domain_fixes ogp_fetch_link_card text_from_link_card caption_from_article
                          video_dedup_hours max_video_size_mb],
@@ -33,11 +32,10 @@ module Config
       'thread_handling' => %w[enabled mode show_indicator indicator_position fetch_context cache_enabled cache_ttl_hours],
       'mentions' => %w[type value],
       'url' => %w[replace_from replace_to domain_fixes domain_rewrites no_trim_domains],
-      'truncation' => %w[max_length soft_threshold full_text_domain],
+      'truncation' => %w[max_length],
       'thumbnail' => %w[upload_as_media],
       'monitoring' => %w[ok_if_idle],
-      'feed_selection' => %w[window_hours min_likes max_per_author skip_labels skip_handles],
-      'nitter_processing' => %w[enabled]
+      'feed_selection' => %w[window_hours min_likes max_per_author skip_labels skip_handles]
     }.freeze
 
     IDENTITY = %w[feed_url channel_id playlist_id handle].freeze

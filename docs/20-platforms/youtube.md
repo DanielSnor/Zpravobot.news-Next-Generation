@@ -198,7 +198,7 @@ YouTube automaticky spravuje dva typy playlistů pro každý kanál:
 | `UC…` | Všechna videa (včetně Shorts a livestreamů) |
 | `UULF…` | Pouze long-form videa (bez Shorts a livestreamů) |
 
-Per-source konfigurace `content.no_shorts: true` přepne feed URL na UULF playlist.
+Per-source konfigurace `source.no_shorts: true` (starší zápis `content.no_shorts` platí dál) přepne feed URL na UULF playlist.
 
 I při použití UULF mohou Shorts ojediněle proniknout — adaptér detekuje jejich přítomnost v URL (`/shorts/`) pro případné logování.
 
@@ -240,8 +240,8 @@ scheduling:
 |---|---|
 | `source.channel_id` | YouTube Channel ID (povinné) |
 | `source.playlist_id` | Konkrétní playlist místo celého kanálu |
-| `content.no_shorts` | `true` = použít UULF playlist (filtruje Shorts) |
-| `content.description_lines` | Max počet řádků popisu videa |
+| `source.no_shorts` | `true` = použít UULF playlist (filtruje Shorts) |
+| `content.description_max_lines` | Max počet řádků popisu videa |
 | `monitoring.ok_if_idle` | `true` = nealertovat na idle (pro příležitostné zdroje); chyby se stále reportují |
 
 ---

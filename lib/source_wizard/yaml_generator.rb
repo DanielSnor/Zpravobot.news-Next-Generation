@@ -131,7 +131,6 @@ class SourceGenerator
       lines << "  combine_title_and_content: #{mode_settings[:combine_title_and_content]}"
 
       if data[:platform] == 'youtube'
-        lines << "  include_thumbnail: #{data[:include_thumbnail].nil? ? true : data[:include_thumbnail]}"
         lines << "  description_max_lines: #{data[:description_max_lines] || 3}"
         lines << "  include_views: #{data[:include_views] ? true : false}"
       end

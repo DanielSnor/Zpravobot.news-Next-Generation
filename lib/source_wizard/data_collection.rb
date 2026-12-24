@@ -416,7 +416,6 @@ class SourceGenerator
       data[:content_mode] = ask_content_mode(data)
 
       if data[:platform] == 'youtube'
-        data[:include_thumbnail] = ask_yes_no('Zahrnout thumbnail?', default: true, key: :thumbnail)
         data[:no_shorts] = !ask_yes_no('Zahrnout i Shorts?', default: true, key: :shorts)
         data[:include_views] = ask_yes_no('Zobrazit počet zhlédnutí?', default: false, key: :views)
       end

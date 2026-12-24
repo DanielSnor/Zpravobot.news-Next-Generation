@@ -11,6 +11,8 @@ require 'fileutils'
 require 'stringio'
 require 'yaml'
 require_relative '../lib/source_wizard/source_generator'
+require 'json'
+require_relative '../lib/adapters/factory'
 
 $passed = 0
 $failed = 0
@@ -110,6 +112,9 @@ test('Instagram: profil z jeho účtu', ['web_instagram', 'instagram', 'web'], [
 threads = create(%w[--yes --platform threads --feed-url https://rss.app/feeds/a.xml --handle web --account web])
 test('Threads: profil z jeho účtu', %w[threads web], threads.yaml['profile_sync']['social_profile'].values)
 yt = create(%w[--yes --platform youtube --channel-id UCabc --handle web --no-shorts --account sbirka])
+test('YouTube: jen volby, které engine čte', false, yt.yaml['content'].key?('include_thumbnail'))
+test('YouTube bez Shorts se tak opravdu stahuje', 'https://www.youtube.com/feeds/videos.xml?playlist_id=UULFabc',
+     Adapters::Factory.build(Config::SourceConfig.new(JSON.parse(JSON.generate(yt.yaml), symbolize_names: true))).feed_url)
 test('YouTube k agregátoru', ['sbirka_ucabc_youtube', true, false], [yt.sources.keys.first, yt.yaml['source']['no_shorts'], yt.yaml['profile_sync']['enabled']])
 other = create(%w[--yes --platform twitter --handle web --name Web --account cizi])
 test('jiná instance: jen volby, které engine čte', [{ 'max_length' => 500 }, { 'replace_to' => 'https://x.com/' }], [other.yaml['truncation'], other.yaml['url']])

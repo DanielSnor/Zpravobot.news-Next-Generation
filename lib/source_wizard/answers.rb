@@ -38,7 +38,6 @@ module SourceWizard
     SWITCH = {
       profile_sync: 'brát z tohoto zdroje profil bota',
       threads: 'navazovat vlákna (X, Bluesky)',
-      thumbnail: 'náhled videa (YouTube)',
       shorts: 'i Shorts (YouTube)',
       views: 'počet zhlédnutí (YouTube)',
       mentions: 'zmínky jako odkazy (YouTube)',
@@ -46,7 +45,7 @@ module SourceWizard
     }.freeze
 
     # Otázky z „rozšířených možností“
-    EXTENDED = %i[priority max_posts banned threads content_mode thumbnail shorts views mentions profile_sync
+    EXTENDED = %i[priority max_posts banned threads content_mode shorts views mentions profile_sync
                   social_platform social_handle retention url_fixes keep_query ok_if_idle visibility].freeze
 
     def self.flag(key) = "--#{key.to_s.tr('_', '-')}"

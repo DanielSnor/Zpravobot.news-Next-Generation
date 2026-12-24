@@ -22,7 +22,7 @@ module Adapters
           playlist_id: source.source_playlist_id,
           source_name: source.source_name,
           language: source.data[:language],
-          no_shorts: source.data.dig(:content, :no_shorts) || false
+          no_shorts: source.data.dig(:source, :no_shorts) || source.data.dig(:content, :no_shorts) || false
         )
       when 'bluesky'
         if source.bluesky_source_type == 'feed'
