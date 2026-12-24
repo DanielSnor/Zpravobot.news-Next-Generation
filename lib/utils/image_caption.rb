@@ -17,10 +17,14 @@ module Utils
     SIZE_SUFFIX = /(?:-\d+x\d+|-scaled)+\z/
     FILE_NAME = /\.(?:jpe?g|png|webp|gif|avif)\z|\A(?:img|dsc|screenshot|snímek obrazovky)[\s_\d-]/i
     ILLUSTRATION = /\A\(?ilustra\p{L}+(?:\s+(?:foto\p{L}*|obr\p{L}+|snímek|snímka|záběr))?\)?\.?\z/i
+    # "Obrázek článku", "Featured image": what the template says about every picture
+    PLACEHOLDER = /\A(?:(?:(?:hlavní|úvodní|náhledový|hlavný|úvodný)\s+)?(?:obráz\p{L}+|fot(?:o|k\p{L}+|ografi\p{L}+)|náh[lľ]ad|náhled)\s+(?:ke?\s+)?(?:článk\p{L}+|příspěvk\p{L}+|príspevk\p{L}+)|(?:article|featured|post)\s+(?:image|photo|picture|thumbnail))\.?\z/i
     # What somebody said, not what is in the picture. A short one may be a name of a work.
     QUOTE = /\A[„“"»«][^“”"»«]{40,}/
     # "Ilustrační foto FOTO: Freepik": who took it is not what is in it
     CREDIT = /(?:\A|[\s(])(?:(?:foto|zdroj|autor)\s*:|[©@]).*\z/i
+    # The same after a caption. Not "@": it may be somebody in the picture.
+    CREDIT_BEHIND = /[\s,;|\/–(-]+(?:(?:foto|zdroj|autor)\s*:|©).*\z/i
     IMG_TAG = /<img\b[^>]*>/im
 
     module_function
@@ -35,12 +39,13 @@ module Utils
       end
     end
 
+    # @param min [Integer] a shorter name says too little to tell pictures apart
     # @return [String, nil] what the addresses of all sizes of a picture have in common
-    def picture_name(url)
+    def picture_name(url, min: MIN_NAME_LENGTH)
       # photo.jpg!w=666.jpg is photo.jpg in another size
       path = url.to_s.split(/[?#]/).first.to_s.sub(/(\.\w{3,4})!.*\z/, '\1')
       name = File.basename(path, '.*').downcase.sub(SIZE_SUFFIX, '')
-      name if name.length >= MIN_NAME_LENGTH
+      name if name.length >= min
     end
 
     # @param caption [String, nil]
@@ -52,7 +57,9 @@ module Utils
       caption = HtmlCleaner.clean(caption).gsub(/[[:space:]]+/, ' ').strip
       return '' if caption.length < MIN_LENGTH || !caption.include?(' ')
       return '' if credit_only?(caption)
-      return '' if caption.match?(FILE_NAME) || caption.match?(ILLUSTRATION) || caption.match?(QUOTE)
+
+      caption = caption.sub(CREDIT_BEHIND, '')
+      return '' if caption.match?(FILE_NAME) || filler?(caption) || caption.match?(QUOTE)
       return '' if caption.match?(/\A\p{Ll}(?!\p{Lu})/) # "dárek vánoce rodina": keywords for search engines
       return '' if repeats?(caption, title) || opens?(caption, text)
 
@@ -61,8 +68,10 @@ module Utils
 
     def credit_only?(caption)
       rest = caption.sub(CREDIT, '').strip
-      rest != caption && (rest.length < MIN_LENGTH || rest.match?(ILLUSTRATION))
+      rest != caption && (rest.length < MIN_LENGTH || filler?(rest))
     end
+
+    def filler?(caption) = caption.match?(ILLUSTRATION) || caption.match?(PLACEHOLDER)
 
     # The title once more, also with the name of the website: "Title | Web". A name that
     # is only a part of the title tells who is in the picture.
