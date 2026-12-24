@@ -205,6 +205,19 @@ check('průvodce i resume předají runneru začátek', [['ct24_twitter', '2026-
   logged
 end
 
+check('resume: dokud není začátek v databázi, zdroj zůstane vypnutý', [false, true, [true]]) do
+  states = []
+  path = nil
+  conn = Object.new
+  conn.define_singleton_method(:exec) { |_sql| nil }
+  conn.define_singleton_method(:close) { nil }
+  conn.define_singleton_method(:exec_params) { |*_args| states << File.read(path).include?('enabled: false'); raise PG::Error, 'spadlo' }
+  m, config = manager('resume_db', { 'sources/ct24_twitter.yml' => RETIRE_YAML.sub('true', 'false') }, conn: conn)
+  path = File.join(config, 'sources/ct24_twitter.yml')
+  m.define_singleton_method(:ask_init_time) { Time.now }
+  [m.resume('ct24_twitter'), File.read(path).include?('enabled: false'), states]
+end
+
 accounts = lambda do |name, yaml|
   m, config = manager(name, { 'mastodon_accounts.yml' => yaml })
   m.send(:remove_from_mastodon_accounts, 'ct24')

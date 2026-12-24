@@ -282,7 +282,9 @@ end
 
 config = { health_log_dir: dir('prikazy'), database: { schema: 'zpravobot_test' }, command_listener: { action_accounts: [ADMIN], response_visibility: 'direct' } }
 manager = SourceManager.new(config_dir: root, db_schema: 'zpravobot_test')
-manager.define_singleton_method(:with_db) { |&_block| nil }
+database = true
+manager.define_singleton_method(:with_db) { |&_block| database }
+manager.define_singleton_method(:db_available?) { true }
 actions = Monitoring::SourceActions.new(config, config_dir: root, manager: manager)
 offers = Monitoring::Proposals.new(config[:health_log_dir])
 run = ->(command, args = '', account: ADMIN, **opts) { quietly { Monitoring::CommandHandlers.new(config, actions: actions, proposals: offers).dispatch(command, args, account: account, **opts) } }
@@ -299,6 +301,13 @@ end
 check('podruhé jen řekne, že už stojí', 'adent_twitter už je pozastavený.') { run.('pozastav', 'adent_twitter') }
 check('pozastavený zdroj nejde spustit', true) { run.('spusť', 'adent').include?('nejdřív: obnov adent_twitter') }
 check('obnov se na nic neptá a zapne ho', [true, true]) { [run.('obnov', 'adent').include?('obnoven'), yaml.('adent_twitter').include?('enabled: true')] }
+check('obnov bez databáze nic nezapne a řekne to', [true, true]) do
+  run.('pozastav', 'adent')
+  database = nil
+  reply = run.('obnov', 'adent')
+  database = true
+  [reply.include?('nepodařilo obnovit'), yaml.('adent_twitter').include?('enabled: false')].tap { run.('obnov', 'adent') }
+end
 check('bot s víc zdroji: nic se neudělá, vypíší se', [true, true]) do
   [run.('pozastav', 'dvojity').include?('pozastav dva_rss'), %w[dva_rss dva_twitter].all? { |id| yaml.(id).include?('enabled: true') }]
 end
@@ -320,15 +329,23 @@ check('sync: bot, který profil nepřebírá', [true, 1]) do
   [run.('sync', 'trojity').include?('nemá zdroj, ze kterého by se bral profil'), synced.size]
 end
 check('cesta místo zdroje neprojde', true) { run.('pozastav', '../sources/adent_twitter').include?('neznám') }
-check('zásahy jsou zapsané i s autorem', [%w[pause resume sync], [ADMIN]]) do
+check('zásahy jsou zapsané i s autorem', [%w[pause resume pause resume resume sync], [ADMIN]]) do
   log = File.readlines(File.join(config[:health_log_dir], 'actions.jsonl')).map { |l| JSON.parse(l) }
   [log.map { |l| l['action'] }, log.map { |l| l['by'] }.uniq]
 end
 
-give = ->(source) { offers.offer([{ key: source, action: 'pause', source_id: source, reason: 'vlna', valid_for: 3600, quiet_for: 3600 }]) { true } }
-check('holé ano u jediného návrhu ho provede', [true, true]) { give.('adent_twitter'); [run.('ano').include?('pozastaven'), yaml.('adent_twitter').include?('enabled: false')] }
-check('holé ano u dvou návrhů nic neprovede', [true, 2]) { give.('dva_rss'); give.('dva_twitter'); [run.('ano').include?('Čekají na odpověď'), offers.open.size] }
-check('ne zdroj nechá běžet', [true, true]) { [run.('ne', '2').include?('dva_rss nechávám běžet'), yaml.('dva_rss').include?('enabled: true')] }
+give = ->(source, message = '700', valid_for: 3600) { offers.offer([{ key: source, action: 'pause', source_id: source, reason: 'vlna', valid_for: valid_for, quiet_for: 3600 }]) { message } }
+check('holé ano pod prošlým návrhem nepotvrdí jiný', [true, true, true]) do
+  give.('dva_rss', '600', valid_for: -1)
+  give.('adent_twitter')
+  ['600', nil].map { |to| run.('ano', reply_to: to).include?('Čekají na odpověď') } << yaml.('adent_twitter').include?('enabled: true')
+end
+check('holé ano pod svým návrhem ho provede', [true, true]) { [run.('ano', reply_to: '700').include?('pozastaven'), yaml.('adent_twitter').include?('enabled: false')] }
+check('holé ano pod zprávou se dvěma návrhy nic neprovede', [true, 2]) do
+  offers.offer(%w[ct_rss dva_twitter].map { |id| { key: "2#{id}", action: 'pause', source_id: id.sub('ct_', 'dva_'), reason: 'vlna', valid_for: 3600, quiet_for: 3600 } }) { '800' }
+  [run.('ano', reply_to: '800').include?('Čekají na odpověď'), offers.open.size]
+end
+check('ne zdroj nechá běžet', [true, true]) { [run.('ne', '3').include?('dva_rss nechávám běžet'), yaml.('dva_rss').include?('enabled: true')] }
 check('neplatné číslo nic neprovede', 'Návrh 99 už neplatí.') { run.('ano', '99') }
 
 # =============================================================================

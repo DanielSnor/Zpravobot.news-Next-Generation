@@ -69,13 +69,14 @@ class MemoryState
     @published = Set.new(published)
   end
 
-  def pending_start(_id) = nil
+  attr_writer :pending_start
+  def pending_start(_id) = @pending_start
   def get_source_state(_id) = @last_success && { last_success: @last_success, last_check: Time.now - 86_400 }
   def mark_check_success(_id, posts_published:) = @last_success = Time.now
   def mark_check_incomplete(_id, posts_published: 0, error: nil) = nil
   def mark_check_error(_id, message) = raise(message)
   def mark_published(_id, post_id, **) = @published << post_id
-  def log_fetch(*, **) = nil
+  def log_fetch(*, **) = @pending_start = nil
   def log_publish_failure(*, **) = nil
   def publish_failing_for(_id, post_id) = @failing.include?(post_id) ? 60.0 : nil
   def published?(_id, post_id) = @published.include?(post_id)
@@ -87,6 +88,7 @@ end
 
 FeedPost = Struct.new(:id, :published_at, :external, :is_repost) do
   def url = nil
+  def raw = nil
   def external_reply? = external
 end
 
@@ -154,6 +156,20 @@ quietly { runner.send(:process_source, source('youtube', { max_posts_per_run: 3 
 test('posty, které Mastodon nebere, neblokují ostatní', %w[v4 v5], published)
 
 # =============================================================================
+section('RSS: víc nových článků, než je limit běhu')
+# =============================================================================
+articles = (1..8).map { |i| FeedPost.new("n#{i}", Time.now - 9000 + i * 60) }
+week_old = FeedPost.new('týden starý', Time.now - 7 * 86_400)
+state = MemoryState.new(last_success: Time.now - 3600, published: ['n2'])
+published = []
+runner = runner_with(state, [week_old, *articles], published)
+run_rss = -> { quietly { runner.send(:process_source, source('rss', { max_posts_per_run: 3 })) } }
+run_rss.call
+test('nejdřív vyjdou nejstarší nevydané', %w[n1 n3 n4], published)
+3.times { run_rss.call }
+test('ostatní v dalších bězích, každý jednou, týden starý ne', %w[n1 n3 n4 n5 n6 n7 n8], published)
+
+# =============================================================================
 section('resume: zvolený čas platí i pro stahování')
 # =============================================================================
 require 'tmpdir'
@@ -164,6 +180,7 @@ Dir.mktmpdir do |dir|
   sql = nil
   conn = Object.new
   conn.define_singleton_method(:exec_params) { |query, _params| sql = "#{sql}#{query}" }
+  conn.define_singleton_method(:exec) { |_sql| nil }
   manager = SourceManager.new(config_dir: dir, db_schema: 'zpravobot_test')
   manager.define_singleton_method(:ask_init_time) { Time.now }
   manager.define_singleton_method(:with_db) { |&block| block.call(conn) }
@@ -223,6 +240,22 @@ test('nový retweet starého cizího tweetu mezi čerstvými', [fresh[1], long_a
 test('staré tweety pod čerstvými se dál nevydají', fresh.first(2).reverse,
      poll_pages([fresh[0], known_old, fresh[1], *long_ago], seen: [known_old]))
 test('po dvoudenním výpadku vyjdou i dva dny staré', [ago(47)], poll_pages([known_old, ago(100), ago(47)], seen: [known_old, ago(100)], last_success: Time.now - 48 * 3600))
+
+section('X: obnovený zdroj nevydá tweety z doby pauzy')
+resumed = lambda do |*pages, reposts: [], runs: 1|
+  published = []
+  state = MemoryState.new(seen: [known_old], last_success: Time.now - 3600)
+  state.pending_start = Time.now - 3600
+  posts = pages.flatten.map { |id| FeedPost.new(id, Time.now, false, reposts.include?(id)) }
+  runner = runner_with(state, posts, published)
+  runs.times { quietly { runner.send(:process_twitter_polling, source('twitter')) } }
+  published
+end
+paused = [ago(3), ago(30)]
+test('vyjde jen to, co přibylo po obnovení', [fresh[0]], resumed.call([fresh[0], *paused, known_old], runs: 2))
+test('když nic nepřibylo, nevyjde nic', [], resumed.call([*paused, known_old], runs: 2))
+test('nový retweet nad novým tweetem vyjde, z doby pauzy ne', [fresh[0], long_ago[0]],
+     resumed.call([long_ago[0], fresh[0], paused[0], long_ago[1], known_old], reposts: long_ago, runs: 2))
 
 # =============================================================================
 section('X: rekonstrukce vlákna nevydává staré tweety')

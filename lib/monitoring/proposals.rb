@@ -24,7 +24,7 @@ module Monitoring
     end
 
     # Založí návrhy, které se nedávno neposílaly, a předá je bloku k odeslání.
-    # Uloží je, jen když blok vrátí true; neodeslané se nabídnou příště znovu.
+    # Uloží je, jen když blok vrátí ID odeslané zprávy; neodeslané se nabídnou příště znovu.
     # @param candidates [Array<Hash>] { key:, action:, source_id:, reason:, valid_for:, quiet_for: } (sekundy)
     # @return [Integer] kolik jich odešlo
     def offer(candidates, now = Time.now)
@@ -34,10 +34,11 @@ module Monitoring
         next 0 if fresh.empty?
 
         numbered = fresh.each_with_index.to_h { |c, i| [state['next_id'] + i, c] }
-        next 0 unless yield(numbered)
+        status_id = yield(numbered)
+        next 0 unless status_id
 
         state['open'] = still_open(state, now).merge(numbered.to_h do |id, c|
-          [id.to_s, { 'action' => c[:action], 'source_id' => c[:source_id], 'reason' => c[:reason],
+          [id.to_s, { 'action' => c[:action], 'source_id' => c[:source_id], 'reason' => c[:reason], 'status_id' => status_id.to_s,
                       'expires_at' => (now + c[:valid_for]).iso8601 }]
         end)
         state['next_id'] += numbered.size

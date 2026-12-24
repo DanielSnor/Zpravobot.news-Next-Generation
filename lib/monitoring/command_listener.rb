@@ -139,7 +139,8 @@ module Monitoring
 
         # Dispatch
         response_text = handlers.dispatch(parsed[:command], parsed[:args],
-                                          account: account_acct, links: extract_links(html_content), dry_run: dry_run)
+                                          account: account_acct, links: extract_links(html_content),
+                                          reply_to: notification.dig('status', 'in_reply_to_id'), dry_run: dry_run)
 
         # Reply
         unless dry_run

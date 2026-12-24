@@ -79,8 +79,8 @@ module Monitoring
     # @param links [Array<String>] odkazy ze zprávy
     # @param dry_run [Boolean] příkazy, které něco mění, se neprovedou
     # @return [String] text odpovědi
-    def dispatch(command, args, account: nil, links: [], dry_run: false)
-      @context = { account: account, links: links }
+    def dispatch(command, args, account: nil, links: [], reply_to: nil, dry_run: false)
+      @context = { account: account, links: links, reply_to: reply_to }
       command = without_accents(command)
       method_name = COMMANDS[command]
       if ADMIN_COMMANDS.include?(command) && !admin?(account)
@@ -365,14 +365,13 @@ module Monitoring
       answer(args) { |proposal| "#{proposal['source_id']} nechávám běžet." }
     end
 
-    # Holé „ano“ platí, jen když je jasné, k čemu patří
+    # Holé „ano“ platí, jen když odpovídá na zprávu s jediným návrhem, který ještě čeká
     def answer(args)
       ids = args.to_s.scan(/\d+/).map(&:to_i).uniq
       if ids.empty?
-        open = proposals.open
-        return handle_proposals(nil) unless open.size == 1
-
-        ids = open.keys
+        reply_to = @context[:reply_to]
+        ids = proposals.open.select { |_, p| reply_to && p['status_id'] == reply_to.to_s }.keys
+        return handle_proposals(nil) unless ids.size == 1
       end
 
       ids.map do |id|

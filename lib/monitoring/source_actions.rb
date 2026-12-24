@@ -74,9 +74,9 @@ module Monitoring
     def resume(source_id, by:)
       return "#{source_id} není pozastavený." unless paused?(source_id)
 
-      @manager.resume(source_id, init_time: Time.now)
+      resumed = @manager.resume(source_id, init_time: Time.now)
       done(:resume, source_id, by) do
-        next "❌ #{source_id} se nepodařilo obnovit." if paused?(source_id)
+        next "❌ #{source_id} se nepodařilo obnovit, zůstává pozastavený. Zkuste to za chvíli znovu." if !resumed || paused?(source_id)
 
         "▶️ #{source_id} obnoven. Vydá jen příspěvky, které přibudou od teď."
       end

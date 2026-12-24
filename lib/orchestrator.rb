@@ -315,10 +315,11 @@ end
 
     # Posts newer than last_success all go out, the oldest first; what is over the
     # limit waits for the next run. Without a date (RSS, a new source) the feed
-    # reaches far back, so only its newest posts are taken.
+    # reaches far back, so only its newest posts are taken, and the recent ones
+    # that an earlier run did not get to.
     max_posts = source.max_posts_per_run
     posts = posts.sort_by { |p| p.published_at || Time.at(0) }
-    posts = posts.last(max_posts) unless since
+    posts = left_behind(source, posts[0...-max_posts] || []) + posts.last(max_posts) unless since
 
     published_count = 0
     failed_count = 0
@@ -407,6 +408,18 @@ end
 
   def undated?(post)
     post.published_at.nil? || (post.raw.is_a?(Hash) && post.raw[:undated])
+  end
+
+  # More new posts than the limit came between two runs: the older ones still go out.
+  # Only for as long as a failed post is retried, the feed may offer weeks of articles.
+  def left_behind(source, posts)
+    recent = Time.now - PUBLISH_RETRY_SECONDS
+    posts.select do |post|
+      next if undated?(post) || post.published_at < recent
+
+      post_id = post.id || post.url
+      !@state_manager.published?(source.id, post_id) && !@state_manager.skipped_recently?(source.id, post_id)
+    end
   end
 
   # A post older than the last check that has already been published or filtered out
@@ -562,6 +575,7 @@ end
 
     posts = posts.select(&:id).uniq { |p| p.id.to_s }
     ids = posts.map { |p| p.id.to_s }
+    start = @state_manager.pending_start(source.id) # log_fetch ho ukončí
     @state_manager.log_fetch(source.id, posts_found: posts.length)
 
     unless seeded
@@ -572,6 +586,7 @@ end
     end
 
     seen = @state_manager.twitter_seen_ids(source.id, ids)
+    seen += leave_out_paused(source, posts, start) if start.is_a?(Time)
     if seen.empty? && posts.any?
       log_warn("[#{source.id}] No known tweet in fetched timeline — older tweets may have been missed")
     end
@@ -619,6 +634,17 @@ end
     finish_check(source, published: published_count, failed: failed_count)
   end
 
+  # Obnovený zdroj: co vyšlo do zvoleného začátku, se jen označí jako viděné.
+  # Retweet má čas původního tweetu, nový je jen nad novým vlastním tweetem.
+  # @return [Array<String>] ID označených tweetů
+  def leave_out_paused(source, posts, start)
+    last_new = posts.rindex { |p| !p.is_repost && tweet_time(p) > start } || -1
+    old = posts.each_with_index.select { |p, i| p.is_repost ? i > last_new : tweet_time(p) <= start }.map { |p, _| p.id.to_s }
+    @state_manager.touch_twitter_seen(source.id, old)
+    log_info("[#{source.id}] Starting from #{start}: #{old.length} older tweets left out")
+    old
+  end
+
   # Neviděné tweety pod posledním známým nejsou nové: dostaly se na stránku, protože
   # účet něco smazal, a v evidenci chybí (starší než seed, nebo jim vypršela).
   # Výjimkou je tweet, který Mastodon nevzal a pořád se zkouší, a vše od čerstvého
@@ -639,8 +665,10 @@ end
   # Podle času v ID: mladší než den, nebo než poslední úspěšné čtení, když je starší
   def fresh_tweet?(source, post)
     limit = [extract_since_time(@state_manager.get_source_state(source.id)), Time.now - 86_400].compact.min
-    Time.at(((post.id.to_i >> 22) + 1_288_834_974_657) / 1000.0) > limit
+    tweet_time(post) > limit
   end
+
+  def tweet_time(post) = Time.at(((post.id.to_i >> 22) + 1_288_834_974_657) / 1000.0)
 
   def cleanup_twitter_seen
     removed = @state_manager.cleanup_twitter_seen(retention_days: TWITTER_SEEN_RETENTION_DAYS)
