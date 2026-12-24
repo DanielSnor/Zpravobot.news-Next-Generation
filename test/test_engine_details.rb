@@ -377,6 +377,23 @@ check('úprava: video, které neprošlo, má náhled a odkaz', ["Text\n🎬 http
   only_frame.define_singleton_method(:upload_media_parallel) { |*_a, **_o| [] }
   edit(tweet('Text', [video.call, frame.call], has_video: true), only_frame)
 end
+# Status s přílohami `kept`, nahraje se jen prvních `count` nových
+partial = lambda do |count, kept, frame: true|
+  StubMastodon.new.tap do |mastodon|
+    mastodon.define_singleton_method(:upload_media_parallel) { |items, **_o| items.first(count).map { |i| "id:#{File.basename(i[:url])}" } }
+    mastodon.define_singleton_method(:upload_media_from_url) { |*_a, **_o| nil } unless frame
+    mastodon.define_singleton_method(:get_status) { |_id| { 'media_attachments' => kept.map { |id, type| { 'id' => id, 'type' => type } } } }
+  end
+end
+photos = { 'p1' => 'image', 'p2' => 'image' }
+check('úprava: se zmínkou zůstanou fotky, ne průhledný obrázek', %w[p1 p2]) { edit(tweet('Text https://bsky.app/profile/nekdo.cz', [image.call, image.call]), partial.call(0, photos)).last }
+check('úprava: projde jen jedna fotka ze dvou → zůstanou původní', %w[p1 p2]) { edit(tweet('Text', [image.call, image.call]), partial.call(1, photos)).last }
+check('úprava: nových je víc než původních → platí nové', ['id:a.jpg']) { edit(tweet('Text', [image.call, image.call]), partial.call(1, { 'p1' => 'image' })).last }
+check('úprava: pět fotek, Mastodon bere čtyři → platí nové', 4) { edit(tweet('Text', Array.new(5) { image.call }), partial.call(4, Array.new(5) { |i| ["p#{i}", 'image'] })).last.size }
+check('úprava: vydané video zůstane, odkaz netřeba', ['Text', ['v1']]) { edit(tweet('Text', [video.call, frame.call], has_video: true), partial.call(0, { 'v1' => 'video' })) }
+check('úprava: neprojde video ani náhled → původní příloha a odkaz', ["Text\n🎬 https://x.com/zb/status/99", ['p1']]) do
+  edit(tweet('Text', [video.call, frame.call], has_video: true), partial.call(0, { 'p1' => 'image' }, frame: false))
+end
 check('po úpravě se eviduje nové ID tweetu', [%w[m1 99]]) do
   state = EditState.new
   edit(tweet('Text'), StubMastodon.new, state: state)
@@ -544,6 +561,8 @@ check('tentýž článek na jiné subdoméně už vyšel', true) { known_as?(pos
 check('jiné číslo je jiný článek', false) { known_as?(postoj, 'https://podpora.postoj.sk/205041/clanok') }
 check('delší cesta se stejným koncem je jiný článek', false) { known_as?(['https://www.postoj.sk/sk/205040/clanok'], 'https://podpora.postoj.sk/205040/clanok') }
 check('stejná cesta na jiném webu je jiný článek', false) { known_as?(postoj, 'https://www.dennikn.sk/205040/clanok') }
+check('krátká doména není společná koncovka', true) { known_as?(['https://www.e15.cz/byznys/205040'], 'https://zpravy.e15.cz/byznys/205040') }
+check('ministerstva na gov.cz jsou různé weby', false) { known_as?(['https://mvcr.gov.cz/clanek/205040'], 'https://mzv.gov.cz/clanek/205040') }
 check('weby pod společnou koncovkou se nepletou', false) { known_as?(['https://one.co.uk/news/205040'], 'https://two.co.uk/news/205040') }
 check('obecná cesta článek neurčuje', false) { known_as?(['https://a.blog.cz/?p=12345'], 'https://b.blog.cz/?p=12345') }
 check('ID, které není adresa, se nehledá', false) { known_as?(['at://did/1/205040'], '205040') }
