@@ -360,7 +360,6 @@ formatting:
 
 url:
   replace_to: "https://x.com/"
-  replace_from: ["https://twitter.com/", "https://x.com/", "https://xcancel.com/", "https://nitter.net/"]
 
 mentions:
   type: "domain_suffix"

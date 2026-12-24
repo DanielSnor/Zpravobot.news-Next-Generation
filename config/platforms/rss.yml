@@ -49,9 +49,7 @@ formatting:
 # URL - Úprava odkazů
 # ------------------------------------------------------------
 url:
-  replace_from: []
   replace_to: ""
-  domain_fixes: []
 
 # ------------------------------------------------------------
 # MENTIONS - Zpracování zmínek

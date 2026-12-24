@@ -27,6 +27,9 @@ Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje)
 - **Syndication API** (`SyndicationMediaFetcher`, Tiery 1.5 a 3.5, doplňování videa) a přepínač `nitter_processing`. Od 18. 12. vrací na vše 403, videa ve všech kvalitách dává vlastní Nitter. Každý tweet teď jde stejnou cestou: stránka tweetu z Nitteru, a když se nenačte, položka z Nitter RSS. Mění se jen `phonearena`, `pocketlint` a `rainmaker1973`, které měly Nitter vypnutý. Klíč `nitter_processing` ve starších konfiguracích se ignoruje. Viz ADR-057
 
 ### Změněno
+- **Několikadenní výpadek runneru zůstává vážnou chybou**: kontrola hledala poslední dokončený běh jen v dnešním a včerejším logu a třetí den ohlásila, že je vyřešeno
+- **Kontrola nastavení** hlásí i překlep, chybějící účet a neznámou platformu v `profile_sync.social_profile` a volby, které engine nečte (`url.replace_from`, `url.domain_fixes`, `thumbnail.upload_as_media`, `filtering.allow_self_retweets`, `formatting.show_real_name`, `formatting.show_platform_emoji`, `thread_handling.fetch_context`, `cache_enabled`, `cache_ttl_hours`); zmizely i z `config/platforms`
+- **`create_source.rb --profile-sync` bez `--handle`** u Instagramu, Threads a YouTube skončí chybou, dřív založil zdroj s vypnutým profilem
 - **Obnovený zdroj z X nevydá tweety z doby pauzy**, stejně jako ostatní platformy. `obnov` i `manage_source.rb resume` zapnou zdroj, až když je zvolený začátek zapsaný v databázi; jinak zůstane pozastavený a příkaz to řekne
 - **RSS: články nad limit jednoho běhu vyjdou v dalších bězích**, pokud nejsou starší než 12 hodin. Dřív se starší z nich nevydaly nikdy
 - **Holé „ano“ platí jen jako odpověď na zprávu s jediným čekajícím návrhem**, jinak údržbot vypíše, co na odpověď čeká

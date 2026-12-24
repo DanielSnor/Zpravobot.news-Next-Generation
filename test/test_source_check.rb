@@ -50,7 +50,8 @@ test('překlep v názvu oddílu', ['a: neznámá volba filterng, nemá být filt
 test('volba v nesprávném oddílu', ['a: neznámá volba processing.skip_replies'],
      problems('a' => source(extra: "processing:\n  skip_replies: true\n")))
 { 'nitter_processing' => "nitter_processing:\n  enabled: true\n", 'truncation.soft_threshold' => "truncation:\n  soft_threshold: 950\n",
-  'truncation.full_text_domain' => "truncation:\n  full_text_domain: x.com\n", 'content.include_thumbnail' => "content:\n  include_thumbnail: true\n" }.each do |key, extra|
+  'truncation.full_text_domain' => "truncation:\n  full_text_domain: x.com\n", 'content.include_thumbnail' => "content:\n  include_thumbnail: true\n",
+  'url.domain_fixes' => "url:\n  domain_fixes: []\n", 'thread_handling.cache_enabled' => "thread_handling:\n  cache_enabled: true\n" }.each do |key, extra|
   test("zrušená volba #{key} se hlásí", true, problems('a' => source(extra: extra)).join.start_with?("a: neznámá volba #{key}"))
 end
 test('stejný feed na stejný účet', ['a a b: stejný zdroj na stejný účet, vše vyjde 2×'],
@@ -66,6 +67,12 @@ test('profil z jednoho zdroje je v pořádku', [],
 test('bez profile_sync platí výchozí hodnota platformy', [], problems('a' => source(extra: SYNC_ON), 'b' => source(feed: other_feed)))
 test('platforma s profilem zapnutým od začátku', 1,
      problems('a' => source(extra: SYNC_ON), 'b' => source(feed: other_feed).sub('platform: rss', 'platform: twitter')).size)
+social = ->(profile) { problems('a' => source(extra: "profile_sync:\n  enabled: true\n  social_profile:#{profile}\n")) }
+test('profil odjinud', [], social.call(" {platform: twitter, handle: web}"))
+test('překlep v účtu profilu', ['a: neznámá volba profile_sync.social_profile.handel, nemá být handle?'], social.call(' {platform: twitter, handel: web}'))
+test('profil bez účtu', ['a: v profile_sync.social_profile chybí handle'], social.call(' {platform: twitter}'))
+test('profil z neznámé platformy', ['a: z platformy tiktok se profil brát neumí (profile_sync.social_profile)'], social.call(' {platform: tiktok, handle: web}'))
+test('profil jen jménem', ['a: profile_sync.social_profile má mít platform a handle'], social.call(' web'))
 test('neznámý účet', ['a: účet nikdo není v mastodon_accounts.yml'], problems('a' => source(account: 'nikdo')))
 test('chyba v zápisu', true, problems('a' => "platform: [rss\n").first.to_s.start_with?('a: chyba v zápisu'))
 test('prázdný soubor', ['a: soubor není platné nastavení'], problems('a' => ''))

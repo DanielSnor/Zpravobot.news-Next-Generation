@@ -42,18 +42,10 @@ formatting:
   prefix_post_url: "\n📺 "          # Prefix před URL videa (extra řádek + emoji)
 
 # ------------------------------------------------------------
-# THUMBNAIL - Zpracování náhledů
-# ------------------------------------------------------------
-thumbnail:
-  upload_as_media: true             # Upload thumbnail jako Mastodon média
-
-# ------------------------------------------------------------
 # URL - Úprava odkazů
 # ------------------------------------------------------------
 url:
-  replace_from: []
   replace_to: ""
-  domain_fixes: []
 
 # ------------------------------------------------------------
 # MENTIONS - Zpracování zmínek
