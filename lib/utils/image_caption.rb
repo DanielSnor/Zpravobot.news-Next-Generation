@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'json'
 require_relative 'html_cleaner'
 
 module Utils
@@ -23,8 +24,9 @@ module Utils
     QUOTE = /\A[„“"»«][^“”"»«]{40,}/
     # "Ilustrační foto FOTO: Freepik": who took it is not what is in it
     CREDIT = /(?:\A|[\s(])(?:(?:foto|zdroj|autor)\s*:|[©@]).*\z/i
-    # The same after a caption. Not "@": it may be somebody in the picture.
-    CREDIT_BEHIND = /[\s,;|\/–(-]+(?:(?:foto|zdroj|autor)\s*:|©).*\z/i
+    # The same after a caption. "@" only as "(@ ČTK / Jan Novák)" at the end: "@name" may
+    # be somebody in the picture.
+    CREDIT_BEHIND = /[\s,;|\/–(-]+(?:(?:foto|zdroj|autor)\s*:|©).*\z|\s*\(@\s[^()]*\)\.?\z/i
     IMG_TAG = /<img\b[^>]*>/im
 
     module_function
@@ -54,7 +56,7 @@ module Utils
     # @return [String] cleaned caption, '' when it does not describe the picture
     def clean(caption, title: nil, text: nil)
       caption = caption.to_s.gsub(/<!\[CDATA\[|\]\]>/, '')
-      caption = HtmlCleaner.clean(caption).gsub(/[[:space:]]+/, ' ').strip
+      caption = unwrap(HtmlCleaner.clean(caption).gsub(/[[:space:]]+/, ' ').strip)
       return '' if caption.length < MIN_LENGTH || !caption.include?(' ')
       return '' if credit_only?(caption)
 
@@ -63,6 +65,15 @@ module Utils
       return '' if caption.match?(/\A\p{Ll}(?!\p{Lu})/) # "dárek vánoce rodina": keywords for search engines
       return '' if repeats?(caption, title) || opens?(caption, text)
 
+      caption
+    end
+
+    # ["Surgeon in a hospital."]: a website printed its list of captions as it was
+    def unwrap(caption)
+      return caption unless caption.start_with?('["') && caption.end_with?('"]')
+
+      JSON.parse(caption).grep(String).join(' ').strip
+    rescue JSON::ParserError
       caption
     end
 

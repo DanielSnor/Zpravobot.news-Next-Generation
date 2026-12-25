@@ -146,6 +146,7 @@ end
 check('popisek pod galerií nepatří jedné fotce', ['', 1]) { from_article(figure('', img('/foto/jina.jpg', '')).b) }
 check('strukturovaná data', [PERSON, 1]) { from_article(json_ld('https:\/\/web.cz\/foto\/parlament.jpg').b) }
 check('data o jiné fotce', ['', 1]) { from_article(json_ld('https://web.cz/foto/logo-webu.jpg').b) }
+check('popisek v zápisu seznamu ve stránce', [PERSON, 1]) { from_article(img('/foto/parlament.jpg', "[&quot;#{PERSON}&quot;]").b) }
 check('rozbitá data', ['', 1]) { from_article(json_ld('https://web.cz/foto/parlament.jpg', '}').b) }
 
 puts "\nCo popisek není"
@@ -164,6 +165,14 @@ check('název díla v uvozovkách', '„Hej, mistře!“ na hlavním nádraží'
   'autor za popiskem' => ['Matúš Šutaj Eštok. FOTO: TASR/Roman Hanc', 'Matúš Šutaj Eštok.'],
   'autor dvakrát' => ['Volodymyr Zelenskyj FOTO: Kancelář prezidenta / se souhlasem FOTO: Kancelář prezidenta / se souhlasem', 'Volodymyr Zelenskyj'],
   'autor v závorce' => ['Budova parlamentu (Zdroj: ČTK)', 'Budova parlamentu'], 'autor za značkou' => ['Budova parlamentu, © Reuters', 'Budova parlamentu'],
+  'autor za zavináčem v závorce' => ['Guy Den Ouden musí podstoupit operaci srdce (@ ČTK / imago sportfotodienst / Marleen Fouchie)', 'Guy Den Ouden musí podstoupit operaci srdce'],
+  'zmínka v závorce není autor' => ['Zpěvačka na pódiu (@lucie)', 'Zpěvačka na pódiu (@lucie)'],
+  'závorka uprostřed zůstane' => ['Zpěvačka a kapela (@ Lucerna) na pódiu', 'Zpěvačka a kapela (@ Lucerna) na pódiu'],
+  'popisek v zápisu seznamu' => ['["Female surgeon at operating room. Young woman doctor."]', 'Female surgeon at operating room. Young woman doctor.'],
+  'víc popisků v seznamu' => ['["Budova parlamentu.", "Vchod do budovy."]', 'Budova parlamentu. Vchod do budovy.'],
+  'výplň v seznamu' => ['["Ilustrační foto"]', ''],
+  'rozbitý seznam zůstane' => ['["Budova "nového" parlamentu"]', '["Budova "nového" parlamentu"]'],
+  'obyčejná hranatá závorka' => ['[Archivní] Budova parlamentu', '[Archivní] Budova parlamentu'],
   'zmínka není autor' => ['Zpěvačka a kapela @lucie na pódiu', 'Zpěvačka a kapela @lucie na pódiu'],
   'obrázek něčeho určitého' => ['Obrázek článku ze starých novin', 'Obrázek článku ze starých novin']
 }.each { |name, (caption, clean)| check(name, clean) { Utils::ImageCaption.clean(caption) } }

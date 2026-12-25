@@ -27,7 +27,7 @@ Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje)
 - **Syndication API** (`SyndicationMediaFetcher`, Tiery 1.5 a 3.5, doplňování videa) a přepínač `nitter_processing`. Od 18. 12. vrací na vše 403, videa ve všech kvalitách dává vlastní Nitter. Každý tweet teď jde stejnou cestou: stránka tweetu z Nitteru, a když se nenačte, položka z Nitter RSS. Mění se jen `phonearena`, `pocketlint` a `rainmaker1973`, které měly Nitter vypnutý. Klíč `nitter_processing` ve starších konfiguracích se ignoruje. Viz ADR-057
 
 ### Změněno
-- **Popisky obrázků z článků**: najdou se i u hlavní fotky s krátkým jménem souboru (`zuna.jpg`), autor fotky za popiskem se vynechá a „Obrázek článku“ se za popisek nepočítá
+- **Popisky obrázků z článků**: najdou se i u hlavní fotky s krátkým jménem souboru (`zuna.jpg`), autor fotky za popiskem se vynechá a „Obrázek článku“ se za popisek nepočítá. Autor se pozná i v podobě „(@ ČTK / Jan Novák)“ na konci a popisek, který web vypsal jako seznam `["…"]`, vyjde bez závorek
 - **Dlouhá adresa nezkracuje text**: do limitu 500 znaků se počítá adresa bez sledovacích parametrů, které v postu stejně nejsou, a i u velmi dlouhé adresy zbude aspoň 200 znaků textu
 - **Úprava postu nepřijde o fotky**: když se při úpravě nenahrají všechny, zůstanou původní přílohy, i když text někoho zmiňuje
 - **Přesunutý článek** se pozná i u webů s krátkou doménou (`www.e15.cz` → `zpravy.e15.cz`), dřív vyšel podruhé
