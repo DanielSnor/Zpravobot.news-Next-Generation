@@ -87,7 +87,7 @@ FeedResponse = Struct.new(:code, :body, :message) do
 end
 
 def rss_posts(body)
-  HttpClient.define_singleton_method(:get) { |*_a, **_o| FeedResponse.new('200', body.dup, 'OK') }
+  HttpClient.define_singleton_method(:get_public) { |*_a, **_o| FeedResponse.new('200', body.dup, 'OK') }
   Adapters::RssAdapter.new(feed_url: 'http://feed.test/rss').fetch_posts
 end
 

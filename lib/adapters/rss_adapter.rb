@@ -25,6 +25,8 @@ module Adapters
   class RssAdapter < BaseAdapter
     USER_AGENT = 'Mozilla/5.0 (compatible; zpravobot/1.0; +https://zpravobot.news)'
     MAX_REDIRECTS = 5
+    # The largest feed in use has 2.4 MB (12/2026)
+    MAX_FEED_BYTES = 20 * 1024 * 1024
     MAX_ID_LENGTH = 255
     REDIRECT_CODES = %w[301 302 307 308].freeze
 
@@ -104,7 +106,7 @@ module Adapters
         end
         visited << current_url
 
-        response = HttpClient.get(current_url,
+        response = HttpClient.get_public(current_url, max_size: MAX_FEED_BYTES,
           headers: { 'Accept' => 'application/rss+xml, application/xml, text/xml, */*' },
           user_agent: USER_AGENT)
 

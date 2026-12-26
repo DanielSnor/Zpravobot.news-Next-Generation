@@ -40,6 +40,7 @@ require 'fileutils'
 $LOAD_PATH.unshift File.expand_path('../lib', __dir__)
 
 require 'optparse'
+require 'yaml'
 require 'logging'
 require 'orchestrator'
 
@@ -51,12 +52,30 @@ LOCKFILE = File.expand_path('../tmp/run_zbnw.lock', __dir__)
 # platformami — se společným zámkem by se oba běhy navzájem vyřazovaly.
 TWITTER_LOCKFILE = File.expand_path('../tmp/run_zbnw_twitter.lock', __dir__)
 
-def acquire_lock(path = LOCKFILE)
+# A run holds the lock of everything it processes: also a run by hand must not
+# meet the cron on the same sources.
+def locks_for(options)
+  platform = options[:platform] || (options[:source] && source_platform(options[:source], options[:config_dir]))
+  return [platform == 'twitter' ? TWITTER_LOCKFILE : LOCKFILE] if platform
+  return [LOCKFILE] if options[:exclude_platform] == 'twitter'
+
+  [LOCKFILE, TWITTER_LOCKFILE]
+end
+
+# @return [String, nil] nil when the source cannot be read
+def source_platform(source_id, config_dir)
+  YAML.safe_load_file(File.join(config_dir, 'sources', "#{source_id}.yml"), aliases: true)['platform']
+rescue StandardError, Psych::SyntaxError
+  nil
+end
+
+def acquire_lock(path)
   FileUtils.mkdir_p(File.dirname(path))
-  @lock_file = File.open(path, File::RDWR | File::CREAT)
+  lock_file = File.open(path, File::RDWR | File::CREAT)
+  (@lock_files ||= []) << lock_file # an open file keeps its lock
   # flock vrací 0 při úspěchu (LOCK_NB), false při kolizi. Explicitní převod
   # na true/false brání křehkosti při budoucím refaktoru typu `== true`.
-  @lock_file.flock(File::LOCK_NB | File::LOCK_EX) ? true : false
+  lock_file.flock(File::LOCK_NB | File::LOCK_EX) ? true : false
 rescue Errno::EACCES
   false
 end
@@ -153,8 +172,7 @@ end
 # ============================================================
 # Acquire lock
 # ============================================================
-lock_path = options[:platform] == 'twitter' ? TWITTER_LOCKFILE : LOCKFILE
-unless acquire_lock(lock_path)
+unless locks_for(options).all? { |path| acquire_lock(path) }
   warn 'Another instance is already running (lockfile present). Exiting.'
   exit 3
 end
@@ -225,5 +243,5 @@ rescue StandardError => e
   Logging.debug(e.backtrace.first(5).join("\n")) if ENV['DEBUG']
   exit 4
 ensure
-  @lock_file&.close
+  @lock_files&.each(&:close)
 end

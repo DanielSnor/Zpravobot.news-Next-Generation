@@ -465,11 +465,11 @@ rss_redir = Adapters::RssAdapter.new(feed_url: 'https://old.example.com/rss')
 restore_output
 
 call_log = []
-original_get = HttpClient.method(:get)
+original_get = HttpClient.method(:get_public)
 
 # Test 1: Single redirect (301) is followed
 call_log = []
-HttpClient.define_singleton_method(:get) do |url, **kwargs|
+HttpClient.define_singleton_method(:get_public) do |url, **kwargs|
   call_log << url.to_s
   case url.to_s
   when 'https://old.example.com/rss'
@@ -500,7 +500,7 @@ end
 
 # Test 2: Multiple redirects (chain)
 call_log = []
-HttpClient.define_singleton_method(:get) do |url, **kwargs|
+HttpClient.define_singleton_method(:get_public) do |url, **kwargs|
   call_log << url.to_s
   case url.to_s
   when 'https://a.com/rss'
@@ -529,7 +529,7 @@ end
 
 # Test 3: Redirect 308 (Permanent Redirect)
 call_log = []
-HttpClient.define_singleton_method(:get) do |url, **kwargs|
+HttpClient.define_singleton_method(:get_public) do |url, **kwargs|
   call_log << url.to_s
   case url.to_s
   when 'https://heroine.cz/rss'
@@ -554,7 +554,7 @@ end
 
 # Test 4: Too many redirects
 call_log = []
-HttpClient.define_singleton_method(:get) do |url, **kwargs|
+HttpClient.define_singleton_method(:get_public) do |url, **kwargs|
   call_log << url.to_s
   n = call_log.size
   MockHTTPResponse.new(code: '301', message: 'Moved', body: '', headers: { 'location' => "https://hop#{n}.com/rss" })
@@ -573,7 +573,7 @@ test("fetch_url: stopped after MAX_REDIRECTS requests", Adapters::RssAdapter::MA
 
 # Test 5: Redirect loop detection
 call_log = []
-HttpClient.define_singleton_method(:get) do |url, **kwargs|
+HttpClient.define_singleton_method(:get_public) do |url, **kwargs|
   call_log << url.to_s
   case url.to_s
   when 'https://loop-a.com/rss'
@@ -596,7 +596,7 @@ rescue RuntimeError => e
 end
 
 # Test 6: Redirect without Location header
-HttpClient.define_singleton_method(:get) do |url, **kwargs|
+HttpClient.define_singleton_method(:get_public) do |url, **kwargs|
   MockHTTPResponse.new(code: '301', message: 'Moved', body: '', headers: {})
 end
 
@@ -612,7 +612,7 @@ end
 
 # Test 7: Relative redirect
 call_log = []
-HttpClient.define_singleton_method(:get) do |url, **kwargs|
+HttpClient.define_singleton_method(:get_public) do |url, **kwargs|
   call_log << url.to_s
   case url.to_s
   when 'https://example.com/old-rss'
@@ -639,7 +639,7 @@ end
 
 # Test 8: No redirect (direct 200) still works
 call_log = []
-HttpClient.define_singleton_method(:get) do |url, **kwargs|
+HttpClient.define_singleton_method(:get_public) do |url, **kwargs|
   call_log << url.to_s
   MockHTTPResponse.new(code: '200', message: 'OK', body: RSS_XML.dup, headers: {})
 end
@@ -658,7 +658,7 @@ rescue => e
 end
 
 # Test 9: Non-redirect error (404) still raises
-HttpClient.define_singleton_method(:get) do |url, **kwargs|
+HttpClient.define_singleton_method(:get_public) do |url, **kwargs|
   MockHTTPResponse.new(code: '404', message: 'Not Found', body: '', headers: {})
 end
 
@@ -673,7 +673,7 @@ rescue RuntimeError
 end
 
 # Restore original HttpClient.get
-HttpClient.define_singleton_method(:get, original_get)
+HttpClient.define_singleton_method(:get_public, original_get)
 
 # =============================================================================
 # YOUTUBE ADAPTER

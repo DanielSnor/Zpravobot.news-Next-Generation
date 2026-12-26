@@ -32,6 +32,8 @@ require_relative '../lib/broadcast/broadcaster'
 require_relative '../lib/catalog/posts_collector'
 require_relative '../lib/catalog/renderer'
 require_relative '../lib/health/check_result'
+require_relative '../lib/health/health_config'
+require_relative '../lib/health/health_monitor'
 require_relative '../lib/health/checks/runner_health_check'
 require_relative '../lib/monitoring/command_listener'
 require_relative '../lib/publishers/mastodon_publisher'
@@ -381,17 +383,51 @@ end
 check('neodeslané upozornění se pošle znovu, odeslané ne', [1, 1, 0]) { d = dir('alerts'); [alerts.call(d, false), alerts.call(d, true), alerts.call(d, true)] }
 
 # Skutečný bin/run_zbnw.rb v kopii, kde zámek drží jiný běh
-check('dva běhy naráz: druhý hned skončí', [true, false]) do
-  FileUtils.mkdir_p([File.join(TMP, 'run/bin'), File.join(TMP, 'run/tmp')])
-  FileUtils.cp(File.expand_path('../bin/run_zbnw.rb', __dir__), File.join(TMP, 'run/bin'))
-  FileUtils.ln_s(File.expand_path('../lib', __dir__), File.join(TMP, 'run/lib'))
-  File.open(File.join(TMP, 'run/tmp/run_zbnw.lock'), File::RDWR | File::CREAT) do |lock|
+run_locks = %w[run_zbnw.lock run_zbnw_twitter.lock]
+run_locks.each do |held| # každý zámek má svou kopii, aby šlo zkoušet oba najednou
+  root = dir("run-#{held}")
+  FileUtils.mkdir_p(%w[bin tmp config/sources].map { |d| File.join(root, d) })
+  FileUtils.cp(File.expand_path('../bin/run_zbnw.rb', __dir__), File.join(root, 'bin'))
+  FileUtils.ln_s(File.expand_path('../lib', __dir__), File.join(root, 'lib'))
+  { 'a_twitter' => 'twitter', 'b_rss' => 'rss' }.each { |id, platform| File.write(File.join(root, "config/sources/#{id}.yml"), "id: #{id}\nplatform: #{platform}\n") }
+end
+second_run = lambda do |held, *args|
+  root = File.join(TMP, "run-#{held}")
+  File.open(File.join(root, 'tmp', held), File::RDWR | File::CREAT) do |lock|
     lock.flock(File::LOCK_EX)
-    out, = Open3.capture2e({ 'RUBYLIB' => $LOAD_PATH.join(':') }, RbConfig.ruby, '-I', dir('stubs'), File.join(TMP, 'run/bin/run_zbnw.rb'), '--exclude-platform', 'twitter', '--dry-run',
-                           '--schema', 'zpravobot_test', '--config', '/neexistuje', chdir: File.join(TMP, 'run'))
-    [out.include?('already running'), out.include?('Processing')]
+    out, = Open3.capture2e({ 'RUBYLIB' => $LOAD_PATH.join(':') }, RbConfig.ruby, '-I', dir('stubs'), File.join(root, 'bin/run_zbnw.rb'), *args, '--dry-run',
+                           '--schema', 'zpravobot_test', '--config', 'config', chdir: root)
+    out.include?('already running') ? :skonci : :bezi
   end
 end
+{
+  %w[--exclude-platform twitter] => %i[skonci bezi], %w[--platform twitter] => %i[bezi skonci], %w[--platform rss] => %i[skonci bezi],
+  %w[--source a_twitter] => %i[bezi skonci], %w[--source b_rss] => %i[skonci bezi],
+  %w[--source neznamy] => %i[skonci skonci], %w[--priority high] => %i[skonci skonci],
+  %w[--exclude-platform rss] => %i[skonci skonci], [] => %i[skonci skonci]
+}.each do |args, expected|
+  check("dva běhy naráz, druhý #{args.empty? ? 'bez omezení' : args.join(' ')}", expected) do
+    run_locks.map { |held| Thread.new { second_run.call(held, *args) } }.map(&:value)
+  end
+end
+
+queue_check = lambda do |name, files|
+  queue = dir(name)
+  files.each do |path, minutes|
+    FileUtils.mkdir_p(File.join(queue, File.dirname(path)))
+    File.write(File.join(queue, path), '{}')
+    File.utime(Time.now, Time.now - (minutes * 60), File.join(queue, path))
+  end
+  config = HealthConfig.new
+  config.define_singleton_method(:[]) { |key| key == :broadcast_queue_dir ? queue : super(key) }
+  result = HealthChecks::BroadcastQueueCheck.new(config).run
+  [result.level, result.message]
+end
+check('fronta broadcastů je prázdná, staré jsou jen hotové', [:ok, 'Prázdná']) { queue_check.call('bq1', 'processed/a.json' => 9000, 'failed/b.json' => 9000) }
+check('broadcast čeká chvíli', [:ok, '1 čeká, nejdéle 10 min']) { queue_check.call('bq2', 'pending/a.json' => 10) }
+check('broadcast nikdo nezpracoval', [:warning, 'Fronta stojí: 2 čeká, nejdéle 180 min']) { queue_check.call('bq3', 'pending/a.json' => 180, 'pending/b.json' => 5) }
+check('broadcast uvázl uprostřed', [:warning, 'Fronta stojí: 1 čeká, nejdéle 90 min']) { queue_check.call('bq4', 'processing/a.json' => 90) }
+check('údržbot frontu broadcastů hlídá', true) { HealthMonitor.new(HealthConfig.new).instance_variable_get(:@checks).any?(HealthChecks::BroadcastQueueCheck) }
 
 %w[log_report instance_status].each do |tool|
   check("#{tool} zná i běh jedné platformy", true) { File.read(File.expand_path("../bin/#{tool}.rb", __dir__)).include?('(?:Run|Platform) complete') }

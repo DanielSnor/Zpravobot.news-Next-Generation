@@ -55,6 +55,7 @@ module Monitoring
     CHECK_ALIASES = {
       'server'     => 'Server',
       'webhook'    => 'Webhook Server',
+      'broadcast'  => 'Broadcast Queue',
       'nitter'     => 'Nitter Instance',
       'accounts'   => 'Nitter Accounts',
       'processing' => 'Processing',

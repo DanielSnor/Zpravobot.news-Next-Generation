@@ -50,10 +50,13 @@ module Orchestrator
   TWITTER_SEEN_RETENTION_DAYS = 30
 
   # activity_log: `fetch` rows (~90 % of the table, one per source check) are
-  # kept 90 days; nothing reads further back than 28 days. Publish, skip and
-  # error rows stay as history.
+  # kept 30 days; nothing reads further back than the last one of a source, and
+  # that one stays. Publish, skip and error rows stay as history.
   ACTIVITY_LOG_RETENTION_ACTIONS = %w[fetch].freeze
-  ACTIVITY_LOG_RETENTION_DAYS = 90
+  ACTIVITY_LOG_RETENTION_DAYS = 30
+  # Finding the old rows means walking through all the history: not in every run.
+  # The runs of one hour (about 18) delete far more than a day adds.
+  ACTIVITY_LOG_CLEANUP_HOUR = 4
 
   # A post may show up in the feed only some time after its date (YouTube: videos
   # scheduled for a given hour) or while the source is being processed. The check
@@ -685,6 +688,8 @@ end
   end
 
   def cleanup_activity_log
+    return unless Time.now.hour == ACTIVITY_LOG_CLEANUP_HOUR
+
     removed = @state_manager.cleanup_activity_log(actions: ACTIVITY_LOG_RETENTION_ACTIONS,
                                                   retention_days: ACTIVITY_LOG_RETENTION_DAYS)
     log_info("Activity log cleanup: #{removed} old entries removed") if removed.to_i.positive?

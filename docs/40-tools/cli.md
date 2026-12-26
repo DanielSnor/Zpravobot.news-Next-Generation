@@ -71,6 +71,8 @@ ruby bin/run_zbnw.rb --source ct24_twitter --dry-run
 ruby bin/run_zbnw.rb --test
 ```
 
+X a ostatní platformy mají každý svůj zámek. Běh si bere zámek toho, co zpracovává; běh všeho nebo podle priority oba. Když některý drží cron, příkaz skončí s „Another instance is already running“ a stačí ho za chvíli zopakovat.
+
 ---
 
 ## Profile sync (`sync_profiles.rb`)

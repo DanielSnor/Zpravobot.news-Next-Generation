@@ -105,7 +105,9 @@ module State
       result.ntuples.positive?
     end
 
-    # Delete rows of the given actions older than retention_days, oldest first.
+    # Delete rows of the given actions older than retention_days, oldest first. The
+    # last row of a source stays: without any fetch the source would look like a new
+    # one (pending_start).
     # At most batch_size rows per call: a backlog is worked off over several
     # runs instead of one long DELETE.
     # @param actions [Array<String>] e.g. ['fetch']
@@ -117,9 +119,15 @@ module State
         <<~SQL,
           DELETE FROM activity_log
           WHERE id IN (
-            SELECT id FROM activity_log
+            SELECT id FROM activity_log old
             WHERE action = ANY($1::text[])
               AND created_at < NOW() - ($2 || ' days')::INTERVAL
+              AND created_at < (
+                SELECT created_at FROM activity_log
+                WHERE source_id = old.source_id AND action = old.action
+                ORDER BY created_at DESC
+                LIMIT 1
+              )
             ORDER BY created_at
             LIMIT $3
           )

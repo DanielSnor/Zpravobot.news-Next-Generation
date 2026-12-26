@@ -267,6 +267,67 @@ HttpClient.singleton_class.alias_method(:streaming_get, :__orig_streaming_get)
 server.close
 
 # =============================================================================
+section("get_public: feeds")
+# =============================================================================
+answers = {
+  '/feed' => ['200 OK', '<rss/>'], '/big' => ['200 OK', 'x' * 5000], '/gone' => ['404 Not Found', 'no'],
+  '/moved' => ['302 Found', '', "Location: http://inner.example/secret\r\n"],
+  '/packed' => ['200 OK', Zlib.gzip('x' * 5000), "Content-Encoding: gzip\r\n"]
+}
+feeds = TCPServer.new('127.0.0.1', 0)
+feed_port = feeds.addr[1]
+dropped = 0
+Thread.new do
+  while (client = feeds.accept)
+    path = client.gets.to_s.split[1]
+    nil until client.gets.to_s.strip.empty?
+    if path == '/drops-once' && (dropped += 1) == 1
+      client.close
+      next
+    end
+    status, body, extra = answers[path] || answers['/feed']
+    client.write("HTTP/1.1 #{status}\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n#{extra}\r\n#{body}")
+    client.close
+  end
+rescue IOError
+  nil
+end
+# The only private address that is allowed: the test server plays the Nitter
+addresses['feeds.example'] = ['127.0.0.1']
+ENV['NITTER_INSTANCE'] = "http://feeds.example:#{feed_port}"
+feed = lambda do |path, host: "feeds.example:#{feed_port}"|
+  response = HttpClient.get_public("http://#{host}#{path}", max_size: 1000)
+  [response.code, response.body]
+rescue Zpravobot::NetworkError => e
+  e.message[/\A(?:Not a public|Response over|Connection)/]
+end
+test("feed is read", ['200', '<rss/>'], feed.('/feed'))
+test("feed over the limit is refused", 'Response over', feed.('/big'))
+test("the limit counts what comes out of the compression", 'Response over', feed.('/packed'))
+test("an error is returned with its code", '404', feed.('/gone')&.first)
+test("a redirect is returned, not followed", '302', feed.('/moved')&.first)
+test("a private address is refused", 'Not a public', feed.('/secret', host: 'inner.example'))
+test("a connection closed by the server is tried again", [['200', '<rss/>'], 2], [feed.('/drops-once'), dropped])
+ENV['NITTER_INSTANCE'] = nitter_before
+feeds.close
+
+require_relative '../lib/adapters/rss_adapter'
+asked = []
+HttpClient.define_singleton_method(:streaming_get) do |uri, address:, **_k|
+  asked << [uri.host, address]
+  Net::HTTPFound.new('1.1', '302', '').tap { |r| r['location'] = 'http://inner.example/secret' }
+end
+refused = begin
+  Adapters::RssAdapter.new(feed_url: 'https://pic.example/rss').fetch_posts
+  nil
+rescue Zpravobot::NetworkError => e
+  e.message
+end
+test("a feed redirected to a private address is refused", 'Not a public address: inner.example', refused)
+test("the private address was not asked", [['pic.example', '93.184.216.34']], asked)
+HttpClient.singleton_class.alias_method(:streaming_get, :__orig_streaming_get)
+
+# =============================================================================
 # Summary
 # =============================================================================
 puts
