@@ -27,6 +27,10 @@ Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje)
 - **Syndication API** (`SyndicationMediaFetcher`, Tiery 1.5 a 3.5, doplňování videa) a přepínač `nitter_processing`. Od 18. 12. vrací na vše 403, videa ve všech kvalitách dává vlastní Nitter. Každý tweet teď jde stejnou cestou: stránka tweetu z Nitteru, a když se nenačte, položka z Nitter RSS. Mění se jen `phonearena`, `pocketlint` a `rainmaker1973`, které měly Nitter vypnutý. Klíč `nitter_processing` ve starších konfiguracích se ignoruje. Viz ADR-057
 
 ### Změněno
+- **RSS feed smí jen na internet a jen do 20 MB**: přesměrování na vnitřní adresu serveru se odmítne, stejně jako u obrázků. Velikost se počítá po rozbalení
+- **Ruční běh se nepotká s cronem na stejných zdrojích**: `run_zbnw.rb` s `--source`, `--priority` nebo bez omezení si bere i zámek X, pokud X zpracovává
+- **Záznamy o kontrolách zdrojů (`fetch`) se drží 30 dní místo 90** a mažou se jen mezi 4. a 5. hodinou. Hledání starých řádků prochází celou historii a běželo při každém spuštění. Poslední záznam každého zdroje zůstává
+- **Údržbot hlídá frontu broadcastů** a hlásí broadcast, který čeká přes hodinu (`check broadcast`)
 - **Popisky obrázků z článků**: najdou se i u hlavní fotky s krátkým jménem souboru (`zuna.jpg`), autor fotky za popiskem se vynechá a „Obrázek článku“ se za popisek nepočítá. Autor se pozná i v podobě „(@ ČTK / Jan Novák)“ na konci a popisek, který web vypsal jako seznam `["…"]`, vyjde bez závorek
 - **Dlouhá adresa nezkracuje text**: do limitu 500 znaků se počítá adresa bez sledovacích parametrů, které v postu stejně nejsou, a i u velmi dlouhé adresy zbude aspoň 200 znaků textu
 - **Úprava postu nepřijde o fotky**: když se při úpravě nenahrají všechny, zůstanou původní přílohy, i když text někoho zmiňuje

@@ -65,7 +65,7 @@ Podrobné thresholdy jsou v [sekci 5 — Alerting pravidla](#5-alerting-pravidla
 
 Monitoring v ZBNW‑NG je realizován nástrojem **Údržbot** (`bin/health_monitor.rb`).
 
-Údržbot provádí **10 zdravotních checků** a posílá alerty na Mastodon.
+Údržbot provádí **12 zdravotních checků** a posílá alerty na Mastodon.
 Podrobné CLI viz [`cli.md`](cli.md).
 
 ### Health checky
@@ -83,6 +83,7 @@ Podrobné CLI viz [`cli.md`](cli.md).
 | 9 | RecurringWarnings | Opakující se WARN patterny v logu (normalizované) |
 | 11 | RunnerHealth | Staleness a po sobě jdoucí crashe cron runneru |
 | 12 | Nastavení zdrojů | Překlepy v názvech voleb, chybějící účet, dva zdroje se stejným feedem na stejný účet, bot s `profile_sync` zapnutým u víc zdrojů. Novou volbu je třeba přidat do `Config::SourceCheck::KNOWN` |
+| 13 | BroadcastQueue | Broadcast, který ve frontě čeká přes hodinu (`broadcast_stuck_minutes`): webhook server běží, ale frontu nikdo nezpracovává |
 
 ### Alert úrovně
 

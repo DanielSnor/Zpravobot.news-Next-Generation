@@ -382,6 +382,27 @@ module HttpClient
     end
   end
 
+  # GET of a page on a server we do not run (a feed): only from the internet and only up
+  # to max_size. A redirect is returned, not followed, so its target is checked as well.
+  #
+  # @param max_size [Integer] Maximum response body size in bytes, after decompression
+  # @return [Net::HTTPResponse] response with body (any status)
+  # @raise [Zpravobot::NetworkError] private address, body over max_size, broken connection
+  def get_public(url, max_size:, headers: {}, open_timeout: DEFAULT_OPEN_TIMEOUT, read_timeout: DEFAULT_READ_TIMEOUT,
+                 user_agent: DEFAULT_UA)
+    uri = url.is_a?(URI) ? url : URI(url)
+    address = download_address(uri)
+    raise Zpravobot::NetworkError, "Not a public address: #{uri.host}" unless address
+
+    options = { address: address, max_size: max_size, headers: headers, open_timeout: open_timeout,
+                read_timeout: read_timeout, user_agent: user_agent }
+    response = streaming_get(uri, **options) || streaming_get(uri, **options)
+    raise Zpravobot::NetworkError, "Connection closed: #{uri.host}" unless response
+    raise Zpravobot::NetworkError, "Response over #{max_size / 1_048_576} MB: #{uri.host}" if response == :too_large
+
+    response
+  end
+
   # Downloads take addresses from posts, so they may only lead to the internet.
   # The connection then goes to the address that was checked: asking the DNS again
   # could give another one. The configured Nitter may run on a private network.

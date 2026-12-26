@@ -35,6 +35,17 @@ def section(title)
   puts "--- #{title} ---"
 end
 
+# The cleanup runs in one hour of the day
+def at_hour(hour)
+  original = Time.method(:now)
+  now = Time.now
+  time = Time.new(now.year, now.month, now.day, hour, 10)
+  Time.define_singleton_method(:now) { time }
+  yield
+ensure
+  Time.define_singleton_method(:now, original)
+end
+
 def quietly
   old = $stdout
   $stdout = StringIO.new
@@ -79,25 +90,29 @@ end
 call_of = ->(state) { state.calls.map { |c| [c[:actions], c[:retention_days]] } }
 
 runner, state = runner_with_fakes
-quietly { runner.run(dry_run: false) } rescue nil
-test('run: fetch rows, 90 days', [[%w[fetch], 90]], call_of.(state))
+quietly { at_hour(4) { runner.run(dry_run: false) } } rescue nil
+test('run: fetch rows, 30 days', [[%w[fetch], 30]], call_of.(state))
 
 runner, state = runner_with_fakes
-quietly { runner.run(dry_run: true) } rescue nil
+quietly { at_hour(4) { runner.run(dry_run: true) } } rescue nil
 test('run in dry run: no cleanup', [], call_of.(state))
 
 runner, state = runner_with_fakes
-quietly { runner.run_platform('twitter', dry_run: false) } rescue nil
-test('run_platform (twitter cron): fetch rows, 90 days', [[%w[fetch], 90]], call_of.(state))
+quietly { at_hour(4) { runner.run_platform('twitter', dry_run: false) } } rescue nil
+test('run_platform (twitter cron): fetch rows, 30 days', [[%w[fetch], 30]], call_of.(state))
 
 runner, state = runner_with_fakes
-quietly { runner.run_platform('twitter', dry_run: true) } rescue nil
+quietly { at_hour(4) { runner.run_platform('twitter', dry_run: true) } } rescue nil
 test('run_platform in dry run: no cleanup', [], call_of.(state))
+
+runner, state = runner_with_fakes
+[3, 5, 16].each { |hour| quietly { at_hour(hour) { runner.run(dry_run: false) } } rescue nil }
+test('other hours: no cleanup, it walks through all the history', [], call_of.(state))
 
 runner, state = runner_with_fakes
 state.define_singleton_method(:cleanup_activity_log) { |**| raise PG::Error, 'boom' } if defined?(PG)
 raised = begin
-  quietly { runner.run(dry_run: false) }
+  quietly { at_hour(4) { runner.run(dry_run: false) } }
   false
 rescue StandardError
   true
@@ -148,6 +163,10 @@ else
     test('fetch inside retention kept', 2, count.('fetch'))
     test('old publish rows kept', 4, count.('publish'))
     test('old error rows kept', 1, count.('error'))
+
+    3.times { |i| conn.exec_params("INSERT INTO activity_log (source_id, action, created_at) VALUES ('paused', 'fetch', NOW() - ($1 || ' days')::INTERVAL)", [(100 + i).to_s]) }
+    test('source paused for long: all but the last fetch deleted', 2, logger.cleanup(actions: %w[fetch], retention_days: 90))
+    test('it does not become a new source', nil, logger.pending_start('paused'))
   ensure
     conn.exec("DROP SCHEMA IF EXISTS #{schema} CASCADE")
     conn.close

@@ -184,7 +184,7 @@ Produkce a test jsou odděleny DB schématy (`zpravobot` / `zpravobot_test`).
 |---|---|---|
 | `published_posts` | Deduplikace — tracking publikovaných postů | `source_id`, `post_id` (UNIQUE), `mastodon_status_id`, `platform_uri` |
 | `source_state` | Scheduling, error tracking | `source_id` (PK), `last_check`, `posts_today`, `error_count`, `last_error` |
-| `activity_log` | Diagnostický log; záznamy `fetch` runner maže po 90 dnech (po dávkách 20 000), ostatní akce zůstávají | `source_id`, `action` (fetch/publish/skip/error/…), `details` (JSONB) |
+| `activity_log` | Diagnostický log; záznamy `fetch` runner maže po 30 dnech (mezi 4. a 5. hodinou, po dávkách 20 000; poslední záznam zdroje zůstává), ostatní akce zůstávají | `source_id`, `action` (fetch/publish/skip/error/…), `details` (JSONB) |
 
 Migrace jsou v `db/` — pro Cloudron produkci se používá `migrate_prod.sql` (idempotentní).
 

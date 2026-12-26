@@ -4,6 +4,7 @@ require_relative 'check_result'
 require_relative 'checks/server_resources_check'
 require_relative 'checks/log_analysis_check'
 require_relative 'checks/webhook_check'
+require_relative 'checks/broadcast_queue_check'
 require_relative 'checks/nitter_check'
 require_relative 'checks/nitter_accounts_check'
 require_relative 'checks/processing_check'
@@ -24,6 +25,7 @@ class HealthMonitor
       HealthChecks::LogAnalysisCheck.new(config),
       HealthChecks::RecurringWarningsCheck.new(config),
       HealthChecks::WebhookCheck.new(config),
+      HealthChecks::BroadcastQueueCheck.new(config),
       HealthChecks::NitterCheck.new(config),
       HealthChecks::NitterAccountsCheck.new(config),
       HealthChecks::ProcessingCheck.new(config),

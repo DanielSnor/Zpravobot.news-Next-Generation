@@ -18,6 +18,7 @@ class HealthConfig
     thresholds: {
       webhook_timeout: 5,           # sekundy
       nitter_timeout: 10,           # sekundy
+      broadcast_stuck_minutes: 60,  # nejstarší broadcast ve frontě
       no_publish_minutes: 60,       # 1 hodina bez publikovani (aktivni platformy)
       error_threshold: 5,           # po sobe jdouci chyby
       nitter_error_keywords: %w[rate_limit guest_account unauthorized suspended],
@@ -39,7 +40,8 @@ class HealthConfig
 
     # Paths
     log_dir: ENV['ZBNW_DIR'] ? "#{ENV['ZBNW_DIR']}/logs" : '/app/data/zbnw-ng/logs',
-    health_log_dir: ENV['ZBNW_DIR'] ? "#{ENV['ZBNW_DIR']}/logs/health" : '/app/data/zbnw-ng/logs/health'
+    health_log_dir: ENV['ZBNW_DIR'] ? "#{ENV['ZBNW_DIR']}/logs/health" : '/app/data/zbnw-ng/logs/health',
+    broadcast_queue_dir: ENV['BROADCAST_QUEUE_DIR'] || "#{ENV['ZBNW_DIR'] || '/app/data/zbnw-ng'}/queue/broadcast"
   }.freeze
 
   def initialize(config_path = nil)

@@ -24,6 +24,9 @@ thresholds:
   # Timeouty (sekundy)
   webhook_timeout: 5
   nitter_timeout: 10
+
+  # Broadcast čeká ve frontě
+  broadcast_stuck_minutes: 60
   
   # Publikování
   no_publish_minutes: 60             # 1 hodina bez publikování = warning
