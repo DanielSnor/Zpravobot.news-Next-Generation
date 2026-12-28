@@ -114,6 +114,21 @@ ruby bin/create_source.rb --test --yes --platform rss --feed-url https://web.cz/
 - **Před uložením** proběhne stejná kontrola nastavení, jakou dělá údržbot. S `--yes`
   se při chybě nic neuloží a příkaz skončí s kódem 1; stejně tak, když nejde databáze.
 
+### Most na Bluesky (`scripts/bluesky_bridge.rb`)
+
+Zapne botovi most Bridgy Fed a jeho účet na Bluesky zařadí do seznamů a starter packů účtu zpravobot.news.
+
+```bash
+# Nanečisto; ostře s --execute, --wait čeká na vznik účtů (sekundy)
+bundle exec ruby scripts/bluesky_bridge.rb --bot "biscz=goverment & state"
+bundle exec ruby scripts/bluesky_bridge.rb --file boti.txt --execute --wait 600
+```
+
+- **Kdy ne:** když je zdrojem bota účet na Bluesky nebo tam má subjekt vlastní živý účet. Skript to nepozná.
+- **Kdy nejdřív:** týden po založení bota.
+- **Víc témat** se odděluje svislítkem, názvy jsou v `lib/publishers/bluesky_groups.rb`.
+- **Nedokončené zařazení** dodělá `--step groups`, hotové kroky se přeskočí.
+
 ### `manage_source.rb` — životní cyklus
 
 ```bash

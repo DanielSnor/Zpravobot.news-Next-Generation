@@ -900,6 +900,12 @@ tests:
     tags: [offline, accounts]
     description: "Seznamy @zpravobot pro nového bota: jazyk a platforma se odvodí, téma se ověří (překlep zastaví založení)"
 
+  test_bluesky_groups:
+    file: test/test_bluesky_groups.rb
+    category: unit
+    tags: [offline, bluesky, accounts]
+    description: "Zařazení přenesených botů do skupin na Bluesky: adresa z mostu, výběr seznamů podle tématu, opakovaný běh nic nezdvojí"
+
   test_twitter_response_cache:
     file: test/test_twitter_response_cache.rb
     category: unit
