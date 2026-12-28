@@ -29,10 +29,15 @@ module Publishers
     ].freeze
 
     class << self
-      # Bridgy Fed turns underscores into hyphens; a handle cannot start or
-      # end with one.
+      # Bridgy Fed turns underscores into hyphens.
       def bridged_handle(username)
-        "#{username.downcase.tr('_', '-').gsub(/\A-+|-+\z/, '')}.#{BRIDGE_DOMAIN}"
+        "#{username.downcase.tr('_', '-')}.#{BRIDGE_DOMAIN}"
+      end
+
+      # A Bluesky handle cannot start or end with a hyphen, so Bridgy Fed
+      # silently skips accounts with an underscore there.
+      def bridgeable?(username)
+        !username.start_with?('_') && !username.end_with?('_')
       end
 
       # 'Zprávobot.news: "football" mute list' → 'football'. One starter pack

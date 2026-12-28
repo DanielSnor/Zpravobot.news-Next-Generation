@@ -125,6 +125,7 @@ bundle exec ruby scripts/bluesky_bridge.rb --file boti.txt --execute --wait 600
 ```
 
 - **Kdy ne:** když je zdrojem bota účet na Bluesky nebo tam má subjekt vlastní živý účet. Skript to nepozná.
+- **Nejde:** jméno začíná nebo končí podtržítkem (`_yesbut_`). Most takový účet mlčky přeskočí, skript ho odmítne předem.
 - **Kdy nejdřív:** týden po založení bota.
 - **Víc témat** se odděluje svislítkem, názvy jsou v `lib/publishers/bluesky_groups.rb`.
 - **Nedokončené zařazení** dodělá `--step groups`, hotové kroky se přeskočí.

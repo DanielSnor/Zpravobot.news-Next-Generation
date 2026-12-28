@@ -46,7 +46,9 @@ uris = ->(*topics) { G.targets(topics, lists: LISTS, packs: PACKS).map { |t| t[:
 
 puts "\n--- adresa na Bluesky ---"
 test 'podtržítko je pomlčka, malá písmena', 'heroine-cz.zpravobot.news.ap.brid.gy', G.bridged_handle('Heroine_cz')
-test 'krajní podtržítka zmizí', 'yesbut.zpravobot.news.ap.brid.gy', G.bridged_handle('_yesbut_')
+test 'podtržítko uvnitř nevadí', true, G.bridgeable?('Heroine_cz')
+test 'podtržítko na začátku most neumí', false, G.bridgeable?('_yesbut')
+test 'podtržítko na konci most neumí', false, G.bridgeable?('yesbut_')
 
 puts "\n--- výběr seznamů ---"
 test 'kompletní, mute, téma a balíček', %w[all mute fm fp], uris.call('football')

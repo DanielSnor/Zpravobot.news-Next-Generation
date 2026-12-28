@@ -13,6 +13,7 @@
 #      do kompletního seznamu, kompletního mute seznamu, mute seznamu
 #      a balíčku podle tématu a mezi sledované účty.
 #   Co už je hotové, přeskočí, takže jde spustit opakovaně.
+#   Účty, jejichž jméno začíná nebo končí podtržítkem, most neumí.
 #
 # KDY MOST NEZAPÍNAT: když je zdrojem bota účet na Bluesky, nebo když má
 # subjekt na Bluesky vlastní živý účet. Skript to nepozná, ověřit předem.
@@ -86,6 +87,11 @@ bots = opts[:bots].to_h do |spec|
   [name.strip.delete_prefix('@'), topics.to_s.split('|').map(&:strip).reject(&:empty?)]
 end
 abort '❌ Chybí --bot nebo --file' if bots.empty?
+
+unbridgeable = bots.keys.reject { |name| Publishers::BlueskyGroups.bridgeable?(name) }
+unless unbridgeable.empty?
+  abort "❌ Jméno začíná nebo končí podtržítkem, most takové účty nepřenáší: #{unbridgeable.map { |n| "@#{n}" }.join(', ')}"
+end
 
 puts opts[:execute] ? '=== OSTRÝ BĚH ===' : '=== NANEČISTO (ostře s --execute) ==='
 
