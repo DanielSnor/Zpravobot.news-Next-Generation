@@ -26,7 +26,11 @@ Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje)
 - Přepínač `nitter_polling.sources` v `global.yml`: runner bere všechny twitterové zdroje
 - **Syndication API** (`SyndicationMediaFetcher`, Tiery 1.5 a 3.5, doplňování videa) a přepínač `nitter_processing`. Od 18. 12. vrací na vše 403, videa ve všech kvalitách dává vlastní Nitter. Každý tweet teď jde stejnou cestou: stránka tweetu z Nitteru, a když se nenačte, položka z Nitter RSS. Mění se jen `phonearena`, `pocketlint` a `rainmaker1973`, které měly Nitter vypnutý. Klíč `nitter_processing` ve starších konfiguracích se ignoruje. Viz ADR-057
 
+### Přidáno (most na Bluesky)
+- `scripts/bluesky_bridge.rb`: zapne botům most Bridgy Fed (bot sleduje `@bsky.brid.gy`) a vzniklý účet zařadí na účtu zpravobot.news do kompletního seznamu, kompletního mute seznamu, mute seznamu a balíčku podle tématu a mezi sledované. Výchozí běh je nanečisto, opakovaný běh nic nezdvojí, účty mladší než 7 dní odmítne. Zápisy na Bluesky mají rozestup 30 s a strop 50 za 24 hodin
+
 ### Změněno
+- **Na Bluesky se dočasně nic neodesílá** (`cron_ff.sh`, `cron_trending.sh`, `cron_source_report.sh` bez `--bluesky`), protože je tam účet zpravobot.news od 28. 12. pozastavený
 - **Katalog:** odkaz na profil a příspěvky podle skutečného jména účtu na Mastodonu (`yesbut` → `_yesbut_`), ověřovací `rel="me"` už není vidět nad hlavičkou, přibyla ikona webu
 - **Profily z Facebooku:** odkaz na `meta.ai` ze zápatí stránky se nebere jako web bota a dříve uložená adresa ze zápatí se nahradí pomlčkou. Domény se porovnávají celé, ne jako část adresy. Varování o prázdné stránce uvádí i možnost, že stránka pod daným jménem není
 - **`activity_log` maže i staré záznamy o vydání a přeskočení**: `publish` po 30 dnech, ale jen když je tentýž post (i se statusem na Mastodonu) v `published_posts`, `skip` po 180 dnech. Chyby a záznamy vyřazených zdrojů, které protějšek nemají, zůstávají. Log úklidu píše počty podle akce
