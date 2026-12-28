@@ -78,6 +78,15 @@ rescue PG::Error
 end
 failures += 1 unless check('chyba SQL se nevydává za nula postů', true, raised)
 
+puts '--- Jméno na Mastodonu jiné než naše id ---'
+renamed = StubConn.new([rows[0].merge('username' => '_YesBut_')])
+post = Catalog::PostsCollector.new(
+  conn: renamed, records: [{ id: 'yesbut', username: '_yesbut_', display_name: 'Yes, But', avatar: 'https://cdn/y.png', family: 'culture' }],
+  mastodon_schema: 'public', instance_url: 'https://zpravobot.news'
+).collect['top_by_date'].first
+failures += 1 unless check('hledá se podle jména na Mastodonu', '{"_yesbut_"}', renamed.last_params[0])
+failures += 1 unless check('post má údaje účtu', ['Yes, But', 'culture'], post.values_at('account_display_name', 'account_family'))
+
 puts '--- Struktura posts.json ---'
 failures += 1 unless check('total_posts', 4, result['total_posts'])
 failures += 1 unless check('má top_by_engagement', true, result.key?('top_by_engagement'))

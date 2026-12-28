@@ -71,7 +71,8 @@ module Catalog
     # username => { display_name, avatar, family, tags } z agregovaných záznamů
     def build_account_meta
       @records.each_with_object({}) do |rec, acc|
-        username = rec[:id].to_s
+        # data.json z doby před přidáním username má jen id
+        username = (rec[:username] || rec[:id]).to_s.downcase
         next if username.empty?
 
         acc[username] = {
@@ -123,8 +124,8 @@ module Catalog
     end
 
     # Mastodon status řádek → posts.json záznam (schéma dle Sloníkova build_post).
-    # `account_username` = config id (malými písmeny), ať sedí na catalogById/karty
-    # účtů ve frontendu — Mastodon username může mít jinou velikost písmen.
+    # `account_username` = jméno na Mastodonu malými písmeny, stejně jako
+    # `username` v data.json.
     def build_post(row, meta)
       username = row['username'].to_s.downcase
       m = meta[username] || {}

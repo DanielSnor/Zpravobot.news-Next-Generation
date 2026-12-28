@@ -29,7 +29,7 @@ module Catalog
     # Binární assety — kopírují se beze změny. Kromě hlavičky a sponzorského loga
     # i ilustrace pro pohled „O katalogu" (screenshoty UI, autor, QR).
     IMAGE_ASSETS  = %w[
-      header.jpg oscloud.png maskot.png
+      header.jpg oscloud.png maskot.png favicon.png
       card-account.png card-account-detail.png card-post.png
       daniel.jpg qr.jpg search-results.png
     ].freeze
