@@ -157,7 +157,7 @@ Operátoři neměli způsob dočasně pozastavit nebo vyřadit zdroj bez manuál
 
 **Důsledky:**
 - ✅ Operátor spravuje lifecycle bez přístupu do DB ani přímého editování YAML
-- ✅ `activity_log` zůstává po retire pro retrospektivu
+- ✅ `activity_log` zůstává po retire pro retrospektivu (od 12/2026 jen v mezích retence: záznamy `publish`, které měly protějšek v `published_posts`, se po 30 dnech mažou, `skip` po 180)
 - ❌ YAML a DB state musí zůstat synchronizované — `manage_source.rb` je jediná autorizovaná cesta pro tyto operace
 
 ---

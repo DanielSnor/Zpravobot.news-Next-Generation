@@ -105,34 +105,51 @@ module State
       result.ntuples.positive?
     end
 
-    # Delete rows of the given actions older than retention_days, oldest first. The
-    # last row of a source stays: without any fetch the source would look like a new
-    # one (pending_start).
+    # What else has to hold for an old row to be deleted
+    DELETABLE = {
+      # The last row of a source stays: without any fetch the source would look
+      # like a new one (pending_start)
+      'fetch' => <<~SQL,
+        AND created_at < (
+          SELECT created_at FROM activity_log
+          WHERE source_id = old.source_id AND action = old.action
+          ORDER BY created_at DESC
+          LIMIT 1
+        )
+      SQL
+      # Only a copy goes: retired sources are no longer in published_posts, and a
+      # post published twice is there just once
+      'publish' => <<~SQL
+        AND EXISTS (
+          SELECT 1 FROM published_posts p
+          WHERE p.source_id = old.source_id
+            AND p.post_id = old.details->>'post_id'
+            AND p.mastodon_status_id IS NOT DISTINCT FROM old.details->>'mastodon_status_id'
+        )
+      SQL
+    }.freeze
+
+    # Delete rows of an action older than retention_days, oldest first.
     # At most batch_size rows per call: a backlog is worked off over several
     # runs instead of one long DELETE.
-    # @param actions [Array<String>] e.g. ['fetch']
+    # @param action [String] e.g. 'fetch'
     # @param retention_days [Integer]
     # @param batch_size [Integer]
     # @return [Integer] rows deleted
-    def cleanup(actions:, retention_days:, batch_size: 20_000)
+    def cleanup(action:, retention_days:, batch_size: 20_000)
       result = @db.conn.exec_params(
         <<~SQL,
           DELETE FROM activity_log
           WHERE id IN (
             SELECT id FROM activity_log old
-            WHERE action = ANY($1::text[])
+            WHERE action = $1
               AND created_at < NOW() - ($2 || ' days')::INTERVAL
-              AND created_at < (
-                SELECT created_at FROM activity_log
-                WHERE source_id = old.source_id AND action = old.action
-                ORDER BY created_at DESC
-                LIMIT 1
-              )
+              #{DELETABLE[action]}
             ORDER BY created_at
             LIMIT $3
           )
         SQL
-        ["{#{actions.join(',')}}", retention_days.to_s, batch_size]
+        [action, retention_days.to_s, batch_size]
       )
       result.cmd_tuples
     end

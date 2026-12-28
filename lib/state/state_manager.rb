@@ -274,9 +274,9 @@ module State
       @twitter_seen.touch(source_id, tweet_ids)
     end
 
-    def cleanup_activity_log(actions:, retention_days:, batch_size: 20_000)
+    def cleanup_activity_log(action:, retention_days:, batch_size: 20_000)
       ensure_connection
-      @activity.cleanup(actions: actions, retention_days: retention_days, batch_size: batch_size)
+      @activity.cleanup(action: action, retention_days: retention_days, batch_size: batch_size)
     end
 
     def cleanup_twitter_seen(retention_days: 30)
