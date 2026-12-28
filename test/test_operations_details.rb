@@ -481,6 +481,13 @@ check('stránka účtu, který v katalogu není, zmizí', ['zb.html']) do
   r.send(:write_account_stubs, [{ id: 'zb' }], out, 'http://k.test')
   Dir.children(File.join(out, 'zdroj'))
 end
+Dir.mktmpdir do |out|
+  written = quietly { Catalog::Renderer.new.render([], output_dir: out, site_url: 'http://k.test') }.map { |path| File.basename(path) }
+  head = File.read(File.join(out, 'index.html'), encoding: 'UTF-8')[%r{<head>.*</head>}m]
+  check('katalog: v hlavičce není viditelný text, jen <link rel="me">', [nil, 'https://zpravobot.news/@zpravobot']) { [head[/<a\b[^>]*>/], head[/<link rel="me" href="([^"]+)"/, 1]] }
+  upload = File.read(File.expand_path('../bin/build_catalog.rb', __dir__), encoding: 'UTF-8')[/UPLOAD_FILES = %w\[(.*?)\]/m, 1].split
+  check('katalog: ikona se vyrobí i nahraje', ['favicon.png', true, true]) { [head[/<link rel="icon"[^>]*href="([^"]+)"/, 1], written.include?('favicon.png'), upload.include?('favicon.png')] }
+end
 html = ->(text) { Catalog::PostsCollector.allocate.send(:build_content_html, text) }
 check('tečka a závorka za adresou nejsou její součástí', ['http://a.cz/x', '</a>).']) { h = html.call('Více (http://a.cz/x).'); [h[/href="([^"]+)"/, 1], h[%r{</a>[^<]*}]] }
 check('závorka uvnitř adresy zůstane', 'http://a.cz/x_(y)') { html.call('http://a.cz/x_(y)')[/href="([^"]+)"/, 1] }

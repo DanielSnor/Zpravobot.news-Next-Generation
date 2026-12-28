@@ -121,7 +121,7 @@ end
 # aby stránka nikdy nereferencovala data.json, který ještě neexistuje).
 UPLOAD_FILES = %w[
   data.json app.css app.js
-  header.jpg oscloud.png maskot.png
+  header.jpg oscloud.png maskot.png favicon.png
   card-account.png card-account-detail.png card-post.png daniel.jpg qr.jpg search-results.png
   sitemap.xml robots.txt index.html
 ].freeze

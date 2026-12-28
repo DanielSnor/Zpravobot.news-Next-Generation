@@ -288,6 +288,11 @@ module Catalog
       bio = mastodon[:note].to_s
       bio = nil if bio.empty?
 
+      # Jméno účtu na Mastodonu se může lišit od našeho id (yesbut → _yesbut_).
+      # Malými písmeny jako id; Mastodon velikost nerozlišuje.
+      username = mastodon[:username].to_s.downcase
+      username = account_id if username.empty?
+
       # created_at primárně z Mastodon API (verify_credentials → datum vzniku účtu
       # na instanci = kdy byl bot přidán). Fallback na nejstarší snapshot, jinak nil.
       created_at = normalize_date(mastodon[:created_at]) || snapshot_created_at
@@ -305,6 +310,7 @@ module Catalog
 
       {
         id:               account_id,
+        username:         username,
         display_name:     display_name,
         type:             creds[:type].to_s,
         family:           creds[:family].to_s,
@@ -317,7 +323,7 @@ module Catalog
         followers_delta:  followers_delta,
         activity_delta:   activity_delta,
         created_at:       created_at,
-        profile_url:      "#{@mastodon_instance}/@#{account_id}",
+        profile_url:      "#{@mastodon_instance}/@#{username}",
         source_platforms: platforms,
         source_details:   source_details
       }

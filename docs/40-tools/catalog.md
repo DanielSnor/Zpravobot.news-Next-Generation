@@ -102,7 +102,7 @@ Token se generuje v **Surfer adminu** (Access Tokens); upload jde přes Surfer H
 
 ### Výstupní soubory
 
-`data.json`, `index.html`, `app.js`, `app.css`, `header.jpg`, `sitemap.xml`, `robots.txt` a `zdroj/<id>.html` (~540 per-účet stubů). `data.json` je samostatný kvůli cache-friendly rebuildu.
+`data.json`, `index.html`, `app.js`, `app.css`, `favicon.png`, `header.jpg`, `sitemap.xml`, `robots.txt` a `zdroj/<id>.html` (~540 per-účet stubů). `data.json` je samostatný kvůli cache-friendly rebuildu.
 
 ---
 

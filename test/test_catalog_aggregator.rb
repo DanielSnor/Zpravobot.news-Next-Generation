@@ -64,8 +64,9 @@ sources = [
 mastodon_fetcher = Object.new
 def mastodon_fetcher.fetch_all(**)
   { 'ct24' => { display_name: 'ČT24', avatar: 'https://cdn/ct24.png',
-                followers: 9999, username: 'ct24', note: '<p>Veřejnoprávní zprávy</p>',
-                created_at: '2024-01-02T00:00:00.000Z' } }
+                followers: 9999, username: 'CT24', note: '<p>Veřejnoprávní zprávy</p>',
+                created_at: '2024-01-02T00:00:00.000Z' },
+    'dvtv' => { display_name: 'DVTV', username: '_dvtv_' } }
 end
 
 # Snapshot store stub
@@ -125,6 +126,12 @@ failures += 1 unless check('agregátor bez family vyloučen', false, by_id.key?(
 failures += 1 unless check('agregátor na cizí instanci vyloučen', false, by_id.key?('kafkycky'))
 failures += 1 unless check('external instance vyloučena', false, by_id.key?('external'))
 failures += 1 unless check('bez family vyloučen', false, by_id.key?('nofamily'))
+
+puts '--- Jméno na Mastodonu jiné než naše id ---'
+failures += 1 unless check('odkaz vede na skutečný účet', 'https://zpravobot.news/@_dvtv_', by_id['dvtv'][:profile_url])
+failures += 1 unless check('username v záznamu, id zůstává', %w[dvtv _dvtv_], by_id['dvtv'].values_at(:id, :username))
+failures += 1 unless check('liší se jen velikostí písmen: malými', 'ct24', by_id['ct24'][:username])
+failures += 1 unless check('Mastodon neodpověděl: použije se id', 'https://zpravobot.news/@multilang', by_id['multilang'][:profile_url])
 
 puts '--- ct24 záznam ---'
 ct24 = by_id['ct24']
