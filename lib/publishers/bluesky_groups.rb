@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'set'
+require 'time'
 require 'uri'
 require_relative 'bluesky_publisher'
 
@@ -11,11 +13,17 @@ module Publishers
   #   - the accounts zpravobot.news follows.
   #
   # Everything already in place is skipped, so a run can be repeated.
+  #
+  # Writes are spaced out and capped per 24 hours. On 28 Dec 2026 over 400
+  # writes within minutes were followed by a suspension of the account.
   class BlueskyGroups < BlueskyPublisher
     PUBLIC_API    = 'https://public.api.bsky.app'
     BRIDGE_DOMAIN = 'zpravobot.news.ap.brid.gy'
     LIST_ITEM     = 'app.bsky.graph.listitem'
     FOLLOW        = 'app.bsky.graph.follow'
+    WRITE_PAUSE   = 30 # seconds between two writes
+    DAILY_LIMIT   = 50 # writes per 24 hours, about ten bots
+    DAY           = 86_400
     COMPLETE_LIST = 'Zprávobot.news'
     COMPLETE_MUTE = 'Zprávobot.news: a complete mute list'
 
@@ -93,6 +101,33 @@ module Publishers
       handle_response(resp, 'app.bsky.actor.getProfile')['did']
     end
 
+    # Writes left for the last 24 hours. Counted from the records in the
+    # account itself, so it holds across runs and machines.
+    def writes_left(now: Time.now)
+      recent = [LIST_ITEM, FOLLOW].sum do |collection|
+        graph_records(collection).count { |v| now - Time.parse(v['createdAt']) < DAY }
+      end
+      [DAILY_LIMIT - recent, 0].max
+    end
+
+    # Splits bots into those that fit into today's limit and the rest. A bot
+    # is never started unless all its writes fit: a bridged bot missing from
+    # the mute lists could not be filtered out.
+    # @param bots [Hash{String => Array<String>}] username => topics
+    # @return [Array(Hash, Hash)] [today, later]
+    def split_by_limit(bots)
+      left = writes_left
+      today, later = bots.partition do |name, topics|
+        did  = bridged_did(name)
+        need = did ? missing(did, topics).size : self.class.targets(topics, lists: lists, packs: packs).size + 1
+        next false if need > left
+
+        left -= need
+        true
+      end
+      [today.to_h, later.to_h]
+    end
+
     # @return [Array<String>] names of the groups the account is not in yet
     def missing(subject, topics)
       names = self.class.targets(topics, lists: lists, packs: packs)
@@ -106,10 +141,10 @@ module Publishers
     def add(subject, topics)
       missing(subject, topics).map do |target|
         if target[:uri]
-          create_graph_record(LIST_ITEM, 'subject' => subject, 'list' => target[:uri])
+          write(LIST_ITEM, 'subject' => subject, 'list' => target[:uri])
           memberships << [target[:uri], subject]
         else
-          create_graph_record(FOLLOW, 'subject' => subject)
+          write(FOLLOW, 'subject' => subject)
           follows << subject
         end
         target[:name]
@@ -121,12 +156,27 @@ module Publishers
     # Read from the account's own repository: the public API shows new
     # records with a delay, which would lead to duplicates.
     def memberships
-      @memberships ||= own_records(LIST_ITEM).map { |v| [v['list'], v['subject']] }.to_set
+      @memberships ||= graph_records(LIST_ITEM).map { |v| [v['list'], v['subject']] }.to_set
     end
 
     def follows
-      @follows ||= own_records(FOLLOW).map { |v| v['subject'] }.to_set
+      @follows ||= graph_records(FOLLOW).map { |v| v['subject'] }.to_set
     end
+
+    def graph_records(collection)
+      (@graph_records ||= {})[collection] ||= own_records(collection)
+    end
+
+    def write(collection, fields)
+      raise BlueskyRateLimitError, "daily limit of #{DAILY_LIMIT} writes reached" if writes_left.zero?
+
+      pause(WRITE_PAUSE) if @wrote
+      @wrote = true
+      create_graph_record(collection, fields)
+      graph_records(collection) << fields.merge('createdAt' => Time.now.utc.iso8601(3))
+    end
+
+    def pause(seconds) = sleep(seconds)
 
     def own_records(collection)
       pages("#{@pds_url}/xrpc/com.atproto.repo.listRecords", 'records', repo: @did, collection: collection)

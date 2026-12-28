@@ -63,19 +63,24 @@ test 'chybějící kompletní seznam zastaví běh', 'list not found: Zprávobot
 
 # Účet bez sítě: záznamy se čtou z paměti a zápisy se jen sbírají.
 class FakeGroups < G
-  attr_reader :written
+  attr_reader :written, :pauses
 
   def initialize(items: [], follows: [])
     @records = { LIST_ITEM => items, FOLLOW => follows }
     @written = []
+    @pauses  = []
   end
 
   def lists = LISTS
   def packs = PACKS
+  def bridged_did(name) = name.start_with?('new') ? nil : "did:#{name}"
 
   private
 
-  def own_records(collection) = @records.fetch(collection)
+  def pause(seconds) = @pauses << seconds
+  def own_records(collection)
+    @records.fetch(collection).map { |r| { 'createdAt' => '2025-01-01T00:00:00Z' }.merge(r) }
+  end
   def create_graph_record(collection, fields) = @written << [collection, fields['list'], fields['subject']]
 end
 
@@ -90,6 +95,24 @@ partial = FakeGroups.new(items: [{ 'list' => 'all', 'subject' => 'did:a' }, { 'l
                          follows: [{ 'subject' => 'did:a' }])
 partial.add('did:a', ['football'])
 test 'doplní jen chybějící, cizí členství nevadí', %w[mute fm fp], partial.written.map { |w| w[1] }
+
+puts "\n--- rozestupy a denní strop ---"
+test 'mezi pěti zápisy jsou čtyři rozestupy', [G::WRITE_PAUSE] * 4, fresh.pauses
+test 'staré záznamy strop neubírají', G::DAILY_LIMIT, FakeGroups.new(items: [{ 'list' => 'all', 'subject' => 'x' }]).writes_left
+test 'vlastní zápisy strop ubírají', G::DAILY_LIMIT - 5, fresh.writes_left
+
+recent = ->(n) { Array.new(n) { |i| { 'list' => 'z', 'subject' => "did:#{i}", 'createdAt' => (Time.now - 3600).utc.iso8601 } } }
+almost = FakeGroups.new(items: recent.(G::DAILY_LIMIT - 7))
+today, later = almost.split_by_limit('new1' => ['football'], 'new2' => ['football'])
+test 'vejde se jen celý bot', [['new1'], ['new2']], [today.keys, later.keys]
+
+full = FakeGroups.new(items: recent.(G::DAILY_LIMIT + 3))
+test 'přečerpaný strop je nula', 0, full.writes_left
+test 'po vyčerpání se nic nezapíše', [Publishers::BlueskyPublisher::BlueskyRateLimitError, []],
+     [begin; full.add('did:a', ['football']); rescue StandardError => e; e.class; end, full.written]
+have = %w[all mute fm fp].map { |l| { 'list' => l, 'subject' => 'did:a' } }
+done = FakeGroups.new(items: have + recent.(G::DAILY_LIMIT), follows: [{ 'subject' => 'did:a' }])
+test 'hotový bot strop nepotřebuje', ['a'], done.split_by_limit('a' => ['football']).first.keys
 
 puts "\n#{$passed} prošlo, #{$failed} selhalo"
 exit($failed.zero? ? 0 : 1)

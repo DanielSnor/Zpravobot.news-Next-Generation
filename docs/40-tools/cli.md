@@ -128,6 +128,7 @@ bundle exec ruby scripts/bluesky_bridge.rb --file boti.txt --execute --wait 600
 - **Nejde:** jméno začíná nebo končí podtržítkem (`_yesbut_`). Most takový účet mlčky přeskočí, skript ho odmítne předem.
 - **Kdy nejdřív:** týden po založení bota.
 - **Víc témat** se odděluje svislítkem, názvy jsou v `lib/publishers/bluesky_groups.rb`.
+- **Strop:** 50 zápisů za 24 hodin (asi deset botů) s rozestupem 30 s. Zbytek se odloží, stačí pustit týž příkaz další den. Bluesky po hromadném běhu 28. 12. 2026 účet pozastavil.
 - **Nedokončené zařazení** dodělá `--step groups`, hotové kroky se přeskočí.
 
 ### `manage_source.rb` — životní cyklus

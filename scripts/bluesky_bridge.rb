@@ -13,6 +13,11 @@
 #      do kompletního seznamu, kompletního mute seznamu, mute seznamu
 #      a balíčku podle tématu a mezi sledované účty.
 #   Co už je hotové, přeskočí, takže jde spustit opakovaně.
+#   Zápisy na Bluesky mají rozestup 30 s a strop 50 za 24 hodin (asi deset
+#   botů; WRITE_PAUSE a DAILY_LIMIT v lib/publishers/bluesky_groups.rb).
+#   Bot, který se do stropu nevejde, se ten den vůbec nezapne: stačí pustit
+#   týž příkaz další den znovu. Když Bluesky odmítne přihlášení nebo zápis,
+#   běh hned skončí.
 #   Účty, jejichž jméno začíná nebo končí podtržítkem, most neumí.
 #
 # KDY MOST NEZAPÍNAT: když je zdrojem bota účet na Bluesky, nebo když má
@@ -97,13 +102,22 @@ puts opts[:execute] ? '=== OSTRÝ BĚH ===' : '=== NANEČISTO (ostře s --execut
 
 # Zařazení se ověří dřív, než se zapne první most: překlep v tématu by
 # jinak nechal bota na Bluesky mimo všechny seznamy.
-groups = Publishers::BlueskyGroups.new
+begin
+  groups = Publishers::BlueskyGroups.new
+rescue Publishers::BlueskyPublisher::BlueskyAuthError => e
+  abort "❌ Bluesky odmítl přihlášení, nic se nespustilo: #{e.message}"
+end
 bots.each do |name, topics|
   names = Publishers::BlueskyGroups.targets(topics, lists: groups.lists, packs: groups.packs).map { |t| t[:name] }
   puts "  @#{name} → #{names.join(' · ')} · sledované účty"
 rescue ArgumentError => e
   abort "❌ @#{name}: #{e.message}"
 end
+
+bots, later = groups.split_by_limit(bots)
+puts "\nDo dnešního stropu zbývá #{groups.writes_left} zápisů z #{Publishers::BlueskyGroups::DAILY_LIMIT}, dnes se vejde botů: #{bots.size}"
+puts "  ⏭  Odloženo, pustit znovu další den: #{later.keys.map { |n| "@#{n}" }.join(', ')}" unless later.empty?
+exit 0 if bots.empty?
 
 ok = true
 unless opts[:step] == 'groups'
@@ -126,6 +140,8 @@ unless opts[:step] == 'bridge'
       label = opts[:execute] ? 'přidán' : 'přidal by se'
       puts names.empty? ? "  ↷ @#{name}: všude už je" : "  ✅ @#{name}: #{label} → #{names.join(' · ')}"
       pending.delete(name)
+    rescue Publishers::BlueskyPublisher::BlueskyAuthError, Publishers::BlueskyPublisher::BlueskyRateLimitError => e
+      abort "❌ @#{name}: Bluesky zápisy odmítá, končím: #{e.message}"
     rescue StandardError => e
       ok = false
       pending.delete(name)
