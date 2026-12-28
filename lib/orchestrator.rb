@@ -49,11 +49,12 @@ module Orchestrator
   # Jak dlouho držet viděný tweet v evidenci od posledního výskytu ve feedu.
   TWITTER_SEEN_RETENTION_DAYS = 30
 
-  # activity_log: `fetch` rows (~90 % of the table, one per source check) are
-  # kept 30 days; nothing reads further back than the last one of a source, and
-  # that one stays. Publish, skip and error rows stay as history.
-  ACTIVITY_LOG_RETENTION_ACTIONS = %w[fetch].freeze
-  ACTIVITY_LOG_RETENTION_DAYS = 30
+  # activity_log: days to keep, by action. What is not listed (errors) stays.
+  # `publish`: only rows whose post is in published_posts too are deleted; the
+  # health check compares today with the last 28 days.
+  # `skip`: a source silent for months is checked for posts we missed, and the
+  # rows tell which ones were left out on purpose.
+  ACTIVITY_LOG_RETENTION_DAYS = { 'fetch' => 30, 'publish' => 30, 'skip' => 180 }.freeze
   # Finding the old rows means walking through all the history: not in every run.
   # The runs of one hour (about 18) delete far more than a day adds.
   ACTIVITY_LOG_CLEANUP_HOUR = 4
@@ -690,9 +691,13 @@ end
   def cleanup_activity_log
     return unless Time.now.hour == ACTIVITY_LOG_CLEANUP_HOUR
 
-    removed = @state_manager.cleanup_activity_log(actions: ACTIVITY_LOG_RETENTION_ACTIONS,
-                                                  retention_days: ACTIVITY_LOG_RETENTION_DAYS)
-    log_info("Activity log cleanup: #{removed} old entries removed") if removed.to_i.positive?
+    removed = ACTIVITY_LOG_RETENTION_DAYS.to_h do |action, days|
+      [action, @state_manager.cleanup_activity_log(action: action, retention_days: days).to_i]
+    end.select { |_action, count| count.positive? }
+    return if removed.empty?
+
+    detail = removed.map { |action, count| "#{action} #{count}" }.join(', ')
+    log_info("Activity log cleanup: #{removed.values.sum} old entries removed (#{detail})")
   rescue StandardError => e
     log_warn("Activity log cleanup failed: #{e.message}")
   end
