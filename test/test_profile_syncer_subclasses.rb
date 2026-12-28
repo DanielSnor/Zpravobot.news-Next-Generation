@@ -276,6 +276,28 @@ test('filters out footer domains (messenger.com, meta.com)') do
   p[:website] == 'https://headliner.cz'
 end
 
+fb_link = ->(url) { %(<a href="https://l.facebook.com/l.php?u=#{CGI.escape(url)}">x</a>) }
+
+test('page without a web: meta.ai from the footer is not taken') do
+  build_facebook.send(:parse_facebook_profile, fb_link.('https://www.meta.ai/')).fetch(:website).nil?
+end
+
+test('a web that only has a footer domain in its name or path is taken') do
+  ['https://hc-kometa.airport.cz', 'https://nasemeta.com', 'https://klub.cz/facebook.com'].all? do |url|
+    build_facebook.send(:parse_facebook_profile, fb_link.(url))[:website] == url
+  end
+end
+
+fb_web = ->(current) { build_facebook.send(:build_fields, 'x', [{ name: 'web:', value: current }], {})[1][:value] }
+
+test('a footer domain saved as the web earlier is replaced by a dash') do
+  ['https://messenger.com', 'https://www.meta.ai', 'https://www.meta.ai/?utm_source=fb'].all? { |url| fb_web.(url) == '—' }
+end
+
+test('a profile or group on a footer domain, and any other web, stays') do
+  ['https://instagram.com/f1troll', 'https://www.facebook.com/groups/operatorivcr', 'https://hc-kometa.cz', '—'].all? { |url| fb_web.(url) == url }
+end
+
 test('empty html → all nil fields') do
   p = build_facebook.send(:parse_facebook_profile, '<html></html>')
   p[:description].nil? && p[:avatar_url].nil? && p[:cover_url].nil? && p[:website].nil?

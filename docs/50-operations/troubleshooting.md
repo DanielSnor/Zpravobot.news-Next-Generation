@@ -233,7 +233,9 @@ rss_source_type: facebook
 
 **Příčina:** `FacebookProfileSyncer` dříve fetchoval hlavní FB stránku — ta obsahuje pouze zápatí s obecnými doménami. Opraveno 2026-03-09.
 
-**Aktuální chování:** Syncer fetchuje `/about` URL a aplikuje `FOOTER_DOMAINS` filtr.
+**Aktuální chování:** Syncer fetchuje `/about` URL a aplikuje `FOOTER_DOMAINS` filtr. Dříve uloženou adresu ze zápatí (jen holou doménu) nahradí pomlčkou; odkaz na konkrétní profil nebo skupinu nechá.
+
+**Profil se neobnovuje a log píše „No avatar or bio extracted“ jen u jednoho zdroje:** stránka pod tímhle jménem není. Do `handle` patří číslo stránky; je v kanálu rss.app v `<link>` (`profile.php?id=…`), zapisuje se jen samotné číslo.
 
 **Diagnostika:**
 ```bash

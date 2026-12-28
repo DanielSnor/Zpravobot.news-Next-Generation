@@ -37,7 +37,7 @@ module Syncers
     DEFAULT_FACEBOOK_COOKIES = [].freeze
     # Domains that appear in the global FB footer — never a profile's own website
     FOOTER_DOMAINS = %w[
-      facebook.com messenger.com meta.com instagram.com threads.com
+      facebook.com messenger.com meta.com meta.ai instagram.com threads.com
       whatsapp.com oculus.com
     ].freeze
 
@@ -101,7 +101,7 @@ module Syncers
       # Detekce expirovaných cookies: při login wall FB vrátí stránku bez
       # profilových dat — bio i avatar budou nil zároveň.
       if profile[:avatar_url].nil? && profile[:description].nil?
-        log '  ⚠️ No avatar or bio extracted — Facebook cookies may have expired', level: :warn
+        log "  ⚠️ No avatar or bio extracted — no Facebook page under '#{facebook_handle}' (try its number), or expired cookies", level: :warn
       end
 
       profile
@@ -130,6 +130,18 @@ module Syncers
 
     def build_profile_url_fallback(handle)
       "https://facebook.com/#{handle}"
+    end
+
+    # A footer link saved as the web earlier would otherwise stay for good. Only
+    # the bare domain counts: a profile or a group there may be the bot's real web.
+    def extract_web_value(fields)
+      value = super
+      footer_domain?(value) && value.match?(%r{\A(?:https?://)?[^/?#]+/?(?:[?#].*)?\z}i) ? Syncers::ProfileFieldsBuilder::EMPTY_FIELD_VALUE : value
+    end
+
+    def footer_domain?(url)
+      host = url[%r{\A(?:https?://)?([^/?#:]+)}i, 1].to_s.downcase
+      FOOTER_DOMAINS.any? { |domain| host == domain || host.end_with?(".#{domain}") }
     end
 
     def parse_facebook_profile(html)
@@ -176,7 +188,7 @@ module Syncers
       html.scan(/l\.facebook\.com\/l\.php\?u=([^&"\\]+)/).each do |m|
         website = CGI.unescape(m.first)
         website = website.sub(/[?&]fbclid=.*$/, '').chomp('/')
-        next if FOOTER_DOMAINS.any? { |d| website.include?(d) }
+        next if footer_domain?(website)
 
         profile[:website] = website
         break
