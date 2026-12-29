@@ -198,6 +198,9 @@ check('titulek ze stejných slov není vývoj', nil,
 long = "Hasiči našli další oběť. #{'Zpráva dál pokračuje podrobnostmi ' * 4}"
 check('krátký titulek má přednost před o něco novějším příspěvkem', 'p1',
       pick([item('p1', 5, { b: 1.0 }), item('p2', 7, { b: 1.0 }, long)]))
+update = 'Zrútenie bytového domu v Leverkusene si vyžiadalo najmenej dve obete. Záchranári pátrajú po šiestich nezvestných'
+check('běžný dvouvětý titulek není dlouhý příspěvek', 'p2',
+      pick([item('p1', 5, { b: 1.0 }), item('p2', 7, { b: 1.0 }, update)]))
 check('o hodně novější příspěvek vyhraje i dlouhý', 'p2',
       pick([item('p1', 5, { b: 1.0 }), item('p2', 9, { b: 1.0 }, long)]))
 text = 'Vlhová se v Gosau propadla z pátého na 27. místo. V jedné bráně druhého kola udělala chybu a na dalších číslech ztratila skoro všechno, co měla.'

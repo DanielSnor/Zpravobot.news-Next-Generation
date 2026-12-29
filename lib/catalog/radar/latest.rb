@@ -12,7 +12,7 @@ module Catalog
       CONFIRMED  = 0.4       # podobnost se zprávou jiného vydavatele
       REPEATS    = 0.6       # podobnost s titulkem, od které už nic nového neříká
       SAME_WORDS = 0.6       # totéž podle podílu slov, která už v titulku jsou
-      SHORT      = 110       # delší „titulek“ bývá začátek příspěvku
+      SHORT      = 130       # delší „titulek“ bývá začátek příspěvku; stejně jako u názvu události
       PATIENCE   = 3 * 3600  # o kolik smí být krátký titulek starší než ten nejnovější
 
       module_function
