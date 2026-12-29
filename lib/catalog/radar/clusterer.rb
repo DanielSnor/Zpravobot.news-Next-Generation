@@ -22,6 +22,9 @@ module Catalog
       STORY_SILENCE     = 48 * 3600
       LONG_SILENCE      = 5 * 86_400  # po delším tichu se spojí jen hodně podobné události, jméno nestačí
       LONG_SIMILARITY   = 0.4
+      OTHER_MATCH       = 0.04  # kolik podobnosti musí zbýt bez nejsilnější společné věci
+      OTHER_MATCH_FROM  = 0.12  # slabší podobnost kauzu nespojí, netřeba ji zkoumat
+      BESIDE            = 0.4   # slovo stojící vedle v takovém podílu zpráv je táž věc (Tel Aviv)
       STRONG_NAME_BONUS = 0.3
       WEAK_NAME_BONUS   = 0.1
       STRONG_NAME_FROM  = 5          # jméno ve víc událostech = nosné jméno kauzy
@@ -139,19 +142,51 @@ module Catalog
             next if silence > LONG_SILENCE
 
             score = self.class.similarity(a[:centroid], b[:centroid])
-            if silence > STORY_SILENCE
-              sums[i][j] = sums[j][i] = score if score >= LONG_SIMILARITY
-              next
-            end
-
             common = a[:names] & b[:names]
-            if common.any? { |n| spread[n] >= STRONG_NAME_FROM } then score += STRONG_NAME_BONUS
+            strong = common.any? { |n| spread[n] >= STRONG_NAME_FROM }
+            if silence > STORY_SILENCE
+              next if score < LONG_SIMILARITY
+            elsif strong then score += STRONG_NAME_BONUS
             elsif common.any? then score += WEAK_NAME_BONUS
             end
+            next if !strong && score >= OTHER_MATCH_FROM && other_match(a, b) < OTHER_MATCH
+
             sums[i][j] = sums[j][i] = score
           end
         end
         sums
+      end
+
+      # Podobnost bez nejsilnější společné věci. Jediné společné slovo, místo nebo jméno
+      # (medvěd, Tel Aviv, Tadej Pogačar) samo neznamená, že jde o tutéž kauzu.
+      def other_match(a, b)
+        shared = (a[:centroid].keys & b[:centroid].keys).to_h { |k| [k, a[:centroid][k] * b[:centroid][k]] }
+        return 0.0 if shared.empty?
+
+        top = shared.max_by { |_, v| v }.first
+        shared.except(top, *beside(top, a, b)).values.sum
+      end
+
+      def beside(word, *events)
+        found = events.map { |e| (e[:beside] ||= count_beside(e[:posts]))[word] }.compact
+        posts = found.sum { |f| f[:posts] }
+        found.flat_map { |f| f[:near].keys }.uniq.select { |k| found.sum { |f| f[:near][k] } >= BESIDE * posts }
+      end
+
+      # { kmen => { posts: v kolika zprávách je, near: { sousední kmen => v kolika zprávách } } }
+      def count_beside(posts)
+        found = Hash.new { |h, k| h[k] = { posts: 0, near: Hash.new(0) } }
+        posts.each do |post|
+          words = "#{post[:title]} #{post[:rest]}".scan(/[\p{L}\d]+/).map { |w| Words.stem(Words.normalize(w)) }
+          near = Hash.new { |h, k| h[k] = [] }
+          words.each_with_index { |w, i| near[w].push(*(i.positive? ? [words[i - 1]] : []), *words[i + 1]) }
+          near.each do |word, others|
+            found[word][:posts] += 1
+            others.uniq.each { |o| found[word][:near][o] += 1 }
+          end
+        end
+        found.default = nil
+        found
       end
 
       # Shlukování průměrnou vazbou. Součty podobností se při spojení jen sčítají a každá

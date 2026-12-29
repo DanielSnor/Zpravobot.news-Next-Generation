@@ -146,14 +146,34 @@ check('jméno, které je ve zprávách pořád, kauzy nespojuje', [1] * 5,
 
 # Přímo na daných podobnostech: 0,3 stačí do 48 hodin, potom až 0,4 a společné jméno nepřidá nic
 def linked(similarity, silence_hours, names = [])
-  a = { centroid: { x: 1.0 }, from: 0, to: 0, names: names }
-  b = { centroid: { x: similarity }, from: silence_hours * HOUR, to: silence_hours * HOUR, names: names }
-  Catalog::Radar::Clusterer.new.send(:merge, [a, b]).size == 1
+  half = Math.sqrt(similarity / 2.0) # dvě různá společná slova, ať rozhoduje jen podobnost
+  a = { centroid: { 'most' => half, 'reka' => half }, from: 0, to: 0, names: names, posts: [] }
+  Catalog::Radar::Clusterer.new.send(:merge, [a, a.merge(from: silence_hours * HOUR, to: silence_hours * HOUR)]).size == 1
 end
 check('podobnost 0,3 do 48 hodin spojí', true, linked(0.3, 40))
 check('podobnost 0,3 po 60 hodinách nespojí', false, linked(0.3, 60))
 check('ani se společným jménem', false, linked(0.3, 60, ['zelenak']))
 check('podobnost 0,45 po 60 hodinách spojí', true, linked(0.45, 60))
+
+# Jediná společná věc nestačí, i když má dvě slova
+def related(first, second, shared, names = [[], []])
+  a, b = [first, second].zip(names).map do |titles, own|
+    { centroid: shared, from: 0, to: 0, names: own, posts: titles.map { |t| { title: t, rest: '' } } }
+  end
+  Catalog::Radar::Clusterer.new.send(:merge, [a, b]).size == 1
+end
+heat = ['Rekordní horko zažil Tel Aviv', 'V Tel Aviv padl teplotní rekord']
+protest = ['Protesty zaplnily Tel Aviv', 'Policie v Tel Aviv zatýkala demonstranty']
+place = { 'tel' => 0.45, 'aviv' => 0.4 }
+check('jedno společné slovo nespojí', false, related(['Medvěd napadl muže'], ['V Rusku loví medvěd'], { 'medved' => 0.6 }))
+check('společné místo o dvou slovech nespojí', false, related(heat, protest, place))
+check('místo a k němu ještě děj spojí', true, related(heat, protest, place.merge('rekord' => 0.25)))
+check('slabá další shoda nestačí', false, related(heat, protest, place.merge('rekord' => 0.15)))
+apart = [['Tel hlásí horko', 'Aviv hlásí horko'], ['Tel protestuje', 'Aviv protestuje']]
+check('stejná slova, která vedle sebe nestojí, jsou dvě shody', true, related(*apart, place))
+rarely = [['Tel Aviv hlásí horko', 'Tel hlásí Aviv'], ['Tel protestuje', 'Aviv protestuje, ale Tel ne']]
+check('slovo, které vedle stojí jen občas, je další shoda', true, related(*rarely, place))
+check('jméno jen ve dvou událostech výjimku nemá', false, related(heat, protest, place, [['aviv'], ['aviv']]))
 
 puts '--- Výběr zpráv ---'
 only_media = three + [row('ministerstvo', 3, BRIDGE)]
