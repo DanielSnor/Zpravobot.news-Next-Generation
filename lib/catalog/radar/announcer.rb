@@ -33,10 +33,17 @@ module Catalog
       NICER      = { 'novinkycz' => 'Novinky.cz', 'ceskenoviny_cz' => 'ČeskéNoviny.cz', 'e15news' => 'e15',
                      'Minuta N' => 'Deník N', 'Minúta po minúte' => 'Denník N' }.freeze
 
+      # Značka článku v odkazu na kauzu (FNV-1a), stejně ji počítá radar.js. Číslo kauzy
+      # by nestačilo, při dalším spojování se mění.
+      def self.mark(url)
+        hash = url.each_byte.reduce(0x811c9dc5) { |h, b| ((h ^ b) * 0x01000193) & 0xffffffff }
+        format('%08x', hash)
+      end
+
       # @param radar [Hash] obsah radar.json (klíče jako řetězce)
       # @param names [Hash] uživatelské jméno => zobrazované jméno
       # @param state [Hash] co vrátil minulý běh ({} při prvním)
-      # @param radar_url [String] odkaz na Radar na konci příspěvku
+      # @param radar_url [String] adresa pohledu Radar (s #view=radar), přidá se k ní kauza
       # @param sender [#call, nil] (text, reply_to, key, language) → id příspěvku. Když vyhodí
       #   výjimku, událost zůstane neohlášená a zkusí se příště.
       def initialize(radar:, names:, state:, now:, publishers: PUBLISHERS, hours: HOURS, radar_url: RADAR_URL, sender: nil)
@@ -166,7 +173,7 @@ module Catalog
       # První odkaz musí být článek, Mastodon z něj udělá náhledovou kartu
       def text(posts, source)
         others = posts.sort_by { |p| p['t'] }.uniq { |p| p['v'] }.reject { |p| p['v'] == source['v'] }
-        "#{title(source)}\n\nZdroj: #{name(source['u'])}\n#{source['url']}\n\n#{also(others)}\n#{@radar_url}"
+        "#{title(source)}\n\nZdroj: #{name(source['u'])}\n#{source['url']}\n\n#{also(others)}\n#{@radar_url}&story=#{self.class.mark(source['url'])}"
       end
 
       def also(others)

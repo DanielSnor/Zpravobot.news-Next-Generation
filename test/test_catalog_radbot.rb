@@ -85,13 +85,21 @@ check('pod příspěvek starší 6 dní taky ne', ['post'], kinds(run(radar([eve
 
 puts '--- Text ---'
 text = run(radar([event('a', 12, NOON)]), NOON)[0][0]['text']
-check('první odkaz je článek, druhý Radar', [true, 'https://katalog.zpravobot.news/#view=radar'],
-      text.scan(%r{https?://\S+}).then { |a, b| [a.include?('.example/'), b] })
+article, story = text.scan(%r{https?://\S+})
+check('první odkaz je článek, druhý kauza v Radaru', [true, "https://katalog.zpravobot.news/#view=radar&story=#{Catalog::Radar::Announcer.mark(article)}"],
+      [article.include?('.example/'), story])
+script = File.read(File.expand_path('../lib/catalog/templates/radar.js', __dir__), encoding: 'UTF-8')[/  function mark\(url\) \{.*?\n  \}/m]
+address = 'https://web.example/článek?a=1&b=ž'
+if system('which node > /dev/null 2>&1')
+  computed, = Open3.capture2('node', '-e', "#{script}\nprocess.stdout.write(mark(process.argv[1]))", address)
+  check('stránka počítá stejnou značku', computed, Catalog::Radar::Announcer.mark(address))
+end
+check('značka FNV-1a', 'e40c292c', Catalog::Radar::Announcer.mark('a'))
 check('počet dalších', true, text.include?('a 8 dalších.'))
 check('do pěti „další“', true, run(radar([event('a', 7, NOON)]), NOON, publishers: 7)[0][0]['text'].include?('a 3 další.'))
 check('beze zbytku bez počtu', true, run(radar([event('a', 4, NOON)]), NOON, publishers: 4)[0][0]['text'].match?(/i web\d, web\d, web\d\.$|i Web Nula, web\d, web\d\.$/))
 check('jméno bez zkratek emoji', true, text.include?('Web Nula'))
-check('odkaz na Radar jde změnit', true, run(radar([event('a', 10, NOON)]), NOON, radar_url: 'https://x.example/r')[0][0]['text'].end_with?('https://x.example/r'))
+check('odkaz na Radar jde změnit', true, run(radar([event('a', 10, NOON)]), NOON, radar_url: 'https://x.example/#view=radar')[0][0]['text'].include?("\nhttps://x.example/#view=radar&story="))
 def chosen(*titles, **changes)
   e = event('a', 10, NOON)
   titles.each_with_index { |t, i| e['p'][i]['n'] = t }
