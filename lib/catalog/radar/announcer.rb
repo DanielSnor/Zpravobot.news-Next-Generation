@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'date'
+require_relative 'language'
 require_relative 'words'
 
 module Catalog
@@ -30,6 +31,9 @@ module Catalog
 
       POOR_TITLE = /\A(ONLINE|ANKETA|AKTUÁLNĚ|PS:|Sledujte|ŽIVĚ|SMUTNÁ)|naživo|živý přenos|[:?…]\s*\z|\.\.\.\s*\z/i
       SOCIAL     = %r{//([\w-]+\.)*(twitter|x|facebook|bsky|instagram|threads|youtube)\.(com|app|net)/|//youtu\.be/}
+      # Weby, ze kterých Mastodon náhledovou kartu nezíská (změřeno 30. 12. 2026: 0 z 1500 příspěvků)
+      NO_CARD    = %r{//([\w-]+\.)*(novinky|sport|seznamzpravy)\.cz/|//([\w-]+\.)*dennikn\.sk/}
+      CARDLESS   = 0.25           # srážka za chybějící kartu
       NICER      = { 'novinkycz' => 'Novinky.cz', 'ceskenoviny_cz' => 'ČeskéNoviny.cz', 'e15news' => 'e15',
                      'Minuta N' => 'Deník N', 'Minúta po minúte' => 'Denník N' }.freeze
 
@@ -145,17 +149,20 @@ module Catalog
 
       def story_urls(story) = story['e'].flat_map { |e| e['p'].map { |p| p['url'] } }
 
-      # Titulek typický pro událost, spíš český a novější, a ne pořád od téhož vydavatele
+      # Titulek typický pro událost a spíš novější, v jazyce většiny vydavatelů, z webu s náhledovou
+      # kartou a ne pořád od téhož vydavatele
       def pick_source(event)
         posts = event['p']
         good = posts.reject { |p| p['url'].to_s.empty? || p['url'].match?(SOCIAL) || poor?(title(p)) }
         good = [posts.find { |p| p['url'] == event['url'] } || posts.last] if good.empty?
+        main = Language.main(posts.map { |p| p.values_at('v', 'l') })
         vectors = posts.to_h { |p| [p, unit(Words.weights(p['n'], ''))] }
         center = unit(vectors.values.each_with_object(Hash.new(0.0)) { |v, sum| v.each { |k, w| sum[k] += w } })
         from, to = posts.map { |p| p['t'] }.minmax
         recent = @done.select { |d| d['sent'] }.last(VARIETY_LAST).map { |d| d['publisher'] }
         good.max_by do |p|
-          vectors[p].sum { |k, w| w * center.fetch(k, 0.0) } + (p['l'] == 'cs' ? 0.08 : 0) +
+          vectors[p].sum { |k, w| w * center.fetch(k, 0.0) } +
+            (p['l'] == main ? Language::BONUS : 0) - (p['url'].to_s.match?(NO_CARD) ? CARDLESS : 0) +
             (0.12 * (p['t'] - from) / [to - from, 1].max) - (VARIETY * recent.count(p['v']))
         end
       end

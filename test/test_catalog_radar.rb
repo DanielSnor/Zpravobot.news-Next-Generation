@@ -219,6 +219,17 @@ long = "#{BRIDGE} #{'a další podrobnosti ' * 12}"
 name = collect(noise + users.map { |u| row(u, 3, long) })[0]['stories'].first['e'].first['n']
 check('dlouhý titulek se zkrátí na celé slovo', true, name.length <= 150 && name.end_with?('…') && long.start_with?(name.chop))
 
+main = ->(czech, slovak) { Catalog::Radar::Language.main((1..czech).map { |i| ["c#{i}", 'cs'] } + (1..slovak).map { |i| ["s#{i}", 'sk'] }) }
+check('jazyk události: slovenština až při jasné převaze', %w[cs cs cs sk sk sk],
+      [main.(6, 4), main.(5, 5), main.(6, 7), main.(4, 6), main.(3, 8), main.(0, 4)])
+check('víc zpráv jednoho vydavatele se nepočítá', 'cs', Catalog::Radar::Language.main([%w[a cs], %w[b sk], %w[b sk], %w[b sk]]))
+def headline_language(languages)
+  posts = languages.each_with_index.map { |l, i| { publisher: "p#{i}", language: l, t: i, title: BRIDGE, vec: { 'most' => 1.0 } } }
+  Catalog::Radar::Collector.new(conn: nil, records: []).send(:headline, { posts: posts, from: 0, to: 9, centroid: { 'most' => 1.0 } })[:language]
+end
+check('titulek české kauzy je česky, i když je slovenský novější', 'cs', headline_language(%w[cs cs cs cs sk sk]))
+check('titulek slovenské kauzy slovensky, i když je český novější', 'sk', headline_language(%w[sk sk sk sk cs cs]))
+
 puts '--- Nejnovější vývoj ---'
 def development(rows) = collect(noise + rows)[0]['stories'].first&.fetch('r')&.transform_values { |p| p['n'] }
 start  = wave(users, 40, BRIDGE)

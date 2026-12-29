@@ -3,6 +3,7 @@
 require_relative '../../support/loggable'
 require_relative 'clusterer'
 require_relative 'excerpt'
+require_relative 'language'
 require_relative 'latest'
 require_relative 'topics'
 
@@ -163,15 +164,16 @@ module Catalog
           n: display_title(post[:title]), url: post[:url] }
       end
 
-      # Název události: typický pro ni, spíš český a spíš novější.
+      # Název události: typický pro ni, v jazyce většiny vydavatelů a spíš novější.
       def headline(event)
         posts = event[:posts]
         candidates = posts.reject { |p| p[:title].match?(POOR_TITLE) || p[:title].length > 130 }
         candidates = posts if candidates.empty?
+        main = Language.main(posts.map { |p| p.values_at(:publisher, :language) })
         span = [event[:to] - event[:from], 1].max
         candidates.max_by do |p|
           Clusterer.similarity(p[:vec], event[:centroid]) +
-            (p[:language] == 'cs' ? 0.08 : 0) + (0.12 * (p[:t] - event[:from]) / span)
+            (p[:language] == main ? Language::BONUS : 0) + (0.12 * (p[:t] - event[:from]) / span)
         end
       end
 

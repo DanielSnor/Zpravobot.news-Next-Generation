@@ -112,6 +112,17 @@ check('ani otázka', TITLE, chosen(*(['Proč se most přes řeku zřítil tak ry
 check('ani useknutý text', TITLE, chosen(*(["#{TITLE} a potápěči…"] * 9))['title'])
 social = chosen { |posts| posts.last(9).each { |p| p['url'] = "https://www.facebook.com/#{p['u']}" } }
 check('odkaz vede na web, ne na síť', true, social['text'].include?('https://web0.example/a'))
+def picked(...) = chosen(...)['text'][%r{https?://\S+}]
+slovak = ->(posts, users) { posts.each { |p| p['l'] = 'sk' if users.include?(p['u']) } }
+check('česká událost má český článek, i když je slovenský novější', 'https://web7.example/a', picked { |posts| slovak.(posts, %w[web8 web9]) })
+check('slovenská událost má slovenský', 'https://web8.example/a', picked { |posts| slovak.(posts, (0..8).map { |i| "web#{i}" }) })
+own = ['Starosta přerušil dovolenou', 'Kraj svolal krizový štáb', 'Řeka tu stoupá od rána', 'Silničáři chystají objížďku přes les',
+       'Svědek popsal děsivý rachot', 'Historie jedné dřevěné lávky'].map { |t| "#{t} kvůli neštěstí" }
+check('okrajový článek ve správném jazyce nevyhraje', TITLE, chosen(*own) { |posts| slovak.(posts, %w[web6 web7 web8 web9]) }['title'])
+cardless = %w[www.novinky.cz www.sport.cz www.seznamzpravy.cz dennikn.sk]
+check('web bez náhledové karty se nevybere', 'https://web5.example/a',
+      picked { |posts| posts.last(4).zip(cardless) { |p, host| p['url'] = "https://#{host}/clanek/#{p['u']}" } })
+check('když jiný není, vybere se i ten', true, picked { |posts| posts.each { |p| p['url'] = "https://www.novinky.cz/clanek/#{p['u']}" } }.include?('novinky.cz'))
 check('agenturní město se vynechá', TITLE, chosen(*(["Praha - #{TITLE}"] * 10))['title'])
 check('ani výpustka za hotovou větou', "#{TITLE}.", chosen(*(["#{TITLE}. …"] * 10))['title'])
 _, used = run(radar([event('a', 10, NOON)]), NOON)
