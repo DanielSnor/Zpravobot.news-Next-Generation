@@ -1,0 +1,176 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Radbot: co a kdy ohlásí (Announcer) a že zkušebně píše jen přes @betabot sledujícím (BetaSender)
+#
+# Usage: ruby test/test_catalog_radbot.rb
+
+ENV['TZ'] = 'Europe/Prague'
+$LOAD_PATH.unshift File.expand_path('../lib', __dir__)
+require 'json'
+require 'open3'
+require 'tmpdir'
+require 'catalog/radar/announcer'
+require 'catalog/radar/beta_sender'
+
+$failures = 0
+def check(name, expected, actual)
+  ok = expected == actual
+  $failures += 1 unless ok
+  puts "#{ok ? '✅' : '❌'} #{name}#{": expected=#{expected.inspect} actual=#{actual.inspect}" unless ok}"
+end
+
+HOUR = 3600
+NOON = Time.new(2026, 12, 28, 12, 0, 0)
+TITLE = 'Most přes řeku se zřítil, hasiči hledají řidiče'
+
+def item(id, publisher, time, title: TITLE, lang: 'cs', url: nil)
+  { 'u' => publisher, 'v' => publisher, 'l' => lang, 't' => time.to_i, 'n' => title, 'url' => url || "https://#{publisher}.example/#{id}" }
+end
+
+# Událost: `count` vydavatelů po `gap` minutách, poslední v čase `last`
+def event(id, count, last, gap: 10, title: TITLE)
+  posts = Array.new(count) { |i| item(id, "web#{i}", last - ((count - 1 - i) * gap * 60), title: title) }
+  { 'n' => title, 'l' => 'cs', 'url' => posts[0]['url'], 'p' => posts }
+end
+
+def radar(*stories) = { 'stories' => stories.map { |events| { 'id' => '1', 'f' => 'news', 'e' => events } } }
+
+def run(radar, now, state = {}, **options)
+  announcer = Catalog::Radar::Announcer.new(radar: radar, names: { 'web0' => ':bot: Web Nula' }, state: state, now: now, **options)
+  [announcer.call, JSON.parse(JSON.generate(announcer.state))]
+end
+def kinds(found) = found.map { |d| [d['what'], d['why']].compact.join(' ') }
+
+puts '--- Hranice ---'
+check('10 vydavatelů za 6 hodin se ohlásí', ['post'], kinds(run(radar([event('a', 10, NOON)]), NOON)[0]))
+check('9 nestačí', [], kinds(run(radar([event('a', 9, NOON)]), NOON)[0]))
+check('10 rozložených do 9 hodin nestačí', [], kinds(run(radar([event('a', 10, NOON, gap: 60)]), NOON)[0]))
+same = event('a', 10, NOON)
+same['p'].each { |p| p['v'] = 'jeden' }
+check('víc účtů téhož vydavatele je jeden', [], kinds(run(radar([same]), NOON)[0]))
+halves = [event('a', 6, NOON), event('b', 6, NOON, title: 'Starosta kvůli mostu rezignoval na funkci')]
+check('počítá se událost, ne celá kauza', [], kinds(run(radar(halves), NOON)[0]))
+check('hranici jde změnit', ['post'], kinds(run(radar([event('a', 8, NOON, gap: 120)]), NOON, publishers: 8, hours: 24)[0]))
+
+puts '--- Kdy ---'
+check('co je hotové přes 3 hodiny, už se neohlásí', ['skip pozdě'], kinds(run(radar([event('a', 10, NOON)]), NOON + (3 * HOUR) + 60)[0]))
+check('do 3 hodin ano', ['post'], kinds(run(radar([event('a', 10, NOON)]), NOON + (3 * HOUR) - 60)[0]))
+night = Time.new(2026, 12, 28, 23, 30)
+check('v noci nic', [], kinds(run(radar([event('a', 10, night)]), night)[0]))
+check('v noci se nic neoznačí za hotové', [], run(radar([event('a', 10, night)]), night)[1]['done'])
+check('večerní událost počká do rána', ['post'], kinds(run(radar([event('a', 10, night)]), Time.new(2026, 12, 29, 7, 47))[0]))
+dawn = Time.new(2026, 12, 29, 3, 0)
+check('noční taky', ['post'], kinds(run(radar([event('a', 10, dawn)]), Time.new(2026, 12, 29, 7, 47))[0]))
+check('v 21:47 ještě píše', ['post'], kinds(run(radar([event('a', 10, Time.new(2026, 12, 28, 21, 40))]), Time.new(2026, 12, 28, 21, 47))[0]))
+
+puts '--- Podruhé ---'
+_, state = run(radar([event('a', 10, NOON)]), NOON)
+check('totéž se neohlásí znovu', [], kinds(run(radar([event('a', 10, NOON)]), NOON + HOUR, state)[0]))
+grown = event('a', 10, NOON)
+grown['p'] += event('nove', 20, NOON + HOUR, gap: 1)['p']
+grown_state = run(radar([grown]), NOON + HOUR, state)
+check('ani když mezitím narostlo', [], kinds(grown_state[0]))
+check('nové články se k události zapamatují', 30, grown_state[1]['done'][0]['urls'].size)
+follow = event('b', 10, NOON + (7 * HOUR), title: 'Starosta kvůli mostu rezignoval na funkci')
+found, = run(radar([event('a', 10, NOON), follow]), NOON + (7 * HOUR), state)
+check('další událost kauzy je odpověď', [['reply'], TITLE], [kinds(found), found[0]['under']])
+early = event('b', 10, NOON + (5 * HOUR), title: 'Starosta kvůli mostu rezignoval na funkci')
+check('nejdřív po 6 hodinách', ['skip krátce po předchozím'], kinds(run(radar([event('a', 10, NOON), early]), NOON + (5 * HOUR), state)[0]))
+check('jiná kauza je nový příspěvek', ['post'], kinds(run(radar([event('a', 10, NOON)], [follow]), NOON + (7 * HOUR), state)[0]))
+_, late = run(radar([event('a', 10, NOON)]), NOON + (4 * HOUR))
+check('pod neohlášenou událost se neodpovídá', ['post'], kinds(run(radar([event('a', 10, NOON), follow]), NOON + (7 * HOUR), late)[0]))
+old = JSON.parse(JSON.generate(state)).tap { |s| s['done'][0]['at'] -= 6 * 86_400 }
+check('pod příspěvek starší 6 dní taky ne', ['post'], kinds(run(radar([event('a', 10, NOON), follow]), NOON + (7 * HOUR), old)[0]))
+
+puts '--- Text ---'
+text = run(radar([event('a', 12, NOON)]), NOON)[0][0]['text']
+check('první odkaz je článek, druhý Radar', [true, 'https://katalog.zpravobot.news/#view=radar'],
+      text.scan(%r{https?://\S+}).then { |a, b| [a.include?('.example/'), b] })
+check('počet dalších', true, text.include?('a 8 dalších.'))
+check('do pěti „další“', true, run(radar([event('a', 7, NOON)]), NOON, publishers: 7)[0][0]['text'].include?('a 3 další.'))
+check('beze zbytku bez počtu', true, run(radar([event('a', 4, NOON)]), NOON, publishers: 4)[0][0]['text'].match?(/i web\d, web\d, web\d\.$|i Web Nula, web\d, web\d\.$/))
+check('jméno bez zkratek emoji', true, text.include?('Web Nula'))
+check('odkaz na Radar jde změnit', true, run(radar([event('a', 10, NOON)]), NOON, radar_url: 'https://x.example/r')[0][0]['text'].end_with?('https://x.example/r'))
+def chosen(*titles, **changes)
+  e = event('a', 10, NOON)
+  titles.each_with_index { |t, i| e['p'][i]['n'] = t }
+  yield e['p'] if block_given?
+  run(radar([e]), NOON, **changes)[0][0]
+end
+odd = chosen(*(['ONLINE: Most přes řeku se zřítil, sledujte s námi'] * 9))
+check('přenos se jako titulek nevybere', TITLE, odd['title'])
+check('ani otázka', TITLE, chosen(*(['Proč se most přes řeku zřítil tak rychle?'] * 9))['title'])
+check('ani useknutý text', TITLE, chosen(*(["#{TITLE} a potápěči…"] * 9))['title'])
+social = chosen { |posts| posts.last(9).each { |p| p['url'] = "https://www.facebook.com/#{p['u']}" } }
+check('odkaz vede na web, ne na síť', true, social['text'].include?('https://web0.example/a'))
+check('agenturní město se vynechá', TITLE, chosen(*(["Praha - #{TITLE}"] * 10))['title'])
+_, used = run(radar([event('a', 10, NOON)]), NOON)
+first = used['done'][0]['publisher']
+again, = run(radar([event('c', 10, NOON + HOUR, title: 'Vláda schválila rozpočet na příští rok')]), NOON + HOUR, used)
+check('dvakrát za sebou nepíše z téhož webu', false, again[0]['text'].include?("https://#{first}.example"))
+
+puts '--- Odesílání ---'
+sent = []
+sender = ->(*args) { sent << args; "id#{sent.size}" }
+_, state = run(radar([event('a', 10, NOON)]), NOON, sender: sender)
+run(radar([event('a', 10, NOON), follow]), NOON + (7 * HOUR), state, sender: sender)
+check('odpověď zná id předchozího příspěvku', [nil, 'id1'], sent.map { |s| s[1] })
+broken = ->(*) { raise 'výpadek' }
+failed, after = run(radar([event('a', 10, NOON)]), NOON, sender: broken)
+check('výpadek se zapíše', ['failed výpadek'], kinds(failed))
+check('a příště se zkusí znovu', ['post'], kinds(run(radar([event('a', 10, NOON)]), NOON + HOUR, after, sender: sender)[0]))
+sent.clear
+run(radar([event('a', 10, NOON)]), NOON + (4 * HOUR), sender: sender)
+check('přeskočené se neodesílá', [], sent)
+
+class StubPublisher
+  attr_reader :calls
+
+  def initialize(username) = (@username = username; @calls = [])
+  def verify_credentials = { 'username' => @username }
+  def publish(text, **options) = (@calls << [text, options]; { 'id' => '42' })
+end
+publisher = StubPublisher.new('betabot')
+check('vrací id', '42', Catalog::Radar::BetaSender.new(publisher).call('text', 'id1', 'https://x.example/1', 'sk'))
+check('jen sledujícím, jako odpověď a s klíčem', { visibility: 'private', in_reply_to_id: 'id1', idempotency_key: 'radbot-https://x.example/1', language: 'sk' },
+      publisher.calls[0][1])
+other = StubPublisher.new('zpravobot')
+refused = begin
+  Catalog::Radar::BetaSender.new(other).call('text', nil, 'k', 'cs')
+rescue RuntimeError => e
+  e.message
+end
+check('přes jiný účet neodešle', [true, []], [refused.include?('zpravobot'), other.calls])
+
+puts '--- Skript ---'
+Dir.mktmpdir('radbot_') do |dir|
+  now = Time.now
+  data = radar([event('a', 12, now)]).merge('generated_at' => now.to_i)
+  File.write("#{dir}/data.json", JSON.generate([{ 'username' => 'web0', 'display_name' => 'Web Nula' }]))
+  script = lambda do |generated_at|
+    File.write("#{dir}/radar.json", JSON.generate(data.merge('generated_at' => generated_at)))
+    # Neplatná složka s konfigurací: bez --send se token ani nesmí hledat
+    Open3.capture2e({ 'ZBNW_CONFIG_DIR' => "#{dir}/neni" }, 'ruby', File.expand_path('../bin/radbot.rb', __dir__), '--catalog', dir, '--out', "#{dir}/out")
+  end
+  output, status = script.call(now.to_i)
+  check('bez --send projde i bez tokenu', [true, 2], [status.success?, output.lines.size])
+  check('stav je pro obě varianty', %w[10-za-6h 8-za-24h], JSON.parse(File.read("#{dir}/out/stav.json")).keys)
+
+  # Odesílač nahrazený zápisem do souboru; pásmo tak, aby bylo poledne a test prošel i v noci
+  File.write("#{dir}/stub.rb", <<~RUBY)
+    require 'catalog/radar/beta_sender'
+    def (Catalog::Radar::BetaSender).from_config = ->(*) { File.write('#{dir}/sent', 'x', mode: 'a'); 'id1' }
+  RUBY
+  midday = now.utc.hour - 12
+  Open3.capture2e({ 'TZ' => "TST#{midday}" }, 'ruby', '-I', File.expand_path('../lib', __dir__), '-r', "#{dir}/stub.rb",
+                  File.expand_path('../bin/radbot.rb', __dir__), '--catalog', dir, '--out', "#{dir}/sending", '--send')
+  decided = %w[10-za-6h 8-za-24h].map { |v| File.read("#{dir}/sending/#{v}.jsonl").lines.size }
+  check('rozhodují obě varianty, odesílá jen první', [[1, 1], 'x'], [decided, File.read("#{dir}/sent")])
+
+  output, status = script.call(now.to_i - (3 * HOUR))
+  check('ze starého Radaru nerozhoduje', [false, true], [status.success?, output.include?('nerozhoduji')])
+end
+
+puts($failures.zero? ? "\n✅ All Radbot tests passed!" : "\n❌ #{$failures} test(s) failed")
+exit($failures.zero? ? 0 : 1)

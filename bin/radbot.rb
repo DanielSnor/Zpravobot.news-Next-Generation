@@ -1,0 +1,66 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Radbot ve zkušebním provozu: ohlašuje velké události z Radaru přes testovacího @betabot,
+# jen pro jeho sledující. Bez --send nic neodesílá, jen zapisuje, co by poslal.
+#
+# Čte hotový radar.json a data.json z buildu katalogu, databázi nepotřebuje.
+# Zapisuje dvě varianty hranice vedle sebe (VARIANTS), odesílá se jen první.
+#
+# Usage:
+#   ruby bin/radbot.rb --catalog tmp/catalog --out logs/radbot          # jen zápis
+#   ruby bin/radbot.rb --send --radar-url https://…/2905-test/#view=radar
+#     logs/radbot/stav.json          co už bylo ohlášeno
+#     logs/radbot/<varianta>.jsonl   jedno rozhodnutí na řádek
+
+$LOAD_PATH.unshift File.expand_path('../lib', __dir__)
+require 'fileutils'
+require 'json'
+require 'optparse'
+require 'time'
+require 'catalog/radar/announcer'
+require 'catalog/radar/beta_sender'
+
+VARIANTS = {
+  '10-za-6h' => { publishers: 10, hours: 6 },   # schválená podoba
+  '8-za-24h' => { publishers: 8, hours: 24 }    # hranice velké karty v Radaru
+}.freeze
+MAX_AGE = 2 * 3600 # starší radar.json = build selhal, nerozhodovat z něj
+
+options = { catalog: 'tmp/catalog', out: 'logs/radbot', radar_url: Catalog::Radar::Announcer::RADAR_URL, send: false }
+OptionParser.new do |o|
+  o.on('--catalog DIR', 'Složka s radar.json a data.json') { |v| options[:catalog] = v }
+  o.on('--out DIR', 'Kam zapisovat rozhodnutí a stav') { |v| options[:out] = v }
+  o.on('--radar-url URL', 'Odkaz na Radar v příspěvku') { |v| options[:radar_url] = v }
+  o.on('--send', 'Odesílat přes @betabot, jen pro sledující') { options[:send] = true }
+end.parse!
+
+read = ->(path) { JSON.parse(File.read(path, encoding: 'UTF-8')) }
+radar = read.call(File.join(options[:catalog], 'radar.json'))
+now = Time.now
+abort "radar.json je z #{Time.at(radar['generated_at'])}, nerozhoduji" if now.to_i - radar['generated_at'] > MAX_AGE
+
+accounts = read.call(File.join(options[:catalog], 'data.json'))
+names = accounts.to_h { |a| [(a['username'] || a['id']).to_s.downcase, a['display_name'].to_s] }.reject { |_, n| n.empty? }
+
+FileUtils.mkdir_p(options[:out])
+state_path = File.join(options[:out], 'stav.json')
+state = File.exist?(state_path) ? read.call(state_path) : {}
+
+# Přes dočasný soubor: useknutý stav by znamenal ohlásit všechno znovu
+save = lambda do
+  File.write("#{state_path}.tmp", JSON.generate(state))
+  File.rename("#{state_path}.tmp", state_path)
+end
+
+sender = options[:send] ? Catalog::Radar::BetaSender.from_config : nil
+
+VARIANTS.each_with_index do |(variant, limits), i|
+  announcer = Catalog::Radar::Announcer.new(radar: radar, names: names, state: state[variant] || {}, now: now,
+                                            radar_url: options[:radar_url], sender: i.zero? ? sender : nil, **limits)
+  found = announcer.call
+  state[variant] = announcer.state
+  save.call
+  File.open(File.join(options[:out], "#{variant}.jsonl"), 'a') { |f| found.each { |d| f.puts JSON.generate(d) } }
+  puts "[#{now.strftime('%F %T')}] #{variant}: #{found.map { |d| d['what'] }.tally.map { |k, n| "#{k} #{n}" }.join(', ').then { |s| s.empty? ? 'nic' : s }}"
+end

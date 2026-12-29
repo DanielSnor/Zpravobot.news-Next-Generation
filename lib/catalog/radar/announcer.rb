@@ -1,0 +1,186 @@
+# frozen_string_literal: true
+
+require 'date'
+require_relative 'words'
+
+module Catalog
+  module Radar
+    # Co ohlásí bot nad Radarem (Radbot). Rozhoduje a skládá text; odesílá jen `sender`,
+    # když ho dostane.
+    #
+    # Ohlásí se událost, ne kauza: až o ní během `hours` píše `publishers` vydavatelů.
+    # Další velká událost téže kauzy je odpověď pod předchozím příspěvkem.
+    #
+    # Usage:
+    #   Announcer.new(radar: radar_json, names: { 'ct24' => 'ČT24' }, state: {}, now: Time.now).call
+    class Announcer
+      PUBLISHERS   = 10
+      HOURS        = 6
+      QUIET_FROM   = 22             # v noci se nic neposílá, počká se do rána
+      QUIET_TO     = 7
+      STALE        = 3 * 3600       # co se nestihlo ohlásit včas, už není novinka
+      THREAD_PAUSE = 6 * 3600
+      THREAD_LIFE  = 6 * 86_400     # starší příspěvek už mohl zmizet (automatické mazání)
+      KEEP         = 8 * 86_400     # Radar vidí 7 dní zpět
+      SAME_EVENT   = 0.2            # podíl společných článků, od kterého jde o tutéž událost
+      VARIETY      = 0.1            # srážka za každé z posledních použití téhož vydavatele
+      VARIETY_LAST = 6
+      TITLE_LENGTH = (25..140)
+      RADAR_URL    = 'https://katalog.zpravobot.news/#view=radar'
+
+      POOR_TITLE = /\A(ONLINE|ANKETA|AKTUÁLNĚ|PS:|Sledujte|ŽIVĚ|SMUTNÁ)|naživo|živý přenos|[:?…]\s*\z|\.\.\.\s*\z/i
+      SOCIAL     = %r{//([\w-]+\.)*(twitter|x|facebook|bsky|instagram|threads|youtube)\.(com|app|net)/|//youtu\.be/}
+      NICER      = { 'novinkycz' => 'Novinky.cz', 'ceskenoviny_cz' => 'ČeskéNoviny.cz', 'e15news' => 'e15',
+                     'Minuta N' => 'Deník N', 'Minúta po minúte' => 'Denník N' }.freeze
+
+      # @param radar [Hash] obsah radar.json (klíče jako řetězce)
+      # @param names [Hash] uživatelské jméno => zobrazované jméno
+      # @param state [Hash] co vrátil minulý běh ({} při prvním)
+      # @param radar_url [String] odkaz na Radar na konci příspěvku
+      # @param sender [#call, nil] (text, reply_to, key, language) → id příspěvku. Když vyhodí
+      #   výjimku, událost zůstane neohlášená a zkusí se příště.
+      def initialize(radar:, names:, state:, now:, publishers: PUBLISHERS, hours: HOURS, radar_url: RADAR_URL, sender: nil)
+        @stories = radar['stories']
+        @names = names
+        @done = (state['done'] || []).select { |d| d['at'] > now.to_i - KEEP }
+        @now = now
+        @publishers = publishers
+        @hours = hours
+        @radar_url = radar_url
+        @sender = sender
+      end
+
+      # @return [Array<Hash>] rozhodnutí tohoto běhu: 'what' = 'post' | 'reply' | 'skip' | 'failed'
+      def call
+        quiet?(@now) ? [] : candidates.filter_map { |candidate| decide(candidate) }
+      end
+
+      # Stav pro příští běh; platí i po výjimce uprostřed
+      def state = { 'done' => @done }
+
+      private
+
+      def candidates
+        found = @stories.flat_map do |story|
+          story['e'].filter_map do |event|
+            reached = reached_at(event['p']) or next
+            { story: story, event: event, reached: reached, due: due_at(reached) }
+          end
+        end
+        found.sort_by { |c| c[:reached] }
+      end
+
+      # Kdy událost poprvé dosáhla dost vydavatelů v posuvném okně
+      def reached_at(posts)
+        posts = posts.sort_by { |p| p['t'] }
+        posts.find do |last|
+          window = posts.select { |p| p['t'] <= last['t'] && p['t'] > last['t'] - (@hours * 3600) }
+          window.map { |p| p['v'] }.uniq.size >= @publishers
+        end&.fetch('t')
+      end
+
+      def due_at(reached)
+        time = Time.at(reached)
+        return reached unless quiet?(time)
+
+        morning = Time.new(time.year, time.month, time.day, QUIET_TO)
+        morning = Time.new(*(time.to_date + 1).then { |d| [d.year, d.month, d.day] }, QUIET_TO) if time.hour >= QUIET_FROM
+        morning.to_i
+      end
+
+      def quiet?(time) = time.hour >= QUIET_FROM || time.hour < QUIET_TO
+
+      def decide(candidate)
+        urls = candidate[:event]['p'].map { |p| p['url'] }.uniq
+        if (known = @done.find { |d| same?(d['urls'], urls) })
+          known['urls'] |= urls
+          return
+        end
+
+        source = pick_source(candidate[:event])
+        previous = @done.select { |d| d['sent'] && d['at'] > @now.to_i - THREAD_LIFE && (d['urls'] & story_urls(candidate[:story])).any? }
+                        .max_by { |d| d['at'] }
+        why = reason_to_skip(candidate, previous)
+        decision = describe(candidate, source, previous, why)
+        decision = deliver(decision, previous, source) if @sender && !why
+        # Neodeslané se nezapíše jako hotové, zkusí se při dalším běhu
+        return decision if decision['what'] == 'failed'
+
+        @done << { 'at' => @now.to_i, 'sent' => why.nil?, 'title' => title(source), 'publisher' => source['v'],
+                   'urls' => urls, 'id' => decision['id'] }.compact
+        decision
+      end
+
+      # Klíč je článek, ne text: po výpadku se tak do hodiny neodešle totéž dvakrát
+      def deliver(decision, previous, source)
+        decision.merge('id' => @sender.call(decision['text'], previous && previous['id'], source['url'], source['l']))
+      rescue StandardError => e
+        decision.merge('what' => 'failed', 'why' => e.message[0, 200])
+      end
+
+      def reason_to_skip(candidate, previous)
+        return 'pozdě' if @now.to_i - candidate[:due] > STALE
+
+        'krátce po předchozím' if previous && @now.to_i - previous['at'] < THREAD_PAUSE
+      end
+
+      def describe(candidate, source, previous, why)
+        posts = candidate[:event]['p']
+        { 'at' => @now.to_i, 'what' => why ? 'skip' : (previous ? 'reply' : 'post'), 'why' => why,
+          'title' => title(source), 'under' => previous && previous['title'], 'text' => why ? nil : text(posts, source),
+          'first' => posts.map { |p| p['t'] }.min, 'reached' => candidate[:reached],
+          'publishers' => posts.map { |p| p['v'] }.uniq.size, 'area' => candidate[:story]['f'] }.compact
+      end
+
+      def same?(known, urls)
+        (known & urls).size >= SAME_EVENT * [known.size, urls.size].min && (known & urls).any?
+      end
+
+      def story_urls(story) = story['e'].flat_map { |e| e['p'].map { |p| p['url'] } }
+
+      # Titulek typický pro událost, spíš český a novější, a ne pořád od téhož vydavatele
+      def pick_source(event)
+        posts = event['p']
+        good = posts.reject { |p| p['url'].to_s.empty? || p['url'].match?(SOCIAL) || poor?(title(p)) }
+        good = [posts.find { |p| p['url'] == event['url'] } || posts.last] if good.empty?
+        vectors = posts.to_h { |p| [p, unit(Words.weights(p['n'], ''))] }
+        center = unit(vectors.values.each_with_object(Hash.new(0.0)) { |v, sum| v.each { |k, w| sum[k] += w } })
+        from, to = posts.map { |p| p['t'] }.minmax
+        recent = @done.select { |d| d['sent'] }.last(VARIETY_LAST).map { |d| d['publisher'] }
+        good.max_by do |p|
+          vectors[p].sum { |k, w| w * center.fetch(k, 0.0) } + (p['l'] == 'cs' ? 0.08 : 0) +
+            (0.12 * (p['t'] - from) / [to - from, 1].max) - (VARIETY * recent.count(p['v']))
+        end
+      end
+
+      def unit(vector)
+        length = Math.sqrt(vector.values.sum { |w| w * w })
+        length.zero? ? {} : vector.transform_values { |w| w / length }
+      end
+
+      def poor?(title) = title.match?(POOR_TITLE) || !TITLE_LENGTH.cover?(title.length)
+
+      # Agenturní „Praha - “ na začátku do příspěvku nepatří
+      def title(post) = post['n'].sub(%r{\A\p{Lu}[\p{L}/ ]{2,25} - (?=\p{Lu})}, '')
+
+      # První odkaz musí být článek, Mastodon z něj udělá náhledovou kartu
+      def text(posts, source)
+        others = posts.sort_by { |p| p['t'] }.uniq { |p| p['v'] }.reject { |p| p['v'] == source['v'] }
+        "#{title(source)}\n\nZdroj: #{name(source['u'])}\n#{source['url']}\n\n#{also(others)}\n#{@radar_url}"
+      end
+
+      def also(others)
+        named = others.first(3).map { |p| name(p['u']) }
+        rest = others.size - named.size
+        return "Píšou o tom i #{named.join(', ')}." if rest.zero?
+
+        "Píšou o tom i #{named.join(', ')} a #{rest} #{rest < 5 ? 'další' : 'dalších'}."
+      end
+
+      def name(user)
+        shown = (@names[user] || user).gsub(/:\w+:/, '').strip
+        NICER[shown] || shown
+      end
+    end
+  end
+end

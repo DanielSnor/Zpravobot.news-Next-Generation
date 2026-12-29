@@ -173,6 +173,12 @@ Otevřená stránka si nová data dotáhne sama, když jsou zobrazená starší 
 
 Prahy jsou naladěné na týdnu 22.–29. 12. 2026. Při změně pravidel spustit `ruby test/test_catalog_radar.rb`.
 
+### Radbot (zkušební provoz)
+
+`bin/radbot.rb` ohlašuje velké události z hotového `radar.json`. Rozhoduje `Radar::Announcer`: jakmile o jedné události během 6 hodin píše 10 vydavatelů, vznikne příspěvek s titulkem, odkazem na článek a jmény dalších vydavatelů, bez obrázku. Další velká událost téže kauzy je odpověď pod předchozím příspěvkem, nejdřív po 6 hodinách. Mezi 22. a 7. hodinou nepíše, a co nestihne do 3 hodin, už neohlásí.
+
+S `--send` píše přes `@betabot` jen pro jeho sledující (`Radar::BetaSender`, účet i viditelnost jsou natvrdo), bez něj jen zapisuje. Rozhodnutí jsou v `logs/radbot/10-za-6h.jsonl`; vedle se pro srovnání zapisuje mírnější hranice `8-za-24h.jsonl`, ta se nikdy neodesílá. Co už bylo ohlášeno, drží `logs/radbot/stav.json`; bez něj by bot událost z posledních 3 hodin ohlásil znovu.
+
 ---
 
 ## Provozní poznámky
