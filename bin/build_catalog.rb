@@ -13,7 +13,8 @@
 # Usage:
 #   ruby bin/build_catalog.rb                 # plný build + upload na PRODUKCI (katalog.zpravobot.news)
 #   ruby bin/build_catalog.rb --upload-test   # plný build + upload na TEST (katalog-test.zpravobot.news)
-#   ruby bin/build_catalog.rb --posts-only    # JEN posts.json z Mastodon DB (účty z data.json) + upload posts.json
+#   ruby bin/build_catalog.rb --posts-only    # JEN posts.json + radar.json z DB (účty z data.json) + jejich upload
+#   ruby bin/build_catalog.rb --radar-only    # JEN radar.json z DB (účty z data.json) + upload radar.json
 #   ruby bin/build_catalog.rb --web-only      # JEN frontend (index.html + app.js/css/obrázky), bez DB/data/postů/stubů
 #   ruby bin/build_catalog.rb --no-upload     # jen build do tmp/catalog (lokální náhled)
 #   ruby bin/build_catalog.rb --upload-only   # upload existujícího tmp/catalog (přeskočí build)
@@ -37,6 +38,8 @@
 # Cron (Cloudron):
 #   # plný build (účty/web) — týdně po zpravobot_stats.rb
 #   30 20 * * 0  cd /app/data/zbnw-ng && ruby bin/build_catalog.rb 2>&1 >> logs/catalog.log
+#   # Radar — každou hodinu, ať je opravdu čerstvý
+#   47 * * * *   cd /app/data/zbnw-ng && ruby bin/build_catalog.rb --radar-only 2>&1 >> logs/catalog_radar.log
 #   # čerstvé posty — často (např. každou hodinu), levný SQL dotaz
 #   17 * * * *   cd /app/data/zbnw-ng && ruby bin/build_catalog.rb --posts-only 2>&1 >> logs/catalog_posts.log
 #
@@ -56,12 +59,14 @@ require 'json'
 require 'fileutils'
 require 'catalog/data_aggregator'
 require 'catalog/posts_collector'
+require 'catalog/radar/collector'
 require 'catalog/renderer'
 
 options = {
   upload: true,
   upload_only: false,
   posts_only: false,
+  radar_only: false,
   web_only:   false,
   output: File.expand_path('../tmp/catalog', __dir__),
   test:   false,
@@ -74,7 +79,8 @@ OptionParser.new do |opts|
   opts.banner = 'Usage: ruby bin/build_catalog.rb [options]'
   opts.on('--no-upload', 'Build only, do not upload to Surfer')          { options[:upload] = false }
   opts.on('--upload-only', 'Upload already-built tmp/catalog to Surfer (skip build)') { options[:upload_only] = true }
-  opts.on('--posts-only', 'Jen posts.json z Mastodon DB (účty z existujícího data.json) + upload posts.json') { options[:posts_only] = true }
+  opts.on('--posts-only', 'Jen posts.json + radar.json z DB (účty z existujícího data.json) + jejich upload') { options[:posts_only] = true }
+  opts.on('--radar-only', 'Jen radar.json z DB (účty z existujícího data.json) + upload radar.json') { options[:radar_only] = true }
   opts.on('--web-only', 'Jen frontend: přerenderuj index.html + nahraj app.js/app.css/obrázky (bez DB, bez data/posts/stubů)') { options[:web_only] = true }
   opts.on('--no-stubs', 'Skip per-account share stubs (zdroj/<id>.html)') { options[:stubs] = false }
   opts.on('--no-posts', 'Skip Posty collection (no posts.json)')          { options[:posts] = false }
@@ -117,10 +123,34 @@ ensure
   conn.close if db_url && conn
 end
 
+# Kauzy pro pohled Radar → radar.json hash (nebo nil při chybě). Potřebuje published_posts
+# i Mastodon tabulky v jedné databázi; s MASTODON_DB_URL se proto vynechá.
+def collect_radar_json(records, db)
+  if ENV['MASTODON_DB_URL']
+    log '  – Radar vynechán (MASTODON_DB_URL: Mastodon je v jiné databázi)'
+    return nil
+  end
+  data = Catalog::Radar::Collector.new(
+    conn: db.conn, records: records, schema: db.schema,
+    mastodon_schema: ENV.fetch('MASTODON_DB_SCHEMA', 'public')
+  ).collect
+  log "  radar.json: #{data[:stories].size} kauz"
+  data
+rescue StandardError => e
+  log "  ⚠️  Radar selhal (#{e.class}: #{e.message})"
+  nil
+end
+
+def write_json(dir, name, data)
+  path = File.join(dir, name)
+  File.write(path, JSON.generate(data))
+  log "  → #{name} (#{File.size(path)} B)"
+end
+
 # Soubory, které se uploadují (pořadí: data → assety → HTML jako poslední,
 # aby stránka nikdy nereferencovala data.json, který ještě neexistuje).
 UPLOAD_FILES = %w[
-  data.json app.css app.js
+  data.json app.css radar.js app.js
   header.jpg oscloud.png maskot.png favicon.png
   card-account.png card-account-detail.png card-post.png daniel.jpg qr.jpg search-results.png
   sitemap.xml robots.txt index.html
@@ -128,7 +158,11 @@ UPLOAD_FILES = %w[
 
 # Volitelné soubory — když chybí v build adresáři, jen se přeskočí (ne fail uploadu).
 # Obrázky se kopírují jen pokud existují v šablonách (viz Renderer::IMAGE_ASSETS).
-OPTIONAL_UPLOAD_FILES = %w[posts.json maskot.png].freeze
+OPTIONAL_UPLOAD_FILES = %w[posts.json radar.json maskot.png].freeze
+
+# Datové soubory, které vznikly v tomhle běhu. Když sběr selže, starý soubor se nenahrává
+# znovu a na webu zůstává předchozí verze.
+fresh_data = []
 
 # ============================================================
 # Step 1 — Config + DB
@@ -181,25 +215,29 @@ rescue StandardError => e
 end
 log "Connected to DB (schema: #{db.schema})"
 
-if options[:posts_only]
+if options[:posts_only] || options[:radar_only]
   # ============================================================
-  # Posts-only — jen posts.json (účty z existujícího data.json, častý cron)
+  # Posts-only / radar-only — jen data z DB (účty z existujícího data.json, častý cron)
   # ============================================================
+  mode = options[:radar_only] ? '--radar-only' : '--posts-only'
   data_json = File.join(options[:output], 'data.json')
   unless File.exist?(data_json)
     db.disconnect
-    die "--posts-only: chybí #{data_json} — nejdřív spusť plný build.", code: 4
+    die "#{mode}: chybí #{data_json} — nejdřív spusť plný build.", code: 4
   end
   records = JSON.parse(File.read(data_json, encoding: 'UTF-8'), symbolize_names: true)
-  log "--posts-only: načteno #{records.size} účtů z data.json"
+  log "#{mode}: načteno #{records.size} účtů z data.json"
 
-  posts_data = collect_posts_json(records, instance, db)
+  posts_data = options[:radar_only] ? nil : collect_posts_json(records, instance, db)
+  radar_data = collect_radar_json(records, db)
   db.disconnect
-  die 'Sběr postů selhal — posts.json nevznikl, upload zrušen.', code: 5 if posts_data.nil?
+  die 'Sběr postů selhal — posts.json nevznikl, upload zrušen.', code: 5 if posts_data.nil? && !options[:radar_only]
+  die 'Radar selhal — radar.json nevznikl, upload zrušen.', code: 5 if radar_data.nil? && options[:radar_only]
 
-  FileUtils.mkdir_p(options[:output])
-  File.write(File.join(options[:output], 'posts.json'), JSON.generate(posts_data))
-  log "  → posts.json (#{posts_data['total_posts']} postů, #{File.size(File.join(options[:output], 'posts.json'))} B)"
+  { 'posts.json' => posts_data, 'radar.json' => radar_data }.compact.each do |name, data|
+    write_json(options[:output], name, data)
+    fresh_data << name
+  end
 else
   # ============================================================
   # Step 2 — Aggregate
@@ -227,6 +265,7 @@ else
 
   # Step 2b — Posty: top příspěvky z Mastodon DB → posts.json
   posts_data = options[:posts] ? collect_posts_json(records, instance, db) : nil
+  radar_data = options[:posts] ? collect_radar_json(records, db) : nil
 
   db.disconnect
 
@@ -244,6 +283,10 @@ else
   end
   stub_count = written.count { |p| p.include?('/zdroj/') }
   log "  → zdroj/ (#{stub_count} per-účet stubů)" if stub_count.positive?
+  if radar_data
+    write_json(options[:output], 'radar.json', radar_data)
+    fresh_data << 'radar.json'
+  end
 end
 end # if web_only / else (DB build)
 
@@ -330,11 +373,11 @@ end
 
 failures = []
 
-# --posts-only nahrává jen posts.json (rychlý častý cron). Jinak vše;
+# --posts-only a --radar-only nahrávají jen čerstvá data (rychlý častý cron). Jinak vše;
 # posts.json se přidá za data.json, jen když vznikl (lazy-fetch ve frontendu).
 upload_files =
-  if options[:posts_only]
-    ['posts.json']
+  if options[:posts_only] || options[:radar_only]
+    fresh_data
   elsif options[:web_only]
     # Jen statický frontend — bez data.json (data se nemění) a bez posts.json.
     UPLOAD_FILES.reject { |f| f == 'data.json' }
@@ -342,6 +385,9 @@ upload_files =
     list = UPLOAD_FILES.dup
     if File.exist?(File.join(options[:output], 'posts.json'))
       list.insert(list.index('data.json') + 1, 'posts.json')
+    end
+    if fresh_data.include?('radar.json') || (options[:upload_only] && File.exist?(File.join(options[:output], 'radar.json')))
+      list.insert(list.index('data.json') + 1, 'radar.json')
     end
     list
   end
@@ -375,8 +421,8 @@ upload_files.each do |name|
 end
 
 # Per-účet stuby (zdroj/*.html) — můžou jich být stovky, logujeme souhrnně.
-# V --posts-only / --web-only stuby nenahráváme (měníme jen posts.json / frontend).
-stub_paths = (options[:posts_only] || options[:web_only]) ? [] : Dir.glob(File.join(options[:output], 'zdroj', '*.html')).sort
+# V --posts-only / --radar-only / --web-only stuby nenahráváme (měníme jen posts.json / frontend).
+stub_paths = (options[:posts_only] || options[:radar_only] || options[:web_only]) ? [] : Dir.glob(File.join(options[:output], 'zdroj', '*.html')).sort
 if stub_paths.any?
   stub_ok = 0
   stub_paths.each do |path|

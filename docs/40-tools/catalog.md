@@ -123,6 +123,8 @@ ruby bin/build_catalog.rb --no-stubs      # bez per-účet sdílecích stubů
 |---|---|---|
 | `--no-upload` | upload zapnut | Jen build, bez uploadu (lokální náhled) |
 | `--upload-test` | prod | Upload na katalog-test instanci (test token) |
+| `--posts-only` | plný build | Jen `posts.json` + `radar.json`, účty z existujícího `data.json` |
+| `--radar-only` | plný build | Jen `radar.json`, účty z existujícího `data.json` |
 | `--no-stubs` | stuby zapnuty | Přeskočit per-účet stuby `zdroj/<id>.html` |
 | `--output DIR` | `tmp/catalog` | Build adresář |
 | `--test` | `false` | Použít schéma `zpravobot_test` |
@@ -145,11 +147,28 @@ Přes wrapper `cron_catalog.sh` (sourcuje `env.sh`, loguje do `logs/catalog_full
 
 ```cron
 17 6 * * *        /app/data/zbnw-ng/cron_catalog.sh                # účty + web
-17 0,12,18 * * *  /app/data/zbnw-ng/cron_catalog.sh --posts-only   # posts.json
+17 0,12,18 * * *  /app/data/zbnw-ng/cron_catalog.sh --posts-only   # posts.json + radar.json
 30 20 * * 0       /app/data/zbnw-ng/cron_catalog.sh                # týdenní, denní ho pokrývá
 ```
 
 Snapshot z `zpravobot_stats.rb` (neděle 20:00) se bere nejnovější dostupný; skokani týdne se počítají proti snapshotu o týden starším než ten nejnovější, ne než datum buildu.
+
+---
+
+## Radar
+
+Pohled, který ukazuje, o čem píše víc českých a slovenských redakcí najednou. Data jsou v `radar.json`, nejvýš 7 dní zpět, nic se neukládá do databáze a nepoužívá se AI.
+
+1. **Zprávy:** `Radar::Collector` čte `published_posts` (odkaz na článek, čas) a Mastodonovu tabulku `statuses` (text). Berou se jen účty typu `media` z rodin `news`, `business` a `sport`, česky nebo slovensky.
+2. **Události:** `Radar::Clusterer` spojí zprávy s podobnými slovy (TF-IDF, hrubý kmen společný pro češtinu a slovenštinu). Událost musí mít aspoň 4 vydavatele; víc účtů téhož vydavatele se počítá jednou (`PUBLISHERS`).
+3. **Kauzy:** události se spojí podle podobnosti a společných jmen. Jména, která jsou ve zprávách pořád (`EVERGREEN`), nic nespojují.
+4. **Oblast:** `Radar::Topics` ji bere z rubriky v odkazu. Sport od 35 % zpráv, ostatní od poloviny zpráv se známou rubrikou, jinak Zprávy.
+
+Pořadí a velikost karet řeší `radar.js`: za 24 hodin váha vydavatele klesá s poločasem 8 hodin, za 3 a 7 dní rozhoduje počet vydavatelů. Velkou kartu má kauza s aspoň 8, 12 nebo 15 vydavateli (24 hodin, 3 dny, 7 dní).
+
+Data starší než 24 hodin stránka nezobrazí. `radar.json` vzniká v plném buildu, v `--posts-only` a samostatně v `--radar-only`. Selhání Radaru build nezastaví a na webu zůstane předchozí soubor.
+
+Prahy jsou naladěné na týdnu 22.–29. 12. 2026. Při změně pravidel spustit `ruby test/test_catalog_radar.rb`.
 
 ---
 
@@ -169,9 +188,11 @@ bin/catalog_dump.rb            # kontrolní výpis agregovaných dat
 lib/catalog/
   data_aggregator.rb           # spojení tří zdrojů → records
   renderer.rb                  # records → statické soubory (+ OG, sitemap, stuby)
+  radar/                       # Radar: collector, clusterer, topics, words → radar.json
   templates/
     index.html.erb             # layout + SEO meta + i18n data-atributy
     app.js                     # filtry, řezy, modal, i18n, URL stav
+    radar.js                   # pohled Radar
     app.css                    # styly (light/dark, responsivní)
     header.jpg                 # hlavičkový obrázek (i OG náhled)
 config/global.yml              # infrastructure.catalog_*_url

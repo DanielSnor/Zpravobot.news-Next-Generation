@@ -1,0 +1,200 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Test for Catalog::Radar (Words, Clusterer, Topics, Collector) + soubory pohledu Radar
+# Usage: ruby test/test_catalog_radar.rb
+#
+# Izolovaný — žádná reálná DB ani síť. Zprávy jsou vymyšlené.
+
+$LOAD_PATH.unshift File.expand_path('../lib', __dir__)
+
+require 'json'
+require 'tmpdir'
+require 'catalog/radar/collector'
+require 'catalog/renderer'
+
+$failures = 0
+def check(label, expected, actual)
+  ok = expected == actual
+  puts "#{ok ? '✅' : '❌'} #{label}: expected=#{expected.inspect} actual=#{actual.inspect}"
+  $failures += 1 unless ok
+end
+
+class StubConn
+  attr_reader :sql, :params
+
+  def initialize(rows)
+    @rows = rows
+  end
+
+  def exec_params(sql, params)
+    @sql = sql
+    @params = params
+    @rows
+  end
+end
+
+NOW  = Time.utc(2027, 1, 8, 12).to_i
+HOUR = 3600
+
+def account(username, family: 'news', language: 'cs', type: 'media')
+  { id: username, username: username, type: type, family: family, language: language }
+end
+
+RECORDS = [
+  account('novinkycz'), account('seznamzpravy'), account('idnescz'), account('denikcz'), account('echo24cz'),
+  account('aktualnecz'), account('forum24'), account('sportcz', family: 'sport'),
+  account('pravdask', language: 'sk'), account('dennikn'), account('ministerstvo', type: 'government')
+].freeze
+
+$next_id = 0
+def row(user, hours_ago, text, url: nil)
+  $next_id += 1
+  { 'id' => $next_id.to_s, 'username' => user, 'published' => (NOW - (hours_ago * HOUR)).to_i.to_s,
+    'url' => url || "https://www.example.cz/#{user}/#{$next_id}", 'text' => text }
+end
+
+# Nesouvisející zprávy: bez nich by bylo každé slovo „všude“ a nemělo by váhu.
+def noise
+  words = %w[knihovna kaštan rybník tramvaj divadélko pekárna housle zahradník lyžař mlékárna hvězdárna keramika včelař
+             papírna loutka kolovrat sklárna motorest trafika varhany]
+  words.each_with_index.map do |w, i|
+    row(%w[novinkycz idnescz denikcz echo24cz][i % 4], 1 + i,
+        "Samostatná #{w} číslo #{i + 100} otevřela sezonu#{i} poblíž obce#{i}")
+  end
+end
+
+def collect(rows, records: RECORDS)
+  conn = StubConn.new(rows)
+  [JSON.parse(JSON.generate(Catalog::Radar::Collector.new(conn: conn, records: records, now: Time.at(NOW)).collect)), conn]
+end
+
+BRIDGE = 'Most Zeleňák se zřítil do řeky Bystřičky, hasiči hledají řidiče'
+
+puts '--- Slova: čeština a slovenština ---'
+W = Catalog::Radar::Words
+check('stejný kmen přes diakritiku a jazyk', W.stem(W.normalize('vojenské')), W.stem(W.normalize('vojenský')))
+check('ou/ie se srovná', W.stem(W.normalize('zahraničie')), W.stem(W.normalize('zahraniče')))
+check('číslo zůstává celé', '2027', W.stem('2027'))
+check('jméno v různých pádech má stejný klíč', W.name_key('Bystřička'), W.name_key('Bystřičkou'))
+check('první slovo věty má pořadí 0', 0, W.names('Kremnica hoří').first.last)
+check('obecné slovo s velkým písmenem není jméno', [], W.names('Podle Policie'))
+
+puts '--- Událost: aspoň 4 vydavatelé ---'
+four = [row('novinkycz', 5, BRIDGE), row('idnescz', 4.5, BRIDGE), row('denikcz', 4, BRIDGE),
+        row('pravdask', 3, 'Most Zeleňák sa zrútil do rieky Bystřičky, hasiči hľadajú vodiča')]
+result, conn = collect(noise + four)
+check('čtyři vydavatelé = jedna kauza', 1, result['stories'].size)
+story = result['stories'].first || { 'e' => [{ 'p' => [] }] }
+check('česká i slovenská zpráva spolu', %w[cs sk], story['e'].flat_map { |e| e['p'].map { |p| p['l'] } }.uniq.sort)
+check('id kauzy = první zpráva', four.first['id'], story['id'])
+check('zprávy jdou od nejstarší', %w[novinkycz idnescz denikcz pravdask], story['e'].first['p'].map { |p| p['u'] })
+check('čas sestavení', NOW, result['generated_at'])
+check('okno 7 dní', 7, result['days'])
+
+three = [row('novinkycz', 5, BRIDGE), row('idnescz', 4.5, BRIDGE), row('denikcz', 4, BRIDGE)]
+check('tři vydavatelé nestačí', 0, collect(noise + three)[0]['stories'].size)
+same = three + [row('seznamzpravy', 3, BRIDGE), row('sportcz', 2, BRIDGE)]
+check('weby jednoho vydavatele se počítají jednou', 0, collect(noise + same)[0]['stories'].size)
+late = [row('novinkycz', 80, BRIDGE), row('idnescz', 79, BRIDGE), row('denikcz', 78, BRIDGE), row('echo24cz', 40, BRIDGE)]
+check('po 30 hodinách ticha začíná nová událost', 0, collect(noise + late)[0]['stories'].size)
+
+puts '--- Kauzy: spojení událostí ---'
+def events_of(result) = result['stories'].map { |s| s['e'].size }.sort
+users = %w[novinkycz idnescz denikcz echo24cz]
+def wave(users, hours_ago, text) = users.each_with_index.map { |u, i| row(u, hours_ago - (i * 0.1), text) }
+other = wave(users, 3, 'Jeskyňáři objevili pod Pálavou podzemní jezero s neznámými korýši')
+sequels = ['Trosky mostu Zeleňák odklidí jeřáb, silničáři slibují náhradní lávku',
+           'Starosta kvůli tragédii na mostě Zeleňák rezignoval, radní hledají nástupce',
+           'Vyšetřovatelé viní z pádu mostu Zeleňák korozi lan, znalec varoval předem',
+           'Ministr dopravy přislíbil u mostu Zeleňák peníze, opozice žádá audit']
+start = wave(users, 20, BRIDGE)
+check('jméno ve dvou událostech samo nespojuje', [1, 1, 1],
+      events_of(collect(noise + start + wave(users, 16, sequels[0]) + other)[0]))
+all = sequels.each_with_index.flat_map { |text, i| wave(users, 16 - (i * 3), text) }
+check('jméno v pěti událostech spojí kauzu, cizí věc zůstane stranou', [1, 5], events_of(collect(noise + start + all + other)[0]))
+again = wave(users, 90, BRIDGE) + wave(users, 1, BRIDGE)
+check('po dvou dnech ticha je to jiná kauza', [1, 1], events_of(collect(noise + again)[0]))
+
+puts '--- Výběr zpráv ---'
+only_media = three + [row('ministerstvo', 3, BRIDGE)]
+check('úřad není redakce', 0, collect(noise + only_media)[0]['stories'].size)
+check('do dotazu jdou jen redakce', false, conn.params[1].split(',').include?('ministerstvo'))
+check('dotaz začíná před 7 dny', NOW - (7 * 86_400), conn.params[0])
+check('dennikn je slovensky i s výchozí češtinou v katalogu', 'sk',
+      collect(noise + three + [row('dennikn', 3, BRIDGE)])[0]['stories'].first&.dig('e', 0, 'p', -1, 'l'))
+check('krátký titulek se vynechá', 0, collect(noise + three + [row('echo24cz', 3, 'Most spadl')])[0]['stories'].size)
+twice = row('echo24cz', 3, BRIDGE)
+check('stejný příspěvek dvakrát = jednou', 4, collect(noise + three + [twice, twice.dup])[0]['stories'].first&.dig('e', 0, 'p')&.size)
+check('žádné zprávy = prázdný Radar', [], collect([])[0]['stories'])
+check('žádné redakce = bez dotazu', [[], nil], collect(four, records: []).then { |r, c| [r['stories'], c.sql] })
+begin
+  Catalog::Radar::Collector.new(conn: nil, records: [], schema: 'x; DROP TABLE y')
+  check('nevalidní schéma odmítnuto', true, false)
+rescue ArgumentError
+  check('nevalidní schéma odmítnuto', true, true)
+end
+
+puts '--- Titulek a odkaz ---'
+dressed = [row('novinkycz', 5, "🚨 #{BRIDGE}\nhttps://example.cz/x", url: 'https://www.example.cz/a?utm_source=x&id=5&utm_medium=y#kotva'),
+           row('idnescz', 4, BRIDGE), row('denikcz', 3, BRIDGE), row('echo24cz', 2, "ONLINE #{BRIDGE}")]
+post = collect(noise + dressed)[0]['stories'].first['e'].first
+check('emotikon z titulku zmizí', BRIDGE, post['p'].first['n'])
+check('z odkazu zmizí měření a kotva, parametr zůstane', 'https://www.example.cz/a?id=5', post['p'].first['url'])
+check('název události není přenos', BRIDGE, post['n'])
+long = "#{BRIDGE} #{'a další podrobnosti ' * 12}"
+name = collect(noise + users.map { |u| row(u, 3, long) })[0]['stories'].first['e'].first['n']
+check('dlouhý titulek se zkrátí na celé slovo', true, name.length <= 150 && name.end_with?('…') && long.start_with?(name.chop))
+
+puts '--- Oblasti ---'
+T = Catalog::Radar::Topics
+{ 'https://www.idnes.cz/zpravy/zahranicni/clanek-x' => 'news',
+  'https://www.lidovky.cz/byznys/banka.A26' => 'business',
+  'https://www.novinky.cz/clanek/ekonomika-cnb-snizila-sazby-123' => 'business',
+  'https://www.pravda.sk/spravy/kultura/clanok/1-film' => 'culture',
+  'https://hnonline.sk/style/kultura/96320368-x' => 'culture',
+  'https://isport.blesk.cz/clanek/fotbal/1/x.html' => 'sport',
+  'https://denikn.cz/minuta/2533939/' => nil,
+  'https://twitter.com/sport/status/1' => nil,
+  'https://www.echo24.cz/sport' => nil,   # poslední část cesty je článek
+  'nesmysl bez adresy' => nil, nil => nil }.each { |url, topic| check("rubrika #{url.inspect}", topic, T.section(url)) }
+def topic(urls, family: 'news') = Catalog::Radar::Topics.story(urls.map { |u| { url: u, family: family } })
+biz  = 'https://www.lidovky.cz/byznys/x'
+news = 'https://www.lidovky.cz/domov/x'
+none = 'https://denikn.cz/minuta/1/'
+check('polovina zpráv s rubrikou stačí', 'business', topic([biz, news, none, none]))
+check('menšina nestačí', 'news', topic([biz, news, news]))
+check('bez rubrik jsou to Zprávy', 'news', topic([none, none]))
+check('sport od 35 %', 'sport', topic(['https://www.lidovky.cz/sport/x', news]))
+check('sport pod 35 % ne', 'news', topic(['https://www.lidovky.cz/sport/x', news, news]))
+check('sportovní účet je sport i bez rubriky', 'sport', topic([none], family: 'sport'))
+
+puts '--- Pohled v katalogu ---'
+Dir.mktmpdir do |dir|
+  Catalog::Renderer.new.render([], output_dir: dir, account_stubs: false)
+  html = File.read(File.join(dir, 'index.html'), encoding: 'UTF-8')
+  build = File.read(File.expand_path('../bin/build_catalog.rb', __dir__), encoding: 'UTF-8')
+  uploaded = build[/UPLOAD_FILES = %w\[(.*?)\]/m, 1].split
+  scripts = html.scan(/<script src="([^"]+)"/).flatten
+  check('radar.js se načítá před app.js', %w[radar.js app.js], scripts)
+  scripts.each do |s|
+    check("#{s} vznikne", true, File.exist?(File.join(dir, s)))
+    check("#{s} se nahrává", true, uploaded.include?(s))
+  end
+  check('přepínač Radar v liště i v menu', 2, html.scan('data-view="radar"').size)
+  js = File.read(File.join(dir, 'app.js'), encoding: 'UTF-8') + File.read(File.join(dir, 'radar.js'), encoding: 'UTF-8')
+  %w[radar-view radar-tabs radar-nav radar-list radar-msg radar-count family-invert].each do |id|
+    check("prvek ##{id} je ve stránce i ve skriptu", [1, true], [html.scan(%(id="#{id}")).size, js.include?("'#{id}'")])
+  end
+end
+
+puts
+if $failures.zero?
+  puts '=' * 50
+  puts '✅ All Radar tests passed!'
+  puts '=' * 50
+  exit 0
+else
+  puts "❌ #{$failures} test(s) failed"
+  exit 1
+end

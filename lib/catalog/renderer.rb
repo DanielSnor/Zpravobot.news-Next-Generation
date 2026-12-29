@@ -25,7 +25,7 @@ module Catalog
     include Support::Loggable
 
     TEMPLATE_DIR = File.expand_path('templates', __dir__)
-    STATIC_ASSETS = %w[app.js app.css].freeze
+    STATIC_ASSETS = %w[radar.js app.js app.css].freeze
     # Binární assety — kopírují se beze změny. Kromě hlavičky a sponzorského loga
     # i ilustrace pro pohled „O katalogu" (screenshoty UI, autor, QR).
     IMAGE_ASSETS  = %w[

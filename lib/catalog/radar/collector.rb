@@ -1,0 +1,163 @@
+# frozen_string_literal: true
+
+require_relative '../../support/loggable'
+require_relative 'clusterer'
+require_relative 'topics'
+
+module Catalog
+  module Radar
+    # radar.json: o čem píše víc českých a slovenských redakcí najednou, nejvýš 7 dní zpět.
+    #
+    # Text zprávy je v Mastodonově `statuses`, odkaz na původní článek v `published_posts`.
+    # Boti staré příspěvky mažou, proto Radar odkazuje na články a nic si neukládá.
+    #
+    # Usage:
+    #   Catalog::Radar::Collector.new(conn: db.conn, records: records, schema: 'zpravobot').collect
+    class Collector
+      include Support::Loggable
+
+      WINDOW_DAYS  = 7
+      FAMILIES     = %w[news business sport].freeze
+      LANGUAGES    = %w[cs sk].freeze
+      MIN_TITLE    = 20
+      REST_LENGTH  = 350
+      TITLE_LENGTH = 150
+
+      # Víc účtů téhož vydavatele se počítá jednou
+      PUBLISHERS = {
+        'mafra'      => %w[idnescz idnescz_sport lidovky],
+        'seznam'     => %w[novinkycz seznamzpravy sportcz],
+        'rozhlas'    => %w[irozhlas_sport radiozurnal1 vinohradska12 datarozhlas],
+        'cnc'        => %w[deniksport e15news reflex_cz],
+        'denikn'     => %w[denikn enkocz minuta_n],
+        'dennikn'    => %w[dennikn spravy_mpm],
+        'economia'   => %w[aktualnecz respekt_cz],
+        'vlm'        => %w[denikcz moravskoslezskydenik],
+        'dvtv'       => %w[dvtvcz dvtv_sk],
+        'markizask'  => %w[markizask televiznenoviny]
+      }.flat_map { |publisher, accounts| accounts.map { |a| [a, publisher] } }.to_h.freeze
+
+      # Katalog má u účtu s víc zdroji v různých jazycích výchozí češtinu
+      LANGUAGE_OVERRIDES = { 'dennikn' => 'sk' }.freeze
+
+      # Titulky, které se nehodí jako název kauzy: přenosy, ankety, citace useknutá dvojtečkou
+      POOR_TITLE = /\A(ONLINE|ANKETA|AKTUÁLNĚ|PS:|Sledujte)|naživo|živý přenos|:\s*\z/i
+
+      # @param conn [PG::Connection]
+      # @param records [Array<Hash>] záznamy katalogu (username, type, family, language)
+      # @param schema [String] schéma ZBNW-NG (published_posts)
+      # @param mastodon_schema [String] schéma Mastodonu (statuses, accounts)
+      def initialize(conn:, records:, schema: 'zpravobot', mastodon_schema: 'public', now: Time.now)
+        @conn = conn
+        @schema = checked_schema(schema)
+        @mastodon_schema = checked_schema(mastodon_schema)
+        @now = now.to_i
+        @accounts = media_accounts(records)
+      end
+
+      # @return [Hash] { 'generated_at', 'days', 'stories' }
+      def collect
+        posts = @accounts.empty? ? [] : query.filter_map { |row| build_post(row) }.uniq { |p| p[:id] }
+        stories = Clusterer.new.stories(posts).filter_map { |events| build_story(events) }
+        stories = stories.sort_by { |s| s.delete(:rank) }
+        log_info("[Radar] #{posts.size} zpráv od #{@accounts.size} redakcí → #{stories.size} kauz")
+        { generated_at: @now, days: WINDOW_DAYS, stories: stories }
+      end
+
+      private
+
+      def media_accounts(records)
+        records.each_with_object({}) do |rec, acc|
+          next unless rec[:type].to_s == 'media' && FAMILIES.include?(rec[:family].to_s) && LANGUAGES.include?(rec[:language].to_s)
+
+          username = (rec[:username] || rec[:id]).to_s.downcase
+          acc[username] = { family: rec[:family].to_s, language: LANGUAGE_OVERRIDES[username] || rec[:language].to_s }
+        end
+      end
+
+      # mastodon_status_id je text; CASE zaručí, že se na číslo převádí jen číslo.
+      def query
+        sql = <<~SQL
+          SELECT s.id::text                                   AS id,
+                 lower(a.username)                            AS username,
+                 extract(epoch FROM p.published_at)::bigint   AS published,
+                 p.post_url                                   AS url,
+                 s.text                                       AS text
+          FROM #{@schema}.published_posts p
+          JOIN #{@mastodon_schema}.statuses s
+            ON s.id = CASE WHEN p.mastodon_status_id ~ '^[0-9]+$' THEN p.mastodon_status_id::bigint END
+          JOIN #{@mastodon_schema}.accounts a ON a.id = s.account_id AND a.domain IS NULL
+          WHERE p.published_at > to_timestamp($1::bigint)
+            AND lower(a.username) = ANY(string_to_array($2, ','))
+            AND s.deleted_at IS NULL
+            AND s.visibility = 0
+          ORDER BY p.published_at
+        SQL
+        @conn.exec_params(sql, [@now - (WINDOW_DAYS * 86_400), @accounts.keys.join(',')]).to_a
+      end
+
+      def build_post(row)
+        account = @accounts[row['username']] or return
+        lines = row['text'].to_s.gsub(%r{https?://\S+}, ' ').gsub(/@[\w@.]+/, ' ').strip.lines
+        title = lines.first.to_s.strip
+        return if title.length < MIN_TITLE
+
+        { id: row['id'], user: row['username'], t: row['published'].to_i, url: clean_url(row['url']),
+          title: title, rest: lines.drop(1).join(' ')[0, REST_LENGTH],
+          publisher: PUBLISHERS[row['username']] || row['username'], **account }
+      end
+
+      # Klíče jsou krátké, soubor se stahuje do prohlížeče: n = titulek, l = jazyk,
+      # p = zprávy, u = účet, v = vydavatel, t = čas, f = oblast, e = události.
+      def build_story(events)
+        since = @now - (WINDOW_DAYS * 86_400)
+        kept = events.filter_map do |event|
+          posts = event[:posts].select { |p| p[:t] >= since }.sort_by { |p| p[:t] }
+          next if posts.empty?
+
+          headline = headline(event)
+          { n: display_title(headline[:title]), l: headline[:language], url: headline[:url], p: posts.map { |p| compact(p) } }
+        end
+        posts = kept.flat_map { |e| e[:p] }
+        publishers = posts.map { |p| p[:v] }.uniq.size
+        return if publishers < Clusterer::MIN_PUBLISHERS
+
+        { id: events.first[:posts].first[:id], f: Topics.story(events.flat_map { |e| e[:posts] }), e: kept,
+          rank: [-publishers, -posts.size] }
+      end
+
+      def compact(post)
+        { u: post[:user], v: post[:publisher], l: post[:language], t: post[:t],
+          n: display_title(post[:title]), url: post[:url] }
+      end
+
+      # Název události: typický pro ni, spíš český a spíš novější.
+      def headline(event)
+        posts = event[:posts]
+        candidates = posts.reject { |p| p[:title].match?(POOR_TITLE) || p[:title].length > 130 }
+        candidates = posts if candidates.empty?
+        span = [event[:to] - event[:from], 1].max
+        candidates.max_by do |p|
+          Clusterer.similarity(p[:vec], event[:centroid]) +
+            (p[:language] == 'cs' ? 0.08 : 0) + (0.12 * (p[:t] - event[:from]) / span)
+        end
+      end
+
+      def display_title(title)
+        t = title.gsub(/\p{Extended_Pictographic}|\u{FE0F}|[\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}]/, ' ')
+                 .sub(/\A\s*Celý článok tu\s*/i, '').sub(/\s*•\s*Informační servis\s*\z/, '').gsub(/\s+/, ' ').strip
+        t.length > TITLE_LENGTH ? "#{t[0, TITLE_LENGTH - 3].sub(/\s+\S*\z/, '')}…" : t
+      end
+
+      def clean_url(url)
+        url.to_s.split('#').first.to_s.gsub(/([?&])utm_[^&]*/, '\1').gsub(/\?&+/, '?').gsub(/&{2,}/, '&').sub(/[?&]+\z/, '')
+      end
+
+      def checked_schema(name)
+        raise ArgumentError, "Nevalidní schéma: #{name.inspect}" unless name.to_s.match?(/\A[a-z_][a-z0-9_]*\z/)
+
+        name.to_s
+      end
+    end
+  end
+end

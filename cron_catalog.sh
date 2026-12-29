@@ -7,7 +7,8 @@
 #
 # Usage:
 #   ./cron_catalog.sh                 # plný build (Účty + web) + upload na PROD
-#   ./cron_catalog.sh --posts-only    # jen posts.json (Posty + Vyhledávání) + upload na PROD
+#   ./cron_catalog.sh --posts-only    # posts.json (Posty + Vyhledávání) + radar.json + upload na PROD
+#   ./cron_catalog.sh --radar-only    # jen radar.json (Radar) + upload na PROD
 #   ./cron_catalog.sh --upload-test   # plný build na TEST (ruční)
 #   ./cron_catalog.sh --posts-only --upload-test   # posty na TEST (ruční)
 #
@@ -27,9 +28,11 @@
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/env.sh"
 
-# Režim pro pojmenování logu: posts-only vs plný build.
+# Režim pro pojmenování logu: posts-only, radar-only, nebo plný build.
 if [[ "$*" == *--posts-only* ]]; then
     MODE="posts"
+elif [[ "$*" == *--radar-only* ]]; then
+    MODE="radar"
 else
     MODE="full"
 fi

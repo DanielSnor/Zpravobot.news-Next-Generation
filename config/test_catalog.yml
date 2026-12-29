@@ -50,6 +50,12 @@ tests:
     tags: [offline, config]
     description: "Catalog PostsCollector: row→záznam mapping, sekce, skokani"
 
+  test_catalog_radar:
+    file: test/test_catalog_radar.rb
+    category: unit
+    tags: [offline, config]
+    description: "Catalog Radar: události, kauzy, oblasti, radar.json, soubory pohledu"
+
   test_url_processor:
     file: test/test_url_processor.rb
     category: unit
