@@ -29,7 +29,7 @@ module Catalog
 
       # Jména, která jsou ve zprávách pořád, a křestní jména nic nespojují
       EVERGREEN = %w[
-        ukrajin rus trump zelensk putin amer sloven praz pol donald volodim robert vladim andrej petr pavel pavl jan martin
+        babis ukrajin rus trump zelensk putin amer sloven praz pol donald volodim robert vladim andrej petr pavel pavl jan martin
         moskv vashing kremel kreml iii skupin statn ministr vanoc stedr nhl nba tel aviv vasing spojen izrael cin brn ostrav
         lig extrali mistr rad tomas jir josef michal
       ].freeze

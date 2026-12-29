@@ -138,6 +138,12 @@ check('po pěti dnech už ne', [1, 1], events_of(collect(noise + wave(users, 150
 late = sequels.each_with_index.flat_map { |text, i| wave(users, 12 - (i * 3), text) }
 check('po dvou dnech ticha samotné jméno nestačí', [1, 4], events_of(collect(noise + wave(users, 90, BRIDGE) + late)[0]))
 
+daily = ['Premiér Babiš podepsal smlouvu na nové vrtulníky pro záchranáře', 'Důchodci kritizují návrh, který Babiš poslal sněmovně',
+         'Na dálnici u Humpolce uvázla kolona, kterou projížděl Babiš', 'Zemědělci přivezli Babiš dostal od nich koš jablek',
+         'Koncert filharmonie navštívil Babiš s norským velvyslancem']
+check('jméno, které je ve zprávách pořád, kauzy nespojuje', [1] * 5,
+      events_of(collect(noise + daily.each_with_index.flat_map { |text, i| wave(users, 20 - (i * 4), text) })[0]))
+
 # Přímo na daných podobnostech: 0,3 stačí do 48 hodin, potom až 0,4 a společné jméno nepřidá nic
 def linked(similarity, silence_hours, names = [])
   a = { centroid: { x: 1.0 }, from: 0, to: 0, names: names }
