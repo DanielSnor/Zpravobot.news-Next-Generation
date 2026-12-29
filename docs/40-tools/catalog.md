@@ -167,7 +167,9 @@ Pohled, který ukazuje, o čem píše víc českých a slovenských redakcí naj
 
 Pořadí a velikost karet řeší `radar.js`: za 24 hodin váha vydavatele klesá s poločasem 8 hodin, za 3 a 7 dní rozhoduje počet vydavatelů. Velkou kartu má kauza s aspoň 8, 12 nebo 15 vydavateli (24 hodin, 3 dny, 7 dní).
 
-Data starší než 24 hodin stránka nezobrazí. `radar.json` vzniká v plném buildu, v `--posts-only` a samostatně v `--radar-only`. Selhání Radaru build nezastaví a na webu zůstane předchozí soubor.
+Nahoře v kartě je událost, podle které se kauza jmenuje, pod ní ostatní od nejnovější. Když je poslední zpráva aspoň o 3 hodiny novější než titulek, ukáže se pod ním na řádku „Nejnovější“; titulek sám se nemění. Seznam má nejvýš 50 kauz, počítadlo pak píše „50 z 241 kauz“. Období je v adrese (`#view=radar&days=7`).
+
+Otevřená stránka si nová data dotáhne sama, když jsou zobrazená starší než 63 minut. Data starší než 24 hodin nezobrazí. `radar.json` vzniká v plném buildu, v `--posts-only` a samostatně v `--radar-only`. Selhání Radaru build nezastaví a na webu zůstane předchozí soubor.
 
 Prahy jsou naladěné na týdnu 22.–29. 12. 2026. Při změně pravidel spustit `ruby test/test_catalog_radar.rb`.
 
