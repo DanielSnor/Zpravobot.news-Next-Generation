@@ -191,6 +191,18 @@ check('shoda pod prahem nepotvrzuje', nil, pick([item('p1', 5, { b: 1.0 }), item
 check('shoda nad prahem potvrzuje', 'p2', pick([item('p1', 5, { b: 1.0 }), item('p2', 6, { b: 0.45, c: 0.89 })]))
 check('zpráva blízká titulku se přeskočí, vezme se starší s novinkou', 'p2',
       pick([item('p1', 5, { b: 1.0 }), item('p2', 6, { b: 1.0 }), item('p3', 7, { a: half, b: half })]))
+check('titulek ze stejných slov není vývoj', nil,
+      pick([item('p1', 5, { b: 1.0 }, 'Rusko chystá masivní útok, varuje Zelenskyj'),
+            item('p2', 6, { b: 1.0 }, 'Zelenskyj: Rusko chystá masívny útok')],
+           item('p0', 0, { a: 1.0 }, 'Rusko chystá další masivní útok na Ukrajinu, sdělil Zelenskyj')))
+long = "Hasiči našli další oběť. #{'Zpráva dál pokračuje podrobnostmi ' * 4}"
+check('krátký titulek má přednost před o něco novějším příspěvkem', 'p1',
+      pick([item('p1', 5, { b: 1.0 }), item('p2', 7, { b: 1.0 }, long)]))
+check('o hodně novější příspěvek vyhraje i dlouhý', 'p2',
+      pick([item('p1', 5, { b: 1.0 }), item('p2', 9, { b: 1.0 }, long)]))
+text = 'Vlhová se v Gosau propadla z pátého na 27. místo. V jedné bráně druhého kola udělala chybu a na dalších číslech ztratila skoro všechno, co měla.'
+check('dlouhý příspěvek skončí celou větou, pořadí 27. ji neukončí', text[/\A.*?místo\./], L.whole_sentence(text))
+check('krátký titulek zůstane celý', 'Nehoda na D1. Dálnice stojí', L.whole_sentence('Nehoda na D1. Dálnice stojí'))
 check('potvrzení musí být taky novější než titulek', nil, pick([item('p1', 1, { b: 1.0 }), item('p2', 6, { b: 1.0 })]))
 
 puts '--- Oblasti ---'

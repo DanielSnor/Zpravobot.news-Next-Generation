@@ -146,7 +146,7 @@ module Catalog
       def latest(events)
         PERIODS.filter_map do |days|
           post = Latest.find(events, @now - (days * 86_400), skip: POOR_TITLE)
-          [days, compact(post)] if post
+          [days, compact(post.merge(title: Latest.whole_sentence(post[:title])))] if post
         end.to_h
       end
 
