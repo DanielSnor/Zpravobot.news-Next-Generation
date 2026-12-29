@@ -26,6 +26,22 @@ module Catalog
         sita apa dpa smer ano ods sez clanek celi cel podl tri dva prvn nov
       ].to_set.freeze
 
+      # Běžná slova, která mají ve slovenštině jiný začátek: slovensky => česky.
+      # Jen dvojice, kde slovenský tvar neznamená česky něco jiného (krajina, upozornit ne).
+      SLOVAK = {
+        'obmedz' => 'omez', 'sprisn' => 'zprisn', 'podpis' => 'podepis', 'nepodpis' => 'nepodepis', 'zomre' => 'zemre',
+        'stretnut' => 'setkan', 'stretol' => 'setkal', 'stretl' => 'setkal', 'vojna' => 'valka', 'vojny' => 'valky',
+        'vojne' => 'valce', 'vojnu' => 'valku', 'lietad' => 'letad', 'zrut' => 'zrit', 'nezvest' => 'pohres',
+        'spolocnost' => 'spolecnost', 'dochod' => 'duchod', 'peniaz' => 'peniz', 'penaz' => 'peniz', 'vitaz' => 'vitez',
+        'volieb' => 'voleb', 'obete' => 'obeti', 'poziar' => 'pozar', 'zadrza' => 'zadrze', 'sutaz' => 'soutez',
+        'majstr' => 'mistr', 'minister' => 'ministr', 'prehra' => 'prohra',
+        'cipov' => 'cipu', 'cipom' => 'cipu', 'cipy' => 'cipu'
+      }.freeze
+      SLOVAK_START = /\A(#{SLOVAK.keys.sort_by { |k| -k.length }.join('|')})/
+
+      # Jména, která obecná pravidla nesrovnají
+      SAME_NAME = { 'karol' => 'karel', 'kuban' => 'kub' }.freeze
+
       module_function
 
       def normalize(word)
@@ -35,7 +51,8 @@ module Catalog
       def stem(normalized)
         return normalized if normalized.match?(/\A\d/)
 
-        w = normalized.gsub('ou', 'u').gsub('ie', 'e').gsub('ia', 'i').gsub('dz', 'z').gsub('uo', 'u').tr('wy', 'vi')
+        w = normalized.sub(SLOVAK_START) { SLOVAK[::Regexp.last_match(1)] }
+        w = w.gsub('ou', 'u').gsub('ie', 'e').gsub('ia', 'i').gsub('dz', 'z').gsub('uo', 'u').tr('wy', 'vi')
         w[0, w.length > 7 ? 6 : 5]
       end
 
@@ -65,11 +82,14 @@ module Catalog
       end
 
       def name_key(word)
-        n = normalize(word).tr('yw', 'iv')
+        n = normalize(word)
+        # Přivlastňovací tvary: Ficovej, Ficových, Trumpovu → Fico, Trump
+        n = n.sub(/(ovej|ovych|ovym|ovymi|oveho|ovemu|ovou|ovu|ovom|ovi|uv|ova|ove|ovo)\z/, '') if n.length > 5
+        n = n.tr('yw', 'iv')
         n = n.sub(/(sk|ck)(o|a|u|e|i|ej|ou|om|em|im|ich|iho|eho|emu|imi|ymi)?\z/, '') if n.length > 4
         n = n.sub(/an(ec|ci|cu|cov|cum|com|e|i|u|ov|a)?\z/, '') if n.length > 5 && !n.match?(/\A(havan|iran|taiv)/)
         n = n.sub(/(ovi|ovho|ove|ova|ov|em|om|ou|ho|um|am|ach|a|e|i|o|u)\z/, '') if n.length > 3
-        n[0, 7]
+        SAME_NAME.fetch(n[0, 7], n[0, 7])
       end
     end
   end

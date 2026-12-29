@@ -88,6 +88,14 @@ check('stejný kmen přes diakritiku a jazyk', W.stem(W.normalize('vojenské')),
 check('ou/ie se srovná', W.stem(W.normalize('zahraničie')), W.stem(W.normalize('zahraniče')))
 check('číslo zůstává celé', '2027', W.stem('2027'))
 check('jméno v různých pádech má stejný klíč', W.name_key('Bystřička'), W.name_key('Bystřičkou'))
+{ 'Ficovej' => 'Fico', 'Ficových' => 'Fico', 'Trumpovu' => 'Trump', 'Karola' => 'Karel', 'Kubánské' => 'Kuba',
+  'Pellegriniho' => 'Pellegrini' }.each { |form, name| check("#{form} je #{name}", W.name_key(name), W.name_key(form)) }
+check('Milán a Milánský se s Kubou nepletou', false, [W.name_key('Milánský'), W.name_key('Milán')].include?('kub'))
+{ 'zomrel' => 'zemřel', 'obmedzenia' => 'omezení', 'sprísnil' => 'zpřísnil', 'nepodpíše' => 'nepodepíše', 'vojna' => 'válka',
+  'čipov' => 'čipů', 'minister' => 'ministr' }.each do |sk, cs|
+  check("#{sk} = #{cs}", W.stem(W.normalize(cs)), W.stem(W.normalize(sk)))
+end
+check('krajina a země zůstávají různé', false, W.stem('krajina') == W.stem('zeme'))
 check('první slovo věty má pořadí 0', 0, W.names('Kremnica hoří').first.last)
 check('obecné slovo s velkým písmenem není jméno', [], W.names('Podle Policie'))
 
@@ -125,7 +133,21 @@ check('jméno ve dvou událostech samo nespojuje', [1, 1, 1],
 all = sequels.each_with_index.flat_map { |text, i| wave(users, 16 - (i * 3), text) }
 check('jméno v pěti událostech spojí kauzu, cizí věc zůstane stranou', [1, 5], events_of(collect(noise + start + all + other)[0]))
 again = wave(users, 90, BRIDGE) + wave(users, 1, BRIDGE)
-check('po dvou dnech ticha je to jiná kauza', [1, 1], events_of(collect(noise + again)[0]))
+check('stejná věc se spojí i po dvou dnech ticha', [2], events_of(collect(noise + again)[0]))
+check('po pěti dnech už ne', [1, 1], events_of(collect(noise + wave(users, 150, BRIDGE) + wave(users, 1, BRIDGE))[0]))
+late = sequels.each_with_index.flat_map { |text, i| wave(users, 12 - (i * 3), text) }
+check('po dvou dnech ticha samotné jméno nestačí', [1, 4], events_of(collect(noise + wave(users, 90, BRIDGE) + late)[0]))
+
+# Přímo na daných podobnostech: 0,3 stačí do 48 hodin, potom až 0,4 a společné jméno nepřidá nic
+def linked(similarity, silence_hours, names = [])
+  a = { centroid: { x: 1.0 }, from: 0, to: 0, names: names }
+  b = { centroid: { x: similarity }, from: silence_hours * HOUR, to: silence_hours * HOUR, names: names }
+  Catalog::Radar::Clusterer.new.send(:merge, [a, b]).size == 1
+end
+check('podobnost 0,3 do 48 hodin spojí', true, linked(0.3, 40))
+check('podobnost 0,3 po 60 hodinách nespojí', false, linked(0.3, 60))
+check('ani se společným jménem', false, linked(0.3, 60, ['zelenak']))
+check('podobnost 0,45 po 60 hodinách spojí', true, linked(0.45, 60))
 
 puts '--- Výběr zpráv ---'
 only_media = three + [row('ministerstvo', 3, BRIDGE)]

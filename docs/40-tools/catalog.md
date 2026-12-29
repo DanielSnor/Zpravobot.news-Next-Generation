@@ -162,7 +162,7 @@ Pohled, který ukazuje, o čem píše víc českých a slovenských redakcí naj
 
 1. **Zprávy:** `Radar::Collector` čte `published_posts` (odkaz na článek, čas) a Mastodonovu tabulku `statuses` (text). Berou se jen účty typu `media` z rodin `news`, `business` a `sport`, česky nebo slovensky.
 2. **Události:** `Radar::Clusterer` spojí zprávy s podobnými slovy (TF-IDF, hrubý kmen společný pro češtinu a slovenštinu). Událost musí mít aspoň 4 vydavatele; víc účtů téhož vydavatele se počítá jednou (`PUBLISHERS`).
-3. **Kauzy:** události se spojí podle podobnosti a společných jmen. Jména, která jsou ve zprávách pořád (`EVERGREEN`), nic nespojují.
+3. **Kauzy:** události se spojí podle podobnosti a společných jmen. Jména, která jsou ve zprávách pořád (`EVERGREEN`), nic nespojují. Po 48 hodinách ticha se spojí jen hodně podobné události a po 5 dnech žádné. Běžná slova, která se v obou jazycích liší, srovnává slovník `Words::SLOVAK`, tvary jmen `Words.name_key`.
 4. **Oblast:** `Radar::Topics` ji bere z rubriky v odkazu. Sport od 35 % zpráv, ostatní od poloviny zpráv se známou rubrikou, jinak Zprávy.
 
 Pořadí a velikost karet řeší `radar.js`: za 24 hodin váha vydavatele klesá s poločasem 8 hodin, za 3 a 7 dní rozhoduje počet vydavatelů. Velkou kartu má kauza s aspoň 8, 12 nebo 15 vydavateli (24 hodin, 3 dny, 7 dní).

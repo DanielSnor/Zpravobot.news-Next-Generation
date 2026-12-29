@@ -20,6 +20,8 @@ module Catalog
 
       STORY_SIMILARITY  = 0.23
       STORY_SILENCE     = 48 * 3600
+      LONG_SILENCE      = 5 * 86_400  # po delším tichu se spojí jen hodně podobné události, jméno nestačí
+      LONG_SIMILARITY   = 0.4
       STRONG_NAME_BONUS = 0.3
       WEAK_NAME_BONUS   = 0.1
       STRONG_NAME_FROM  = 5          # jméno ve víc událostech = nosné jméno kauzy
@@ -133,9 +135,15 @@ module Catalog
           (0...i).each do |j|
             a = events[i]
             b = events[j]
-            next if [a[:from] - b[:to], b[:from] - a[:to]].max > STORY_SILENCE
+            silence = [a[:from] - b[:to], b[:from] - a[:to]].max
+            next if silence > LONG_SILENCE
 
             score = self.class.similarity(a[:centroid], b[:centroid])
+            if silence > STORY_SILENCE
+              sums[i][j] = sums[j][i] = score if score >= LONG_SIMILARITY
+              next
+            end
+
             common = a[:names] & b[:names]
             if common.any? { |n| spread[n] >= STRONG_NAME_FROM } then score += STRONG_NAME_BONUS
             elsif common.any? then score += WEAK_NAME_BONUS
