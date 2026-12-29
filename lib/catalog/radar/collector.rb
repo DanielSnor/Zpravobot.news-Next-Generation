@@ -16,12 +16,13 @@ module Catalog
     class Collector
       include Support::Loggable
 
-      WINDOW_DAYS  = 7
-      FAMILIES     = %w[news business sport].freeze
-      LANGUAGES    = %w[cs sk].freeze
-      MIN_TITLE    = 20
-      REST_LENGTH  = 350
-      TITLE_LENGTH = 150
+      WINDOW_DAYS   = 7
+      QUERY_TIMEOUT = '30s'
+      FAMILIES      = %w[news business sport].freeze
+      LANGUAGES     = %w[cs sk].freeze
+      MIN_TITLE     = 20
+      REST_LENGTH   = 350
+      TITLE_LENGTH  = 150
 
       # Víc účtů téhož vydavatele se počítá jednou
       PUBLISHERS = {
@@ -75,25 +76,38 @@ module Catalog
         end
       end
 
+      # Postup je daný natvrdo (MATERIALIZED): články z okna → jejich příspěvky podle
+      # primárního klíče → teprve pak účty. Když si pořadí volí databáze sama, začne kvůli
+      # filtru na účty od nich a porovnává všechno se vším (29. 12. 2026 přes 45 s).
       # mastodon_status_id je text; CASE zaručí, že se na číslo převádí jen číslo.
       def query
         sql = <<~SQL
-          SELECT s.id::text                                   AS id,
-                 lower(a.username)                            AS username,
-                 extract(epoch FROM p.published_at)::bigint   AS published,
-                 p.post_url                                   AS url,
-                 s.text                                       AS text
-          FROM #{@schema}.published_posts p
-          JOIN #{@mastodon_schema}.statuses s
-            ON s.id = CASE WHEN p.mastodon_status_id ~ '^[0-9]+$' THEN p.mastodon_status_id::bigint END
-          JOIN #{@mastodon_schema}.accounts a ON a.id = s.account_id AND a.domain IS NULL
-          WHERE p.published_at > to_timestamp($1::bigint)
-            AND lower(a.username) = ANY(string_to_array($2, ','))
-            AND s.deleted_at IS NULL
-            AND s.visibility = 0
-          ORDER BY p.published_at
+          WITH published AS MATERIALIZED (
+            SELECT CASE WHEN mastodon_status_id ~ '^[0-9]+$' THEN mastodon_status_id::bigint END AS status_id,
+                   published_at, post_url
+            FROM #{@schema}.published_posts
+            WHERE published_at > to_timestamp($1::bigint)
+          ), posts AS MATERIALIZED (
+            SELECT s.id, s.account_id, s.text, p.published_at, p.post_url
+            FROM published p
+            JOIN #{@mastodon_schema}.statuses s ON s.id = p.status_id
+            WHERE s.deleted_at IS NULL AND s.visibility = 0
+          )
+          SELECT posts.id::text                                 AS id,
+                 lower(a.username)                              AS username,
+                 extract(epoch FROM posts.published_at)::bigint AS published,
+                 posts.post_url                                 AS url,
+                 posts.text                                     AS text
+          FROM posts
+          JOIN #{@mastodon_schema}.accounts a ON a.id = posts.account_id AND a.domain IS NULL
+          WHERE lower(a.username) = ANY(string_to_array($2, ','))
+          ORDER BY posts.published_at
         SQL
+        # Pojistka pro hodinový cron: pomalý dotaz nesmí zatěžovat databázi donekonečna
+        @conn.exec("SET statement_timeout TO '#{QUERY_TIMEOUT}'")
         @conn.exec_params(sql, [@now - (WINDOW_DAYS * 86_400), @accounts.keys.join(',')]).to_a
+      ensure
+        @conn.exec('RESET statement_timeout')
       end
 
       def build_post(row)

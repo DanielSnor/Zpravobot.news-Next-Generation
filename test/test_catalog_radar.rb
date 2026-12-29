@@ -21,14 +21,22 @@ def check(label, expected, actual)
 end
 
 class StubConn
-  attr_reader :sql, :params
+  attr_reader :sql, :params, :commands
 
   def initialize(rows)
     @rows = rows
+    @commands = []
+  end
+
+  def exec(sql)
+    @commands << sql
   end
 
   def exec_params(sql, params)
     @sql = sql
+    @commands << :query
+    raise @rows if @rows.is_a?(Exception)
+
     @params = params
     @rows
   end
@@ -121,6 +129,15 @@ only_media = three + [row('ministerstvo', 3, BRIDGE)]
 check('úřad není redakce', 0, collect(noise + only_media)[0]['stories'].size)
 check('do dotazu jdou jen redakce', false, conn.params[1].split(',').include?('ministerstvo'))
 check('dotaz začíná před 7 dny', NOW - (7 * 86_400), conn.params[0])
+check('dotaz má časový limit a zase ho zruší', ["SET statement_timeout TO '30s'", :query, 'RESET statement_timeout'], conn.commands)
+check('účty se připojují až k vybraným příspěvkům', 2, conn.sql[/\A.*accounts a/m].scan('AS MATERIALIZED').size)
+broken = StubConn.new(RuntimeError.new('timeout'))
+error = begin
+  Catalog::Radar::Collector.new(conn: broken, records: RECORDS, now: Time.at(NOW)).collect
+rescue RuntimeError => e
+  e.message
+end
+check('chyba dotazu projde ven a limit se zruší', ['timeout', 'RESET statement_timeout'], [error, broken.commands.last])
 check('dennikn je slovensky i s výchozí češtinou v katalogu', 'sk',
       collect(noise + three + [row('dennikn', 3, BRIDGE)])[0]['stories'].first&.dig('e', 0, 'p', -1, 'l'))
 check('krátký titulek se vynechá', 0, collect(noise + three + [row('echo24cz', 3, 'Most spadl')])[0]['stories'].size)
