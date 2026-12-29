@@ -293,11 +293,12 @@ check('zkratka větu nekončí', true, excerpt("#{'Obce kolem řeky čekají na 
 outlets = %w[novinkycz idnescz denikcz echo24cz aktualnecz forum24 dennikn]
 rows = outlets.each_with_index.map { |u, i| row(u, 5 - (i * 0.1), u == 'idnescz' ? BRIDGE : "#{BRIDGE}\n#{first}") }
 event = collect(noise + rows + [row('pravdask', 4, "#{BRIDGE}\n#{first}")])[0]['stories'].first['e'].first
-check('velká událost má perex u zpráv, které ho mají', [first, nil], event['p'].first(2).map { |p| p['x'] })
+check('velká událost má perex u všech zpráv, které ho mají', [first, nil] + ([first] * 6), event['p'].sort_by { |p| outlets.index(p['u']) || 9 }.map { |p| p['x'] })
 check('náhradní perex je v každém jazyce', { 'cs' => ['cs', first], 'sk' => ['sk', first] },
       event['s'].transform_values { |i| event['p'][i].values_at('l', 'x') })
 event = collect(noise + rows)[0]['stories'].first['e'].first
-check('pod 8 vydavateli perex není', [false, false], [event.key?('s'), event['p'].any? { |p| p.key?('x') }])
+check('menší událost má jen jeden perex v každém jazyce', [%w[cs sk], 2, [first, first]],
+      [event['s'].keys.sort, event['p'].count { |p| p.key?('x') }, event['s'].values.map { |i| event['p'][i]['x'] }])
 
 puts '--- Oblasti ---'
 T = Catalog::Radar::Topics

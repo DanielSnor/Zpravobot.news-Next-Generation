@@ -152,11 +152,15 @@ module Catalog
         end.to_h
       end
 
-      # Perex mají jen velké události, na jiné Radbot neodkazuje a soubor by zbytečně rostl.
+      # U velkých událostí má perex každá zpráva, Radbot může odkázat na kteroukoli. Ostatním
+      # stačí jeden v každém jazyce, soubor by jinak zbytečně rostl.
       def excerpts(posts, centroid)
-        return {} if posts.map { |p| p[:publisher] }.uniq.size < Excerpt::PUBLISHERS
-
-        { p: posts.map { |p| compact(p).merge({ x: Excerpt.text(p) }.compact) }, s: Excerpt.best(posts, centroid) }
+        best = Excerpt.best(posts, centroid)
+        all = posts.map { |p| p[:publisher] }.uniq.size >= Excerpt::PUBLISHERS
+        with = posts.each_with_index.map do |p, i|
+          compact(p).merge({ x: (Excerpt.text(p) if all || best.value?(i)) }.compact)
+        end
+        { p: with, s: best }
       end
 
       def compact(post)

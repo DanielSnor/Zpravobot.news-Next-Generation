@@ -4,7 +4,7 @@ require_relative 'clusterer'
 
 module Catalog
   module Radar
-    # Perex pro kartu otevřenou z odkazu: krátký úryvek z příspěvku, vždy se zdrojem.
+    # Perex události: krátký úryvek z příspěvku, vždy se zdrojem.
     module Excerpt
       MIN        = 60    # kratší zbytek příspěvku nic nevysvětlí
       MAX        = 250
