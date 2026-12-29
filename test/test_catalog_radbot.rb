@@ -105,6 +105,7 @@ check('ani useknutý text', TITLE, chosen(*(["#{TITLE} a potápěči…"] * 9))[
 social = chosen { |posts| posts.last(9).each { |p| p['url'] = "https://www.facebook.com/#{p['u']}" } }
 check('odkaz vede na web, ne na síť', true, social['text'].include?('https://web0.example/a'))
 check('agenturní město se vynechá', TITLE, chosen(*(["Praha - #{TITLE}"] * 10))['title'])
+check('ani výpustka za hotovou větou', "#{TITLE}.", chosen(*(["#{TITLE}. …"] * 10))['title'])
 _, used = run(radar([event('a', 10, NOON)]), NOON)
 first = used['done'][0]['publisher']
 again, = run(radar([event('c', 10, NOON + HOUR, title: 'Vláda schválila rozpočet na příští rok')]), NOON + HOUR, used)

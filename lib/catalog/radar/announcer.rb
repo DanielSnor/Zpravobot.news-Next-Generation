@@ -160,8 +160,8 @@ module Catalog
 
       def poor?(title) = title.match?(POOR_TITLE) || !TITLE_LENGTH.cover?(title.length)
 
-      # Agenturní „Praha - “ na začátku do příspěvku nepatří
-      def title(post) = post['n'].sub(%r{\A\p{Lu}[\p{L}/ ]{2,25} - (?=\p{Lu})}, '')
+      # Do příspěvku nepatří agenturní „Praha - “ na začátku ani výpustka za hotovou větou
+      def title(post) = post['n'].sub(%r{\A\p{Lu}[\p{L}/ ]{2,25} - (?=\p{Lu})}, '').sub(/(?<=[.!?])\s+…\z/, '')
 
       # První odkaz musí být článek, Mastodon z něj udělá náhledovou kartu
       def text(posts, source)
