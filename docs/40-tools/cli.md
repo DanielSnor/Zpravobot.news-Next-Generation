@@ -348,7 +348,7 @@ ruby bin/catalog_dump.rb --count
 | Přepínač (`build_catalog.rb`) | Default | Popis |
 |---|---|---|
 | `--no-upload` | upload zapnut | Jen build do `tmp/catalog` |
-| `--upload-test` | prod | Upload na katalog-test (test token) |
+| `--upload-test` | prod | Upload na zkušební adresu, stránka má `noindex` |
 | `--no-stubs` | stuby zapnuty | Bez per-účet sdílecích stubů |
 | `--output DIR` | `tmp/catalog` | Build adresář |
 | `--test` | `false` | Schéma `zpravobot_test` |

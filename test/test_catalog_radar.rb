@@ -10,6 +10,9 @@ $LOAD_PATH.unshift File.expand_path('../lib', __dir__)
 
 require 'json'
 require 'tmpdir'
+require 'fileutils'
+require 'open3'
+require 'rbconfig'
 require 'catalog/radar/collector'
 require 'catalog/renderer'
 
@@ -203,6 +206,44 @@ Dir.mktmpdir do |dir|
   %w[radar-view radar-tabs radar-nav radar-list radar-msg radar-count family-invert].each do |id|
     check("prvek ##{id} je ve stránce i ve skriptu", [1, true], [html.scan(%(id="#{id}")).size, js.include?("'#{id}'")])
   end
+end
+
+puts '--- Zkušební web ---'
+Dir.mktmpdir do |dir|
+  robots = [true, false].map do |noindex|
+    Catalog::Renderer.new.render([], output_dir: dir, account_stubs: false, noindex: noindex)
+    File.read(File.join(dir, 'index.html'), encoding: 'UTF-8').include?('content="noindex, nofollow"')
+  end
+  check('noindex má jen zkušební web', [true, false], robots)
+
+  # --web-only a --upload-only nepotřebují databázi; síť zastoupí zapisovač požadavků
+  fake = File.join(dir, 'fake_http.rb')
+  File.write(fake, <<~'RUBY')
+    require 'net/http'
+    class Net::HTTP
+      def request(req)
+        puts "POST #{address}#{req.path[/[^?]+/]} #{req['Authorization'].to_s.split.first}"
+        Struct.new(:code, :message).new('201', 'ok')
+      end
+    end
+  RUBY
+  config = File.join(dir, 'config')
+  FileUtils.mkdir_p(config)
+  File.write(File.join(config, 'global.yml'), "infrastructure:\n  catalog_prod_url: https://katalog.example\n")
+  build = lambda do |env|
+    base = { 'ZBNW_CONFIG_DIR' => config, 'SURFER_URL' => nil, 'SURFER_TEST_URL' => 'https://katalog.example/',
+             'SURFER_TEST_DIR' => nil, 'SURFER_TEST_USERNAME' => 'test', 'SURFER_TEST_PASSWORD' => 'test' }
+    out, status = Open3.capture2e(base.merge(env), RbConfig.ruby, '-r', fake, File.expand_path('../bin/build_catalog.rb', __dir__),
+                                  '--web-only', '--upload-test', '--output', dir)
+    [out.scan(/^POST (\S+) (\S*)/), status.exitstatus]
+  end
+  check('bez podsložky se na ostrou adresu nic nenahraje', [[], 2], build.call({}))
+  posts, code = build.call('SURFER_TEST_DIR' => '/zkouska/')
+  check('s podsložkou projde', 0, code)
+  check('všechny soubory jdou do podsložky, jménem a heslem', [true, true],
+        [posts.size > 5, posts.all? { |path, auth| path.start_with?('katalog.example/api/files/zkouska/') && auth == 'Basic' }])
+  posts, = build.call('SURFER_TEST_DIR' => 'zkouska', 'SURFER_TEST_PASSWORD' => nil, 'SURFER_TEST_TOKEN' => 'x')
+  check('bez hesla se použije token', ['Bearer'], posts.map(&:last).uniq)
 end
 
 puts

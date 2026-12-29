@@ -27,7 +27,9 @@
 #   SURFER_USERNAME + SURFER_PASSWORD  prod, Surfer 7: jméno z Cloudronu a heslo
 #                     pro aplikace katalogu (HTTP Basic); mají přednost před tokenem
 #   SURFER_TOKEN      prod access token -- jen Surfer 6 a starší, Surfer 7 ho odmítne 401
-#   SURFER_TEST_TOKEN test access token
+#   SURFER_TEST_USERNAME + SURFER_TEST_PASSWORD (nebo starší SURFER_TEST_TOKEN)  test
+#   SURFER_TEST_DIR   podsložka, když test nemá vlastní web; na adresu ostrého katalogu
+#                     se bez ní test nahrát nedá
 #   SURFER_URL / SURFER_TEST_URL   volitelný env override URL z global.yml
 #
 # Mastodon DB (pro posts.json) — ve stejné DB jako katalog (public schéma), takže
@@ -182,6 +184,11 @@ catalog_url = (if options[:target] == 'test'
                  ENV['SURFER_URL'] || infra[:catalog_prod_url]
                end).to_s.chomp('/')
 surfer_dir = (options[:target] == 'test' ? ENV.fetch('SURFER_TEST_DIR', '') : '').gsub(%r{^/+|/+$}, '')
+# Test nesmí přepsat ostrý web, když má stejnou adresu a chybí podsložka
+prod_urls = [ENV['SURFER_URL'], infra[:catalog_prod_url]].map { |url| url.to_s.chomp('/') }
+if options[:target] == 'test' && surfer_dir.empty? && prod_urls.include?(catalog_url)
+  die "Test míří na ostrý katalog #{catalog_url} a chybí SURFER_TEST_DIR. Nic se nenahrává.", code: 2
+end
 catalog_url = "#{catalog_url}/#{surfer_dir}" unless surfer_dir.empty?
 log "Config: #{config_dir} | Instance: #{instance} | Katalog: #{catalog_url}"
 
@@ -203,7 +210,7 @@ if options[:web_only]
   log "--web-only: načteno #{records.size} účtů z data.json (bez DB)"
   Catalog::Renderer.new.render(
     records, output_dir: options[:output], site_url: catalog_url,
-    account_stubs: false, posts: nil
+    account_stubs: false, posts: nil, noindex: options[:target] == 'test'
   )
   log '  → index.html + sitemap + robots + app.js/app.css/obrázky přerenderovány'
 else
@@ -275,7 +282,7 @@ else
   log "Renderuji do #{options[:output]}…"
   written = Catalog::Renderer.new.render(
     records, output_dir: options[:output], site_url: catalog_url,
-    account_stubs: options[:stubs], posts: posts_data
+    account_stubs: options[:stubs], posts: posts_data, noindex: options[:target] == 'test'
   )
   written.each do |path|
     next if path.include?('/zdroj/')   # stuby logujeme souhrnně
@@ -307,19 +314,15 @@ end # unless upload_only
 #
 # Prod:                 SURFER_USERNAME + SURFER_PASSWORD (jinak SURFER_TOKEN)
 #                       + infrastructure.catalog_prod_url
-# Test (--upload-test): SURFER_TEST_TOKEN + infrastructure.catalog_test_url
+# Test (--upload-test): SURFER_TEST_USERNAME + SURFER_TEST_PASSWORD (jinak SURFER_TEST_TOKEN)
+#                       + infrastructure.catalog_test_url
 # surfer_base = Surfer API host (bez subdir).
-if options[:target] == 'test'
-  surfer_auth = { token: ENV['SURFER_TEST_TOKEN'].to_s }
-  auth_vars   = 'SURFER_TEST_TOKEN'
-  url_key     = 'infrastructure.catalog_test_url'
-else
-  user = ENV['SURFER_USERNAME'].to_s
-  pass = ENV['SURFER_PASSWORD'].to_s
-  surfer_auth = user.empty? || pass.empty? ? { token: ENV['SURFER_TOKEN'].to_s } : { user: user, password: pass }
-  auth_vars   = 'SURFER_USERNAME + SURFER_PASSWORD (nebo SURFER_TOKEN)'
-  url_key     = 'infrastructure.catalog_prod_url'
-end
+prefix      = options[:target] == 'test' ? 'SURFER_TEST' : 'SURFER'
+user        = ENV["#{prefix}_USERNAME"].to_s
+pass        = ENV["#{prefix}_PASSWORD"].to_s
+surfer_auth = user.empty? || pass.empty? ? { token: ENV["#{prefix}_TOKEN"].to_s } : { user: user, password: pass }
+auth_vars   = "#{prefix}_USERNAME + #{prefix}_PASSWORD (nebo #{prefix}_TOKEN)"
+url_key     = "infrastructure.catalog_#{options[:target] == 'test' ? 'test' : 'prod'}_url"
 surfer_base = surfer_dir.empty? ? catalog_url : catalog_url.delete_suffix("/#{surfer_dir}")
 die "Chybí URL katalogu (global.yml #{url_key} nebo env override).", code: 2 if catalog_url.empty?
 die "Chybí #{auth_vars} v prostředí (env.sh). Upload nelze provést.", code: 2 if surfer_auth[:token] && surfer_auth[:token].empty?

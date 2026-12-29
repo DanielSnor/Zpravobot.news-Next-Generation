@@ -95,7 +95,8 @@ Tokeny pro zápis na Surfer jsou v `env.sh` (jen na produkci):
 | Proměnná | Účel |
 |---|---|
 | `SURFER_TOKEN` | prod access token (zápis na katalog.zpravobot.news) |
-| `SURFER_TEST_TOKEN` | test access token (katalog-test.zpravobot.news) |
+| `SURFER_TEST_USERNAME` + `SURFER_TEST_PASSWORD` | přihlášení pro `--upload-test` (starší Surfer: `SURFER_TEST_TOKEN`) |
+| `SURFER_TEST_DIR` | podsložka pro test, když nemá vlastní web. Na adresu ostrého katalogu se bez ní test nenahraje |
 | `SURFER_URL` / `SURFER_TEST_URL` | volitelný env override URL z global.yml |
 
 Token se generuje v **Surfer adminu** (Access Tokens); upload jde přes Surfer HTTP API `PUT /api/files/<path>` (token jako `Authorization: Bearer` i `?access_token=`). Doména a samotná Surfer app žijí v Cloudronu, ne v repu.
@@ -122,7 +123,7 @@ ruby bin/build_catalog.rb --no-stubs      # bez per-účet sdílecích stubů
 | Přepínač | Default | Popis |
 |---|---|---|
 | `--no-upload` | upload zapnut | Jen build, bez uploadu (lokální náhled) |
-| `--upload-test` | prod | Upload na katalog-test instanci (test token) |
+| `--upload-test` | prod | Upload na zkušební adresu, stránka má `noindex` |
 | `--posts-only` | plný build | Jen `posts.json` + `radar.json`, účty z existujícího `data.json` |
 | `--radar-only` | plný build | Jen `radar.json`, účty z existujícího `data.json` |
 | `--no-stubs` | stuby zapnuty | Přeskočit per-účet stuby `zdroj/<id>.html` |
