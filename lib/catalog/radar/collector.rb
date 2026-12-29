@@ -2,6 +2,7 @@
 
 require_relative '../../support/loggable'
 require_relative 'clusterer'
+require_relative 'latest'
 require_relative 'topics'
 
 module Catalog
@@ -17,6 +18,7 @@ module Catalog
       include Support::Loggable
 
       WINDOW_DAYS   = 7
+      PERIODS       = [1, 3, 7].freeze   # období v radar.js
       QUERY_TIMEOUT = '30s'
       FAMILIES      = %w[news business sport].freeze
       LANGUAGES     = %w[cs sk].freeze
@@ -122,22 +124,30 @@ module Catalog
       end
 
       # Klíče jsou krátké, soubor se stahuje do prohlížeče: n = titulek, l = jazyk,
-      # p = zprávy, u = účet, v = vydavatel, t = čas, f = oblast, e = události.
+      # r = nejnovější vývoj podle období, p = zprávy, u = účet, v = vydavatel, t = čas, f = oblast, e = události.
       def build_story(events)
         since = @now - (WINDOW_DAYS * 86_400)
+        events = events.map { |event| event.merge(headline: headline(event)) }
         kept = events.filter_map do |event|
           posts = event[:posts].select { |p| p[:t] >= since }.sort_by { |p| p[:t] }
           next if posts.empty?
 
-          headline = headline(event)
+          headline = event[:headline]
           { n: display_title(headline[:title]), l: headline[:language], url: headline[:url], p: posts.map { |p| compact(p) } }
         end
         posts = kept.flat_map { |e| e[:p] }
         publishers = posts.map { |p| p[:v] }.uniq.size
         return if publishers < Clusterer::MIN_PUBLISHERS
 
-        { id: events.first[:posts].first[:id], f: Topics.story(events.flat_map { |e| e[:posts] }), e: kept,
+        { id: events.first[:posts].first[:id], f: Topics.story(events.flat_map { |e| e[:posts] }), e: kept, r: latest(events),
           rank: [-publishers, -posts.size] }
+      end
+
+      def latest(events)
+        PERIODS.filter_map do |days|
+          post = Latest.find(events, @now - (days * 86_400), skip: POOR_TITLE)
+          [days, compact(post)] if post
+        end.to_h
       end
 
       def compact(post)

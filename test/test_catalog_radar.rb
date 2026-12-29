@@ -166,6 +166,33 @@ long = "#{BRIDGE} #{'a další podrobnosti ' * 12}"
 name = collect(noise + users.map { |u| row(u, 3, long) })[0]['stories'].first['e'].first['n']
 check('dlouhý titulek se zkrátí na celé slovo', true, name.length <= 150 && name.end_with?('…') && long.start_with?(name.chop))
 
+puts '--- Nejnovější vývoj ---'
+def development(rows) = collect(noise + rows)[0]['stories'].first&.fetch('r')&.transform_values { |p| p['n'] }
+start  = wave(users, 40, BRIDGE)
+victim = ['Zřícený most Zeleňák má první oběť, hasiči vytáhli z Bystřičky řidiče',
+          'Zřícený most Zeleňák má první oběť, potápěči vytáhli z Bystřičky řidiče']
+update = [row('novinkycz', 30, victim[0]), row('pravdask', 28, victim[1])]
+gossip = row('forum24', 27, 'Dojemný vzkaz: řidič z mostu Zeleňák prý miloval Bystřičku a houpačky')
+check('vyhraje nejnovější zpráva, kterou mají dva vydavatelé', { '3' => victim[1], '7' => victim[1] }, development(start + update + [gossip]))
+check('zpráva jediného vydavatele se neukáže', {}, development(start + [update[0], gossip]))
+check('dva weby jednoho vydavatele nestačí', {}, development(start + [update[0], row('seznamzpravy', 28, victim[0])]))
+check('opakovaný titulek není vývoj', {}, development(start + [row('forum24', 30, BRIDGE), row('aktualnecz', 28, BRIDGE)]))
+check('do 3 hodin od titulku se nic neukáže', {},
+      development(start + [row('novinkycz', 38, victim[0]), row('pravdask', 37.5, victim[1])]))
+check('přenos se nevybere', { '3' => victim[1], '7' => victim[1] },
+      development(start + update + [row('forum24', 27, "ONLINE #{victim[0]}")]))
+
+# Prahy na předem daných podobnostech: osa a = titulek, ostatní osy = nové informace
+L = Catalog::Radar::Latest
+def item(publisher, hour, vec, title = 'x') = { publisher: publisher, t: hour * HOUR, vec: vec, title: title }
+def pick(newer, head = item('p0', 0, { a: 1.0 })) = L.find([{ posts: [head, *newer], headline: head }], 0)&.fetch(:publisher)
+half = Math.sqrt(0.5)
+check('shoda pod prahem nepotvrzuje', nil, pick([item('p1', 5, { b: 1.0 }), item('p2', 6, { b: 0.35, c: 0.94 })]))
+check('shoda nad prahem potvrzuje', 'p2', pick([item('p1', 5, { b: 1.0 }), item('p2', 6, { b: 0.45, c: 0.89 })]))
+check('zpráva blízká titulku se přeskočí, vezme se starší s novinkou', 'p2',
+      pick([item('p1', 5, { b: 1.0 }), item('p2', 6, { b: 1.0 }), item('p3', 7, { a: half, b: half })]))
+check('potvrzení musí být taky novější než titulek', nil, pick([item('p1', 1, { b: 1.0 }), item('p2', 6, { b: 1.0 })]))
+
 puts '--- Oblasti ---'
 T = Catalog::Radar::Topics
 { 'https://www.idnes.cz/zpravy/zahranicni/clanek-x' => 'news',
