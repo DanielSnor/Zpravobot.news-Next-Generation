@@ -167,7 +167,7 @@ Pohled, který ukazuje, o čem píše víc českých a slovenských redakcí naj
 
 Pořadí a velikost karet řeší `radar.js`: za 24 hodin váha vydavatele klesá s poločasem 8 hodin, za 3 a 7 dní rozhoduje počet vydavatelů. Velkou kartu má kauza s aspoň 8, 12 nebo 15 vydavateli (24 hodin, 3 dny, 7 dní).
 
-Nahoře v kartě je událost, podle které se kauza jmenuje, pod ní ostatní od nejnovější. Titulek kauzy se s časem nemění, vývoj ukazuje řádek „Nejnovější“ pod ním. `Radar::Latest` do něj vybere nejnovější zprávu, která je aspoň o 3 hodiny novější než titulek, má ji i jiný vydavatel a neopakuje titulek; krátký titulek má přednost před začátkem dlouhého příspěvku. Když taková není nebo ji už ukazuje první z vypsaných událostí, řádek chybí. Seznam má nejvýš 50 kauz, počítadlo pak píše „50 z 241 kauz“. Období je v adrese (`#view=radar&days=7`). Odkaz `#view=radar&story=<značka>` ukáže kauzu s daným článkem první a celou a podle potřeby prodlouží období; značku počítá stejně `radar.js` i `Announcer.mark`. Změna období nebo oblasti ji zruší.
+Nahoře v kartě je událost, podle které se kauza jmenuje, pod ní ostatní od nejnovější. Titulek kauzy se s časem nemění, vývoj ukazuje řádek „Nejnovější“ pod ním. `Radar::Latest` do něj vybere nejnovější zprávu, která je aspoň o 3 hodiny novější než titulek, má ji i jiný vydavatel a neopakuje titulek; krátký titulek má přednost před začátkem dlouhého příspěvku. Když taková není nebo ji už ukazuje první z vypsaných událostí, řádek chybí. Seznam má nejvýš 50 kauz, počítadlo pak píše „50 z 241 kauz“. Období je v adrese (`#view=radar&days=7`). Odkaz `#view=radar&story=<značka>` ukáže kauzu s daným článkem první a celou a podle potřeby prodlouží období; značku počítá stejně `radar.js` i `Announcer.mark`. Událost s tím článkem je rozbalená a má krátký perex se zdrojem (`Radar::Excerpt`); v datech ho mají jen události s aspoň 8 vydavateli. Změna období nebo oblasti odkaz zruší.
 
 Otevřená stránka si nová data dotáhne sama, když jsou zobrazená starší než 63 minut. Data starší než 24 hodin nezobrazí. `radar.json` vzniká v plném buildu, v `--posts-only` a samostatně v `--radar-only`. Selhání Radaru build nezastaví a na webu zůstane předchozí soubor.
 
@@ -197,7 +197,7 @@ bin/catalog_dump.rb            # kontrolní výpis agregovaných dat
 lib/catalog/
   data_aggregator.rb           # spojení tří zdrojů → records
   renderer.rb                  # records → statické soubory (+ OG, sitemap, stuby)
-  radar/                       # Radar: collector, clusterer, topics, words → radar.json
+  radar/                       # Radar: collector, clusterer, excerpt, topics, words → radar.json
   templates/
     index.html.erb             # layout + SEO meta + i18n data-atributy
     app.js                     # filtry, řezy, modal, i18n, URL stav

@@ -261,6 +261,33 @@ check('dlouhý příspěvek skončí celou větou, pořadí 27. ji neukončí', 
 check('krátký titulek zůstane celý', 'Nehoda na D1. Dálnice stojí', L.whole_sentence('Nehoda na D1. Dálnice stojí'))
 check('potvrzení musí být taky novější než titulek', nil, pick([item('p1', 1, { b: 1.0 }), item('p2', 6, { b: 1.0 })]))
 
+puts '--- Perex ---'
+def excerpt(rest, title = 'Jiný titulek článku o mostě') = Catalog::Radar::Excerpt.text({ title: title, rest: rest })
+first  = 'Hasiči v noci vytáhli z řeky Bystřičky nákladní auto, které spadlo z mostu Zeleňák.'
+second = 'Podle starosty byl most v havarijním stavu.'
+check('celé věty zůstanou', "#{first} #{second}", excerpt("\n #{first} #{second}"))
+check('hashtagy, emotikony, fotograf a místo zmizí', first, excerpt("\n ➡️ Zlín (Česko) - #{first} 👉🏻 #most #zpravy | 📸 Reuters"))
+check('víc měst před pomlčkou zmizí', first, excerpt("Brasília/Mexiko/Ottawa/Canberra - #{first}"))
+check('jméno fotografa zmizí', first, excerpt("#{first} 📸 Snímek pořídil Karel Novák."))
+check('krátký zbytek není perex', nil, excerpt('Správu aktualizujeme.'))
+check('samé hashtagy nejsou perex', nil, excerpt('#domace #tnlive ' * 8))
+check('perex neopakuje titulek', nil, excerpt(first, "#{first[0, 40]} a dál"))
+check('dlouhý text skončí celou větou', "#{first} #{second}", excerpt("#{first} #{second} #{'Dál pokračuje jen samá vata ' * 8}"))
+check('uříznutý konec se vynechá', first, excerpt("#{first} Šéf hasičů, který v únoru vydal…"))
+check('výpustka za hotovou větou zmizí', first, excerpt("#{first}…"))
+endless = excerpt('Dál pokračuje jen samá vata, ' * 12)
+check('bez celé věty se zkrátí na slovo', [true, true, false], [endless.length <= 250, endless.end_with?('…'), endless.end_with?(',…')])
+check('zkratka větu nekončí', true, excerpt("#{'Obce kolem řeky čekají na pomoc a chtějí peníze ' * 2}např. Zeleňák #{'a dál samá vata ' * 12}").length > 200)
+
+outlets = %w[novinkycz idnescz denikcz echo24cz aktualnecz forum24 dennikn]
+rows = outlets.each_with_index.map { |u, i| row(u, 5 - (i * 0.1), u == 'idnescz' ? BRIDGE : "#{BRIDGE}\n#{first}") }
+event = collect(noise + rows + [row('pravdask', 4, "#{BRIDGE}\n#{first}")])[0]['stories'].first['e'].first
+check('velká událost má perex u zpráv, které ho mají', [first, nil], event['p'].first(2).map { |p| p['x'] })
+check('náhradní perex je v každém jazyce', { 'cs' => ['cs', first], 'sk' => ['sk', first] },
+      event['s'].transform_values { |i| event['p'][i].values_at('l', 'x') })
+event = collect(noise + rows)[0]['stories'].first['e'].first
+check('pod 8 vydavateli perex není', [false, false], [event.key?('s'), event['p'].any? { |p| p.key?('x') }])
+
 puts '--- Oblasti ---'
 T = Catalog::Radar::Topics
 { 'https://www.idnes.cz/zpravy/zahranicni/clanek-x' => 'news',

@@ -2,6 +2,7 @@
 
 require_relative '../../support/loggable'
 require_relative 'clusterer'
+require_relative 'excerpt'
 require_relative 'latest'
 require_relative 'topics'
 
@@ -124,7 +125,7 @@ module Catalog
       end
 
       # Klíče jsou krátké, soubor se stahuje do prohlížeče: n = titulek, l = jazyk,
-      # r = nejnovější vývoj podle období, p = zprávy, u = účet, v = vydavatel, t = čas, f = oblast, e = události.
+      # r = nejnovější vývoj podle období, p = zprávy, x = perex, s = zprávy s náhradním perexem podle jazyka, u = účet, v = vydavatel, t = čas, f = oblast, e = události.
       def build_story(events)
         since = @now - (WINDOW_DAYS * 86_400)
         events = events.map { |event| event.merge(headline: headline(event)) }
@@ -133,7 +134,7 @@ module Catalog
           next if posts.empty?
 
           headline = event[:headline]
-          { n: display_title(headline[:title]), l: headline[:language], url: headline[:url], p: posts.map { |p| compact(p) } }
+          { n: display_title(headline[:title]), l: headline[:language], url: headline[:url], p: posts.map { |p| compact(p) } }.merge(excerpts(posts, event[:centroid]))
         end
         posts = kept.flat_map { |e| e[:p] }
         publishers = posts.map { |p| p[:v] }.uniq.size
@@ -148,6 +149,13 @@ module Catalog
           post = Latest.find(events, @now - (days * 86_400), skip: POOR_TITLE)
           [days, compact(post.merge(title: Latest.whole_sentence(post[:title])))] if post
         end.to_h
+      end
+
+      # Perex mají jen velké události, na jiné Radbot neodkazuje a soubor by zbytečně rostl.
+      def excerpts(posts, centroid)
+        return {} if posts.map { |p| p[:publisher] }.uniq.size < Excerpt::PUBLISHERS
+
+        { p: posts.map { |p| compact(p).merge({ x: Excerpt.text(p) }.compact) }, s: Excerpt.best(posts, centroid) }
       end
 
       def compact(post)
