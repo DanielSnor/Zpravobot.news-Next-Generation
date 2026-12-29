@@ -119,9 +119,9 @@ check('slovenská událost má slovenský', 'https://web8.example/a', picked { |
 own = ['Starosta přerušil dovolenou', 'Kraj svolal krizový štáb', 'Řeka tu stoupá od rána', 'Silničáři chystají objížďku přes les',
        'Svědek popsal děsivý rachot', 'Historie jedné dřevěné lávky'].map { |t| "#{t} kvůli neštěstí" }
 check('okrajový článek ve správném jazyce nevyhraje', TITLE, chosen(*own) { |posts| slovak.(posts, %w[web6 web7 web8 web9]) }['title'])
-cardless = %w[www.novinky.cz www.sport.cz www.seznamzpravy.cz dennikn.sk]
-check('web bez náhledové karty se nevybere', 'https://web5.example/a',
-      picked { |posts| posts.last(4).zip(cardless) { |p, host| p['url'] = "https://#{host}/clanek/#{p['u']}" } })
+cardless = %w[www.novinky.cz www.sport.cz www.seznamzpravy.cz dennikn.sk www.irozhlas.cz news.refresher.cz hrot24.cz domov.sme.sk]
+check('web bez náhledové karty se nevybere', 'https://web1.example/a',
+      picked { |posts| posts.last(8).zip(cardless) { |p, host| p['url'] = "https://#{host}/clanek/#{p['u']}" } })
 check('když jiný není, vybere se i ten', true, picked { |posts| posts.each { |p| p['url'] = "https://www.novinky.cz/clanek/#{p['u']}" } }.include?('novinky.cz'))
 check('agenturní město se vynechá', TITLE, chosen(*(["Praha - #{TITLE}"] * 10))['title'])
 check('ani výpustka za hotovou větou', "#{TITLE}.", chosen(*(["#{TITLE}. …"] * 10))['title'])

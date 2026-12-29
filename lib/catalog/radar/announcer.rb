@@ -31,8 +31,8 @@ module Catalog
 
       POOR_TITLE = /\A(ONLINE|ANKETA|AKTUÁLNĚ|PS:|Sledujte|ŽIVĚ|SMUTNÁ)|naživo|živý přenos|[:?…]\s*\z|\.\.\.\s*\z/i
       SOCIAL     = %r{//([\w-]+\.)*(twitter|x|facebook|bsky|instagram|threads|youtube)\.(com|app|net)/|//youtu\.be/}
-      # Weby, ze kterých Mastodon náhledovou kartu nezíská (změřeno 30. 12. 2026: 0 z 1500 příspěvků)
-      NO_CARD    = %r{//([\w-]+\.)*(novinky|sport|seznamzpravy)\.cz/|//([\w-]+\.)*dennikn\.sk/}
+      # Weby, ze kterých Mastodon náhledovou kartu neudělá (stav 30. 12. 2026)
+      NO_CARD    = %r{//([\w-]+\.)*(novinky|sport|seznamzpravy|irozhlas|refresher|hrot24)\.cz/|//([\w-]+\.)*(dennikn|sme|refresher)\.sk/}
       CARDLESS   = 0.25           # srážka za chybějící kartu
       NICER      = { 'novinkycz' => 'Novinky.cz', 'ceskenoviny_cz' => 'ČeskéNoviny.cz', 'e15news' => 'e15',
                      'Minuta N' => 'Deník N', 'Minúta po minúte' => 'Denník N' }.freeze
