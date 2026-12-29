@@ -27,7 +27,7 @@ module Catalog
       BESIDE            = 0.4   # slovo stojící vedle v takovém podílu zpráv je táž věc (Tel Aviv)
       STRONG_NAME_BONUS = 0.3
       WEAK_NAME_BONUS   = 0.1
-      STRONG_NAME_FROM  = 5          # jméno ve víc událostech = nosné jméno kauzy
+      STRONG_NAME_FROM  = 8          # jméno ve víc událostech = nosné jméno kauzy
       NAME_SHARE        = 0.45
 
       # Jména, která jsou ve zprávách pořád, a křestní jména nic nespojují

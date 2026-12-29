@@ -126,23 +126,28 @@ other = wave(users, 3, 'Jeskyňáři objevili pod Pálavou podzemní jezero s ne
 sequels = ['Trosky mostu Zeleňák odklidí jeřáb, silničáři slibují náhradní lávku',
            'Starosta kvůli tragédii na mostě Zeleňák rezignoval, radní hledají nástupce',
            'Vyšetřovatelé viní z pádu mostu Zeleňák korozi lan, znalec varoval předem',
-           'Ministr dopravy přislíbil u mostu Zeleňák peníze, opozice žádá audit']
+           'Ministr dopravy přislíbil u mostu Zeleňák peníze, opozice žádá audit',
+           'Kameraman natočil dronem Zeleňák z výšky, záběry obletěly internet',
+           'Pojišťovna vyplatí rodinám Zeleňák odškodné do Velikonoc',
+           'Potápěči vytáhli pod troskami Zeleňák nákladní vůz s dřevem',
+           'Architekti kreslí nový Zeleňák, soutěž vypíše krajský úřad']
 start = wave(users, 20, BRIDGE)
 check('jméno ve dvou událostech samo nespojuje', [1, 1, 1],
       events_of(collect(noise + start + wave(users, 16, sequels[0]) + other)[0]))
-all = sequels.each_with_index.flat_map { |text, i| wave(users, 16 - (i * 3), text) }
-check('jméno v pěti událostech spojí kauzu, cizí věc zůstane stranou', [1, 5], events_of(collect(noise + start + all + other)[0]))
+after = ->(count) { sequels.first(count).each_with_index.flat_map { |text, i| wave(users, 17 - (i * 2), text) } }
+check('jméno v osmi událostech spojí kauzu, cizí věc zůstane stranou', [1, 8], events_of(collect(noise + start + after[7] + other)[0]))
+check('jméno v sedmi událostech ještě ne', [1] * 8, events_of(collect(noise + start + after[6] + other)[0]))
 again = wave(users, 90, BRIDGE) + wave(users, 1, BRIDGE)
 check('stejná věc se spojí i po dvou dnech ticha', [2], events_of(collect(noise + again)[0]))
 check('po pěti dnech už ne', [1, 1], events_of(collect(noise + wave(users, 150, BRIDGE) + wave(users, 1, BRIDGE))[0]))
-late = sequels.each_with_index.flat_map { |text, i| wave(users, 12 - (i * 3), text) }
-check('po dvou dnech ticha samotné jméno nestačí', [1, 4], events_of(collect(noise + wave(users, 90, BRIDGE) + late)[0]))
+check('po dvou dnech ticha samotné jméno nestačí', [1, 8], events_of(collect(noise + wave(users, 90, BRIDGE) + after[8])[0]))
 
 daily = ['Premiér Babiš podepsal smlouvu na nové vrtulníky pro záchranáře', 'Důchodci kritizují návrh, který Babiš poslal sněmovně',
          'Na dálnici u Humpolce uvázla kolona, kterou projížděl Babiš', 'Zemědělci přivezli Babiš dostal od nich koš jablek',
-         'Koncert filharmonie navštívil Babiš s norským velvyslancem']
-check('jméno, které je ve zprávách pořád, kauzy nespojuje', [1] * 5,
-      events_of(collect(noise + daily.each_with_index.flat_map { |text, i| wave(users, 20 - (i * 4), text) })[0]))
+         'Koncert filharmonie navštívil Babiš s norským velvyslancem', 'Soud zamítl žalobu, kterou podal Babiš na vydavatele knihy',
+         'Fotbalisté Teplic pozvali Babiš slíbil výkop zápasu', 'Archeologům v Mikulčicích přispěl Babiš na vykopávky']
+check('jméno, které je ve zprávách pořád, kauzy nespojuje', [1] * 8,
+      events_of(collect(noise + daily.each_with_index.flat_map { |text, i| wave(users, 20 - (i * 2), text) })[0]))
 
 # Přímo na daných podobnostech: 0,3 stačí do 48 hodin, potom až 0,4 a společné jméno nepřidá nic
 def linked(similarity, silence_hours, names = [])
