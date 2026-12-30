@@ -18,7 +18,7 @@ module Catalog
     #   Catalog::Titulka::Page.new(radar_data, records, catalog_url: url).write('tmp/catalog/titulka')
     class Page
       TEMPLATE_DIR = File.expand_path('../templates', __dir__)
-      FILES = %w[titulka.css karta.png archiv.html index.html].freeze # stránka až po souborech, na které odkazuje
+      FILES = %w[titulka.css karta.png favicon.png ikona.png archiv.html index.html].freeze # stránka až po souborech, na které odkazuje
 
       AREA_NAMES = { 'news' => 'Zprávy', 'business' => 'Byznys', 'sport' => 'Sport', 'culture' => 'Kultura',
                      'science_tech' => 'Věda a technika', 'lifestyle' => 'Životní styl' }.freeze
@@ -45,7 +45,8 @@ module Catalog
         old = archive_html
         FileUtils.mkdir_p(dir)
         File.write(File.join(dir, 'titulka.css'), css)
-        FileUtils.cp(File.join(TEMPLATE_DIR, 'titulka-karta.png'), File.join(dir, 'karta.png')) # obrázek pro Cards
+        # karta.png je obrázek pro Cards, ikona.png pro plochu telefonu
+        FILES.grep(/png\z/).each { |name| FileUtils.cp(File.join(TEMPLATE_DIR, "titulka-#{name}"), File.join(dir, name)) }
         File.write(File.join(dir, 'archiv.html'), old)
         File.write(File.join(dir, 'index.html'), html)
         FILES

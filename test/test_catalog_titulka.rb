@@ -130,7 +130,9 @@ check('pořadí rubrik v menu', ['Hlavní', 'Zprávy', 'Byznys', 'Věda a techni
 check('jen hlavní rubrika je vidět', %w[hlavni], html.scan(/<main data-page="(\w+)" class="page">/).flatten)
 Dir.mktmpdir do |dir|
   files = page.write("#{dir}/titulka")
-  check('stránka se nahrává až po stylu a archivu', %w[titulka.css karta.png archiv.html index.html], files)
+  check('stránka se nahrává až po stylu a archivu', %w[titulka.css karta.png favicon.png ikona.png archiv.html index.html], files)
+  linked = File.read("#{dir}/titulka/index.html", encoding: 'UTF-8').scan(/<link rel="(?:icon|apple-touch-icon)"[^>]*href="([^"]+)"/).flatten
+  check('ikony ze stránky existují', [%w[favicon.png ikona.png], true], [linked, linked.all? { |f| File.size?("#{dir}/titulka/#{f}") }])
   check('obrázek karty je čtvercový, jinak by ji Mastodon ukázal velkou', [400, 400], File.binread("#{dir}/titulka/karta.png")[16, 8].unpack('N2'))
   written = File.read("#{dir}/titulka/index.html", encoding: 'UTF-8')
   version = Digest::SHA256.file("#{dir}/titulka/titulka.css").hexdigest[0, 8]
@@ -282,7 +284,7 @@ Dir.mktmpdir do |dir|
   data = { generated_at: NOW, stories: [] }
   run = ->(radar, target) { write_titulka(radar, RECORDS, { output: dir, target: target }, 'https://k.example') }
   check('na ostrý web nejde', [[], false], [run.(data, 'prod'), Dir.exist?("#{dir}/titulka")])
-  check('na test ano', %w[titulka/titulka.css titulka/karta.png titulka/archiv.html titulka/index.html], run.(data, 'test'))
+  check('na test ano', %w[titulka/titulka.css titulka/karta.png titulka/favicon.png titulka/ikona.png titulka/archiv.html titulka/index.html], run.(data, 'test'))
   check('bez Radaru nic', [], run.(nil, 'test'))
   check('chyba nezastaví build', [[], true], [run.({ generated_at: NOW }, 'test'), $log.include?('Titulka selhala')])
 end
