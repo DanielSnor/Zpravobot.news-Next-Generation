@@ -193,6 +193,8 @@ Titulek vede na **detail** v téže stránce (`#zprava-<značka článku>`, stej
 
 Údržbot ji hlídá, až když je v `health_monitor.yml` klíč `titulka_url`; vydání starší než 2 hodiny hlásí.
 
+Zkušební provoz pouští `cron_radar_test.sh` z vlastní složky, z ostrého zbnw-ng jen čte. Předlohy ikon a obrázků profilu jsou v `assets/titulka/`: `*.svg` jsou ikony, `pozadi.html` koláž, `tvar.swift` vypíše obrys T a `swift snimek.swift pozadi.html pozadi.png 1500 500` ji vykreslí (jen na Macu, písmo New York jinde není). `profil.rb` nastaví texty a obrázky účtu.
+
 ### Radbot (zkušební provoz)
 
 `bin/radbot.rb` ohlašuje velké události z hotového `radar.json`. Rozhoduje `Radar::Announcer`: jakmile o jedné události během 6 hodin píše 10 vydavatelů, vznikne příspěvek s titulkem, odkazem na článek a jmény dalších vydavatelů, bez obrázku. Článek vybírá podle toho, jak je pro událost typický, s předností pro jazyk události a srážkou pro weby, ze kterých Mastodon neudělá náhledovou kartu (`NO_CARD`). Další velká událost téže kauzy je odpověď pod předchozím příspěvkem, nejdřív po 6 hodinách. Stejně se ohlásí druhá vlna téže události, když hranici po víc než šestihodinové pauze překročí znovu; titulek i odkaz se pak berou jen z nových článků. Mezi 22. a 7. hodinou nepíše, a co nestihne do 3 hodin, už neohlásí.

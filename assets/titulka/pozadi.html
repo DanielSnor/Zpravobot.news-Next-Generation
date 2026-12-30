@@ -1,0 +1,25 @@
+<!doctype html><html lang="cs"><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0}
+body{width:1500px;height:500px;overflow:hidden;background:#d9cbb6;position:relative;font-family:ui-serif,"New York","Times New Roman",serif}
+#k{position:absolute;left:-60px;top:-34px;width:2150px;height:900px;transform-origin:0 0;transform:translateY(40px) rotate(-3deg) scale(.75);display:flex;flex-direction:column;gap:0}
+.r{display:flex;margin-bottom:-7px}
+.c{flex:1 1 auto;padding:11px 16px 13px;color:#6b6457;font-weight:600;line-height:1.06;letter-spacing:-.02em;border:1px solid rgba(62,58,51,.16);margin-right:-5px;text-wrap:balance}
+.c i{display:block;width:34px;height:3px;background:#ff6600;margin-bottom:7px}
+.m{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(1.12);background:#fff7eb;padding:0 22px;box-shadow:0 0 0 1px rgba(62,58,51,.25),0 5px 22px rgba(62,58,51,.35)}
+.m .in{border-top:3px double #3e3a33;border-bottom:3px double #3e3a33;margin:12px 0;padding:14px 0 20px;display:flex;align-items:baseline;gap:20px}
+.m h1{font-size:150px;font-weight:600;letter-spacing:-.035em;line-height:.98;color:#3e3a33;white-space:nowrap}
+.m b{color:#ff6600;font-weight:inherit}.m small{font-size:.5em;letter-spacing:-.02em}
+.m p{font:italic 500 18px ui-serif,"New York","Times New Roman",serif;color:#ff6600;white-space:nowrap}
+</style><body><div id="k"></div><div class="m"><div class="in"><h1>Titulka<b>.</b><small>online</small></h1><p>…&nbsp;jen to hlavní</p></div></div>
+<script>
+const R=[
+[['Vánoční útok na Google. Hackeři ukradli kód umělé inteligence Gemini',30],['Novým trenérem olomoucké Sigmy je Adrián Guľa',24],['Pavel s Babišem se na novoročním obědě sejdou v úterý na Hradě',26],['Kvalitní whisky nebyla léta tak dostupná',34],['Trump mluvil s Putinem, získal dojem, že chce mír',28]],
+[['Závodem v Oberstdorfu odstartuje Turné čtyř můstků',26],['Astronauti úspešne vymenili poškodené čerpadlo ISS',34],['Přihlašování do daňové schránky krátce nefungovalo',22],['Davidová se po roce vrací do Světového poháru',32],['Úrad vlády SR sa stal terčom kybernetického útoku',24]],
+[['Ústavní soud 6. ledna vyhlásí, jak rozhodl o kompetenční žalobě',32],['Dvoubodový Nečas zpečetil gólem výhru Colorada',24],['Seriálový Harry Potter překonal rekord HBO',28],['Rusko a Ukrajina začali výmenu vojnových zajatcov',26],['Dončič dovedl Lakers 40 body k výhře nad Houstonem',30]],
+[['Na Ukrajinu dorazilo šest lokomotiv z ČR',30],['Inteligentné semafory nezvládli predvianočný nápor',24],['Skladba Last Christmas překonala Bohemian Rhapsody',26],['Tenhle večer si zapamatuju, řekl Souček',28],['Velká hvězda opět mění dres. Davis míří do Golden State',34]],
+[['Poslední den regulace: nafta zlevní, benzín naopak mírně zdraží',28],['Turecko sa zbavilo protiraketových systémov S-400',34],['Hokejovou dvacítku čeká souboj o prvenství ve skupině',24],['Jihlava zdolala Vsetín potřetí, tentokrát po nájezdech',30],['Musk, Zuckerberg a Altman vystúpia v Kongrese o AI',26]],
+[['SpaceX hodlá vybudovat na Měsíci internetovou síť Lunarlink',34],['ŘSD hledá provozovatele mýta za pět miliard',26],['České banky čelí kyberútokům',30],['Nizozemská bída. Neprošel ani Van Gerwen',28],['Robert Fico navštívil šou Veľkého moskovského cirkusu',26]],
+[['Vlhová v Gosau útočí na stupne víťazov',30],['Pavel ke Kubě: Osud zemí velikosti ČR závisí na mezinárodním právu',26],['Obránce Vitík bude hostovat v Mönchengladbachu',30],['Netanjahu odmieta uvoľniť oficiálnu rezidenciu',26],['Platby z účtu na účet v České spořitelně jsou nedostupné',28]]];
+[['Na letišti v Arizoně se srazily dva letouny F-16',28],['Další maso se salmonelou v Albertu',30],['Putin telefonoval s kubánskym prezidentom',26],['Policajné prezídium eviduje päť kyberútokov',28],['NBÚ: Kyberbezpečnosť si vyžaduje zvýšenú pozornosť',26],['V Snine sa diskutuje o čínskej investícii',32],['Zelenskyj: Rusko chystá útok',30]].forEach((t,i)=>R[i].push(t));const bg=['#fff7eb','#ffffff','#f6ead7','#fffaf2','#efe1ca'];let n=0;
+document.getElementById('k').innerHTML=R.map((r,i)=>'<div class="r" style="margin-left:'+[0,-46,-14,-70,-28,-54,-8][i]+'px">'+r.map(([t,s],j)=>{n++;const a=((n*37)%11-5)*.22;return `<div class="c" style="width:${s*10.6}px;font-size:${s}px;background:${bg[(n*3+i)%5]};transform:rotate(${a}deg);z-index:${(n*7)%5}">${n%4==1?'<i></i>':''}${t}</div>`}).join('')+'</div>').join('');
+</script></body></html>
