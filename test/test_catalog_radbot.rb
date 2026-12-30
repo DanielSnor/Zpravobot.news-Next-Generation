@@ -121,9 +121,9 @@ if system('which node > /dev/null 2>&1')
   check('stránka počítá stejnou značku', computed, Catalog::Radar::Announcer.mark(address))
 end
 check('značka FNV-1a', 'e40c292c', Catalog::Radar::Announcer.mark('a'))
-check('počet dalších', true, text.include?('a 8 dalších.'))
-check('do pěti „další“', true, run(radar([event('a', 7, NOON)]), NOON, publishers: 7)[0][0]['text'].include?('a 3 další.'))
-check('beze zbytku bez počtu', true, run(radar([event('a', 4, NOON)]), NOON, publishers: 4)[0][0]['text'].match?(/i web\d, web\d, web\d\.$|i Web Nula, web\d, web\d\.$/))
+check('počet dalších', true, text.include?("a\u00A08 dalších."))
+check('do pěti „další“', true, run(radar([event('a', 7, NOON)]), NOON, publishers: 7)[0][0]['text'].include?("a\u00A03 další."))
+check('beze zbytku bez počtu', true, run(radar([event('a', 4, NOON)]), NOON, publishers: 4)[0][0]['text'].match?(/i\u00A0web\d, web\d, web\d\.$|i\u00A0Web Nula, web\d, web\d\.$/))
 check('jméno bez zkratek emoji', true, text.include?('Web Nula'))
 titulka = run(radar([event('a', 12, NOON)]), NOON, story_url: 'https://x.example/titulka/#zprava-')[0][0]['text']
 check('odkaz může vést na detail v Titulce', "https://x.example/titulka/#zprava-#{Catalog::Radar::Announcer.mark(article)}", titulka.lines.last)
@@ -229,11 +229,15 @@ links = text.scan(%r{https?://\S+})
 mark = links[0][/(\h{8})\.html\z/, 1]
 check('jediný odkaz vede na stránku s kartou', ["#{home}z/#{mark}.html"], links)
 check('značka patří článku z titulku', true, with_excerpt['p'].any? { |p| MARK.(p['url']) == mark })
-check('text: titulek, kdo píše, odkaz', [TITLE, '', 'a 9 dalších.'], [*text.lines(chomp: true).first(2), text.lines(chomp: true)[2][/a \d+ .*/]])
-check('první je redakce, od které je titulek', MARK.("https://#{text[/Píše o tom (web\d+|Web Nula),/, 1].sub('Web Nula', 'web0')}.example/a"), mark)
+check('text: titulek, kdo píše, odkaz', [TITLE, '', "a\u00A09 dalších."], [*text.lines(chomp: true).first(2), text.lines(chomp: true)[2][/a\u00A0\d+ .*/]])
+check('první je redakce, od které je titulek', MARK.("https://#{text[/Píše o\u00A0tom (web\d+|Web Nula),/, 1].sub('Web Nula', 'web0')}.example/a"), mark)
 page = $files["zkouska/titulka/z/#{mark}.html"]
 meta = ->(name, html = page) { CGI.unescapeHTML(html[/property="og:#{name}" content="([^"]*)"/, 1]) }
 check('karta', ["Titulka …\u00A0jen to hlavní", 'Co o tom píše 12 redakcí', 'Perex <s> „uvozovkami“ & znaky.', "#{home}karta.png"], %w[site_name title description image].map(&meta))
+short = event('a', 12, NOON, title: 'Trump mluvil s Putinem. „V Kyjevě“ hoří a v USA sněží')
+check('předložka nezůstane na konci řádku', "Trump mluvil s\u00A0Putinem. „V\u00A0Kyjevě“ hoří a\u00A0v\u00A0USA sněží",
+      run(radar([short]), NOON, cards: cards)[0][0]['text'].lines(chomp: true).first)
+check('odstavec po jednopísmenném slově zůstane', "vitamin A\n\nX", Catalog::Radar::Announcer.allocate.send(:no_orphans, "vitamin A\n\nX"))
 check('cizí text je ošetřený', false, page.include?('<s>'))
 check('stránka čtenáře přesune na detail', [true, true], [page.include?("location.replace('../#zprava-#{mark}')"), page.include?(%(<a href="../#zprava-#{mark}">))])
 check('nejdřív nahrát, pak ověřit', %w[POST GET], $requests.map(&:first))

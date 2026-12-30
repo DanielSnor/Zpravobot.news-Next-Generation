@@ -160,7 +160,7 @@ module Catalog
         @cards.publish(card)
         decision
       rescue StandardError => e
-        decision.merge('text' => article_text(posts, source), 'card_failed' => e.message[0, 200])
+        decision.merge('text' => no_orphans(article_text(posts, source)), 'card_failed' => e.message[0, 200])
       end
 
       # Příspěvky se po 7 dnech mažou, stránky s kartou den po nich
@@ -224,7 +224,10 @@ module Catalog
       # Do příspěvku nepatří agenturní „Praha - “ na začátku ani výpustka za hotovou větou
       def title(post) = post['n'].sub(%r{\A\p{Lu}[\p{L}/ ]{2,25} - (?=\p{Lu})}, '').sub(/(?<=[.!?])\s+…\z/, '')
 
-      def text(posts, source) = @cards ? card_text(posts, source) : article_text(posts, source)
+      def text(posts, source) = no_orphans(@cards ? card_text(posts, source) : article_text(posts, source))
+
+      # Jednopísmenné předložky a spojky nezůstanou na konci řádku
+      def no_orphans(text) = text.gsub(/(?<![\p{L}\p{N}.])([KkSsVvZzOoUuAaIi]) (?=\S)/, "\\1\u00A0")
 
       def card_text(posts, source)
         "#{title(source)}\n\n#{also([source, *others(posts, source)], 'Píše o tom')}\n#{@cards.url(self.class.mark(source['url']))}"
