@@ -97,6 +97,7 @@ Tokeny pro zápis na Surfer jsou v `env.sh` (jen na produkci):
 | `SURFER_TOKEN` | prod access token (zápis na katalog.zpravobot.news) |
 | `SURFER_TEST_USERNAME` + `SURFER_TEST_PASSWORD` | přihlášení pro `--upload-test` (starší Surfer: `SURFER_TEST_TOKEN`) |
 | `SURFER_TEST_DIR` | podsložka pro test, když nemá vlastní web. Na adresu ostrého katalogu se bez ní test nenahraje |
+| `TITULKA_URL` + `TITULKA_USERNAME` + `TITULKA_PASSWORD` | vlastní web Titulky. Soubory jdou do jeho kořene, odkaz na katalog vede na ostrý a chyba nahrání nezastaví Radar ani bota. Bez adresy zůstává v podsložce `titulka/` |
 | `SURFER_URL` / `SURFER_TEST_URL` | volitelný env override URL z global.yml |
 
 Token se generuje v **Surfer adminu** (Access Tokens); upload jde přes Surfer HTTP API `PUT /api/files/<path>` (token jako `Authorization: Bearer` i `?access_token=`). Doména a samotná Surfer app žijí v Cloudronu, ne v repu.

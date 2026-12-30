@@ -304,6 +304,20 @@ Dir.mktmpdir('radbot_') do |dir|
   wrong, status = Open3.capture2e('ruby', File.expand_path('../bin/radbot.rb', __dir__), '--catalog', dir, '--out', "#{dir}/out", '--cards')
   check('--cards bez adresy Titulky skončí', [false, true], [status.success?, wrong.include?('--story-url')])
 
+  # Přihlášení ke kartám podle webu, na který míří
+  File.write("#{dir}/cards.rb", <<~RUBY)
+    require 'catalog/titulka/cards'
+    def (Catalog::Titulka::Cards).new(url, user:, password:) = (puts("KARTY \#{url} \#{user} \#{password}"); exit)
+  RUBY
+  login = lambda do |url|
+    env = { 'TITULKA_URL' => 'https://t.example', 'TITULKA_USERNAME' => 'tu', 'TITULKA_PASSWORD' => 'tp',
+            'SURFER_TEST_USERNAME' => 'su', 'SURFER_TEST_PASSWORD' => 'sp' }
+    Open3.capture2e(env, 'ruby', '-I', File.expand_path('../lib', __dir__), '-r', "#{dir}/cards.rb",
+                    File.expand_path('../bin/radbot.rb', __dir__), '--catalog', dir, '--out', "#{dir}/out", '--cards', '--story-url', "#{url}#zprava-").first[/KARTY.*/]
+  end
+  check('Titulka na vlastním webu', 'KARTY https://t.example/ tu tp', login.call('https://t.example/'))
+  check('Titulka v podsložce katalogu', 'KARTY https://k.example/titulka/ su sp', login.call('https://k.example/titulka/'))
+
   # Odesílač nahrazený zápisem do souboru; pásmo tak, aby bylo poledne a test prošel i v noci
   File.write("#{dir}/stub.rb", <<~RUBY)
     require 'catalog/radar/beta_sender'

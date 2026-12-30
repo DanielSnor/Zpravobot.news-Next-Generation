@@ -32,6 +32,8 @@
 #   SURFER_TEST_DIR   podsložka, když test nemá vlastní web; na adresu ostrého katalogu
 #                     se bez ní test nahrát nedá
 #   SURFER_URL / SURFER_TEST_URL   volitelný env override URL z global.yml
+#   TITULKA_URL + TITULKA_USERNAME + TITULKA_PASSWORD   vlastní web Titulky; bez adresy zůstává
+#                     v podsložce katalogu (titulka/)
 #
 # Mastodon DB (pro posts.json) — ve stejné DB jako katalog (public schéma), takže
 # se použije sdílené CLOUDRON_POSTGRESQL_URL spojení. Volitelné overridy:
@@ -160,6 +162,26 @@ rescue StandardError => e
   []
 end
 
+# Titulka na vlastním webu, soubory jdou do jeho kořene. Stránka je poslední: když se cestou
+# něco nenahraje, zůstane na webu celé předchozí vydání. Katalog ani bota chyba nezastaví.
+# @param files [Array<String>] výsledek write_titulka
+# @return [Boolean] jestli vyšlo nové vydání
+def upload_titulka(files, dir, env)
+  url, user, password = env.values_at('TITULKA_URL', 'TITULKA_USERNAME', 'TITULKA_PASSWORD').map(&:to_s)
+  raise 'chybí TITULKA_USERNAME nebo TITULKA_PASSWORD' if user.empty? || password.empty?
+
+  files.each do |name|
+    remote = name.delete_prefix('titulka/')
+    code, message = put_file(url.chomp('/'), { user: user, password: password }, File.join(dir, name), remote)
+    raise "#{remote}: HTTP #{code} #{message}" unless (200..299).cover?(code)
+  end
+  log "  ✓ Titulka (#{files.size} souborů) → #{url}"
+  true
+rescue StandardError => e
+  log "  ⚠️  Titulka se nenahrála (#{e.message}), na webu zůstává předchozí vydání"
+  false
+end
+
 def write_json(dir, name, data)
   path = File.join(dir, name)
   File.write(path, JSON.generate(data))
@@ -207,6 +229,9 @@ if options[:target] == 'test' && surfer_dir.empty? && prod_urls.include?(catalog
   die "Test míří na ostrý katalog #{catalog_url} a chybí SURFER_TEST_DIR. Nic se nenahrává.", code: 2
 end
 catalog_url = "#{catalog_url}/#{surfer_dir}" unless surfer_dir.empty?
+# Titulka s vlastním webem odkazuje na ostrý katalog, ne na zkušební
+own_titulka = !ENV['TITULKA_URL'].to_s.empty?
+titulka_catalog = own_titulka ? infra[:catalog_prod_url] : catalog_url
 log "Config: #{config_dir} | Instance: #{instance} | Katalog: #{catalog_url}"
 
 if options[:upload_only]
@@ -262,7 +287,7 @@ if options[:posts_only] || options[:radar_only]
     write_json(options[:output], name, data)
     fresh_data << name
   end
-  fresh_data.concat(write_titulka(radar_data, records, options, catalog_url))
+  fresh_data.concat(write_titulka(radar_data, records, options, titulka_catalog))
 else
   # ============================================================
   # Step 2 — Aggregate
@@ -312,7 +337,7 @@ else
     write_json(options[:output], 'radar.json', radar_data)
     fresh_data << 'radar.json'
   end
-  fresh_data.concat(write_titulka(radar_data, records, options, catalog_url))
+  fresh_data.concat(write_titulka(radar_data, records, options, titulka_catalog))
 end
 end # if web_only / else (DB build)
 
@@ -394,6 +419,11 @@ def put_file(base, auth, file_path, remote_name)
 end
 
 failures = []
+
+if own_titulka
+  titulka_files, fresh_data = fresh_data.partition { |name| name.start_with?('titulka/') }
+  upload_titulka(titulka_files, options[:output], ENV) if titulka_files.any?
+end
 
 # --posts-only a --radar-only nahrávají jen čerstvá data (rychlý častý cron). Jinak vše;
 # posts.json se přidá za data.json, jen když vznikl (lazy-fetch ve frontendu).

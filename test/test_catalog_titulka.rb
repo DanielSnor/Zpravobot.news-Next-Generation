@@ -285,6 +285,26 @@ Dir.mktmpdir do |dir|
   check('chyba nezastaví build', [[], true], [run.({ generated_at: NOW }, 'test'), $log.include?('Titulka selhala')])
 end
 
+puts "\n--- Vlastní web ---"
+eval(source[/^def upload_titulka.*?^end/m]) # rubocop:disable Security/Eval
+$put = []
+$codes = {}
+def put_file(base, auth, path, remote)
+  $put << [base, auth, path, remote]
+  [$codes.fetch(remote, 201), 'x']
+end
+env = { 'TITULKA_URL' => 'https://t.example/', 'TITULKA_USERNAME' => 'u', 'TITULKA_PASSWORD' => 'p', 'SURFER_TEST_PASSWORD' => 'cizi' }
+files = %w[titulka/titulka.css titulka/karta.png titulka/archiv.html titulka/index.html]
+check('nahraje se', true, upload_titulka(files, '/build', env))
+check('do kořene, stránka poslední', %w[titulka.css karta.png archiv.html index.html], $put.map(&:last))
+check('vlastním přihlášením', [['https://t.example', { user: 'u', password: 'p' }, '/build/titulka/titulka.css']], $put.map { |p| p.first(3) }.first(1))
+$put = []
+$codes = { 'archiv.html' => 401 }
+check('po chybě se stránka nevymění', [false, %w[titulka.css karta.png archiv.html]], [upload_titulka(files, '/build', env), $put.map(&:last)])
+check('chyba je v logu', true, $log.include?('archiv.html: HTTP 401'))
+$put = []
+check('bez hesla se nenahrává nic', [false, []], [upload_titulka(files, '/build', env.merge('TITULKA_PASSWORD' => '')), $put])
+
 puts "\n--- Údržbot ---"
 def config(**values) = HealthConfig.new.tap { |c| c.instance_variable_get(:@config).merge!(values) }
 $age = 0

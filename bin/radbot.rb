@@ -11,7 +11,8 @@
 #   ruby bin/radbot.rb --catalog tmp/catalog --out logs/radbot          # jen zápis
 #   ruby bin/radbot.rb --send --story-url https://…/2905-test/titulka/#zprava-
 #   … --cards                          karta z Titulky místo z článku; --story-url musí vést na Titulku,
-#                                      nahrává se přes SURFER_TEST_USERNAME + SURFER_TEST_PASSWORD
+#                                      nahrává se přes TITULKA_USERNAME + TITULKA_PASSWORD, když míří
+#                                      na TITULKA_URL, jinak přes SURFER_TEST_USERNAME + SURFER_TEST_PASSWORD
 #     logs/radbot/stav.json          co už bylo ohlášeno
 #     logs/radbot/<varianta>.jsonl   jedno rozhodnutí na řádek
 
@@ -59,8 +60,9 @@ end
 
 if options[:cards]
   titulka, story = options[:story_url].split('#')
-  abort '--cards potřebuje --story-url s adresou Titulky (…/titulka/#zprava-)' unless story == 'zprava-' && titulka.end_with?('/titulka/')
-  cards = Catalog::Titulka::Cards.new(titulka, user: ENV['SURFER_TEST_USERNAME'], password: ENV['SURFER_TEST_PASSWORD'])
+  abort '--cards potřebuje --story-url s adresou Titulky (…/#zprava-)' unless story == 'zprava-' && titulka.end_with?('/')
+  own = titulka == "#{ENV['TITULKA_URL'].to_s.chomp('/')}/" ? 'TITULKA' : 'SURFER_TEST' # heslo jednoho webu nesmí na druhý
+  cards = Catalog::Titulka::Cards.new(titulka, user: ENV["#{own}_USERNAME"], password: ENV["#{own}_PASSWORD"])
 end
 sender = options[:send] ? Catalog::Radar::BetaSender.from_config : nil
 
