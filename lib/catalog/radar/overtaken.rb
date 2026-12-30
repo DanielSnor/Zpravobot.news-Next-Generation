@@ -2,6 +2,7 @@
 
 require_relative 'clusterer'
 require_relative 'language'
+require_relative 'words'
 
 module Catalog
   module Radar
@@ -23,6 +24,8 @@ module Catalog
         pátr(?:á|ají|ajú)|podepíše|podpíše|rozhodn(?:e|ou|ú)|vystoupí|vystúpi|vyhlásí|přiletí|priletí|odletí|pojede|
         pocestuje|setká|stretne|setkat|stretnúť|bude|budou|budú|zítra|zajtra
       )(?!\p{L})/xi
+      # Co má přijít až za týdny, to za pár hodin nic nepředběhne
+      LATER = /(?<!\p{L})(?:příští(?:ho|m|ch)?|budúc\p{L}*|najbližš\p{L}*|nejbližš\p{L}*)\s+(?:týd|týž|měs|mes|rok|roc)/i
       # Výklad, otázka a useknutá věta neřeknou, co se stalo
       COMMENT = /(?:\A|:\s)(?:Jak|Čím|Proč|Co|Kdo|Ako|Prečo|Čo|Kto)\s|\ACelý článok|[?…]\s*\z/
 
@@ -33,18 +36,22 @@ module Catalog
       # @param skip [Regexp] titulky, které se nehodí (přenosy, ankety)
       # @return [Hash, nil] { post: zpráva s novějším titulkem, posts: nové zprávy }
       def find(posts, headline, skip:)
-        return unless headline[:title].match?(UNFINISHED)
+        return if !headline[:title].match?(UNFINISHED) || headline[:title].match?(LATER)
 
         newer = posts.select { |p| p[:t] - headline[:t] >= GAP }
         last = newer.map { |p| p[:t] }.max
         newer = newer.select { |p| p[:t] > last - FRESH }
         return if newer.map { |p| p[:publisher] }.uniq.size < PUBLISHERS
 
-        found = newer.select { |p| tells?(p[:title], skip) && confirmed?(p, newer) }
+        words = title_words(headline)
+        found = newer.select { |p| tells?(p[:title], skip) && title_words(p).intersect?(words) && confirmed?(p, newer) }
         main = Language.main(posts.map { |p| p.values_at(:publisher, :language) })
         post = found.max_by { |p| score(p, newer, main) }
         post && { post: post, posts: newer }
       end
+
+      # Aspoň jedno společné slovo: podobnost celých textů okrajový článek téže události nepozná
+      def title_words(post) = Words.weights(post[:title], '').keys
 
       def tells?(title, skip)
         title.length <= LENGTH && [skip, COMMENT, UNFINISHED].none? { |pattern| title.match?(pattern) }

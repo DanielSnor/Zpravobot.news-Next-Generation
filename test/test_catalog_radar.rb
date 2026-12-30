@@ -255,6 +255,10 @@ check('nedokončený se nenahradí nedokončeným', nil, renewed.(fresh.(3, 'Pá
 ['Jak kapitán Zeleňák na Bystřičce zemřel', 'Nehoda na Bystřičce: Co víme o smrti kapitána', 'Zemřel kapitán Zeleňák?', "ONLINE #{dead}"].each do |title|
   check("nenahradí ho „#{title}“", nil, renewed.(fresh.(3, title)))
 end
+check('titulek beze slova společného s původním ho nenahradí', nil, renewed.(fresh.(3, 'Rybáři v šoku, tohle nepamatují')))
+['Kapitán Zeleňák začne od příštího roku učit', 'Kapitán Zeleňák sa v najbližších týždňoch rozhodne'].each do |title|
+  check("vzdálenou budoucnost nic nepředběhne: #{title}", nil, renewed.(fresh.(3), past.merge(title: title)))
+end
 alone = fresh.(3).each_with_index.map { |p, i| p.merge(vec: { "x#{i}": 1.0 }) }
 check('novou zprávu musí mít i jiný vydavatel', nil, renewed.(alone))
 ago = fresh.(3, 'Kapitána Zeleňáka našli živého', hour: 5) + fresh.(3, hour: 20)
