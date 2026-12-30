@@ -9,8 +9,10 @@ ENV['TZ'] = 'Europe/Prague'
 $LOAD_PATH.unshift File.expand_path('../lib', __dir__)
 require 'json'
 require 'open3'
+require 'socket'
 require 'tmpdir'
 require 'catalog/radar/announcer'
+require 'catalog/titulka/cards'
 require 'catalog/radar/beta_sender'
 
 $failures = 0
@@ -188,6 +190,103 @@ rescue RuntimeError => e
 end
 check('přes jiný účet neodešle', [true, []], [refused.include?('zpravobot'), other.calls])
 
+puts '--- Karta z Titulky ---'
+# Web, který drží nahrané soubory. $broken: :upload = odmítne nahrání, :page = stránku neukáže, :old = ukáže starou
+$files = {}
+$requests = []
+$broken = nil
+web = TCPServer.new('127.0.0.1', 0)
+Thread.new do
+  loop do
+    client = web.accept
+    method, path = client.gets.split
+    headers = {}
+    while (line = client.gets.strip) != ''
+      key, value = line.split(': ', 2)
+      headers[key.downcase] = value
+    end
+    body = client.read(headers['content-length'].to_i).to_s.force_encoding('UTF-8')
+    $requests << [method, path, headers['authorization']]
+    file = path[%r{\A/api/files/([^?]+)}, 1]
+    code, answer = case method
+                   when 'POST' then $broken == :upload ? [401, ''] : ($files[file] = body[/\r\n\r\n(.*)\r\n--/m, 1]; [201, ''])
+                   when 'DELETE' then $broken == :upload ? [500, ''] : [$files.delete(file) ? 200 : 404, '']
+                   when 'GET' then $broken == :old ? [200, 'stará verze'] : ($files[path.delete_prefix('/')] && $broken != :page ? [200, $files[path.delete_prefix('/')]] : [404, ''])
+                   end
+    client.write "HTTP/1.1 #{code} X\r\nContent-Length: #{answer.bytesize}\r\nConnection: close\r\n\r\n#{answer}"
+    client.close
+  end
+end
+home = "http://127.0.0.1:#{web.addr[1]}/zkouska/titulka/"
+cards = Catalog::Titulka::Cards.new(home, user: 'jmeno', password: 'heslo')
+MARK = ->(url) { Catalog::Radar::Announcer.mark(url) }
+sent.clear
+with_excerpt = event('a', 12, NOON)
+with_excerpt['p'][2]['x'] = 'Perex <s> „uvozovkami“ & znaky.'
+found, state = run(radar([with_excerpt]), NOON, sender: sender, cards: cards)
+text = sent[0][0]
+links = text.scan(%r{https?://\S+})
+mark = links[0][/(\h{8})\.html\z/, 1]
+check('jediný odkaz vede na stránku s kartou', ["#{home}z/#{mark}.html"], links)
+check('značka patří článku z titulku', true, with_excerpt['p'].any? { |p| MARK.(p['url']) == mark })
+check('text: titulek, kdo píše, odkaz', [TITLE, '', 'a 9 dalších.'], [*text.lines(chomp: true).first(2), text.lines(chomp: true)[2][/a \d+ .*/]])
+check('první je redakce, od které je titulek', MARK.("https://#{text[/Píšou o tom (web\d+|Web Nula),/, 1].sub('Web Nula', 'web0')}.example/a"), mark)
+page = $files["zkouska/titulka/z/#{mark}.html"]
+meta = ->(name, html = page) { CGI.unescapeHTML(html[/property="og:#{name}" content="([^"]*)"/, 1]) }
+check('karta', ['Titulka', 'Co o tom píše 12 redakcí', 'Perex <s> „uvozovkami“ & znaky.', "#{home}karta.png"], %w[site_name title description image].map(&meta))
+check('cizí text je ošetřený', false, page.include?('<s>'))
+check('stránka čtenáře přesune na detail', [true, true], [page.include?("location.replace('../#zprava-#{mark}')"), page.include?(%(<a href="../#zprava-#{mark}">))])
+check('nejdřív nahrát, pak ověřit', %w[POST GET], $requests.map(&:first))
+check('heslo jen k nahrání', ["Basic #{['jmeno:heslo'].pack('m0')}", nil], $requests.map(&:last))
+check('karta se povedla', nil, found[0]['card_failed'])
+card = ->(posts, source = posts[0]) { cards.card(source, posts) }
+check('čtyři redakce', 'Co o tom píšou 4 redakce', meta.('title', cards.render(card.(with_excerpt['p'].first(4)))))
+check('bez perexu obecná věta', Catalog::Titulka::Cards::DEFAULT, meta.('description', cards.render(card.(event('a', 4, NOON)['p']))))
+mixed = event('a', 4, NOON)['p']
+mixed[1]['x'] = 'Český perex'
+mixed[3].merge!('l' => 'sk', 'x' => 'Slovenský perex')
+check('perex radši v jazyce titulku', 'Český perex', card.(mixed)[:excerpt])
+check('a nejradši z téhož článku', 'Slovenský perex', card.(mixed, mixed[3])[:excerpt])
+odd_title = event('a', 10, NOON, title: "Praha - #{TITLE}")
+run(radar([odd_title]), NOON, sender: sender, cards: cards)
+check('stránka má stejný titulek jako příspěvek', true, $files.values.last.include?("<title>#{TITLE} · Titulka"))
+$files.delete($files.keys.last) if $files.size > 1
+stale = event('a', 4, NOON, gap: 50)['p']
+stale[0]['x'] = 'Teprve se to stane.'
+check('perex o víc než 2 hodiny starší se nepoužije', [nil, 'Teprve se to stane.'], [card.(stale, stale[3])[:excerpt], card.(stale, stale[2])[:excerpt]])
+%i[upload page old].each do |kind|
+  $broken = kind
+  sent.clear
+  found, broken_state = run(radar([with_excerpt]), NOON, sender: sender, cards: cards)
+  check("když karta nevyjde (#{kind}), odejde odkaz na článek", [1, true, true],
+        [sent.size, sent[0][0].scan(%r{https?://\S+})[0].include?('.example/a'), !found[0]['card_failed'].nil?])
+  check("i nepovedená stránka se časem smaže (#{kind})", 1, broken_state['cards'].size)
+end
+$broken = nil
+$requests.clear
+dry, = run(radar([with_excerpt]), NOON, cards: cards)
+check('nanečisto se nic nenahrává, ale text je s kartou', [[], true], [$requests, dry[0]['text'].include?("#{home}z/")])
+_, kept = run(radar, NOON + (7 * 24 * HOUR), state, sender: sender, cards: cards)
+check('po 7 dnech stránka zůstává', [1, 1], [kept['cards'].size, $files.size])
+$broken = :upload
+_, stuck = run(radar, NOON + (9 * 24 * HOUR), state, sender: sender, cards: cards)
+check('nepovedené mazání se zkusí příště', 1, stuck['cards'].size)
+$broken = nil
+_, clean = run(radar, NOON + (9 * 24 * HOUR), stuck, sender: sender, cards: cards)
+check('po 8 dnech se smaže', [{}, {}], [clean['cards'], $files])
+_, gone = run(radar, NOON + (9 * 24 * HOUR), stuck, sender: sender, cards: cards)
+check('už smazaná nevadí', {}, gone['cards'])
+refused = begin
+  cards.remove('../index')
+rescue ArgumentError
+  'odmítnuto'
+end
+check('mazat jde jen stránka s kartou', 'odmítnuto', refused)
+novinky = event('a', 10, NOON)
+novinky['p'].last['url'] = 'https://www.novinky.cz/clanek/1'
+check('bez karty se web bez náhledu nevybere, s kartou nevadí', [false, true],
+      [{}, { cards: cards }].map { |o| run(radar([novinky]), NOON, **o)[1]['done'][0]['publisher'] == 'web9' })
+
 puts '--- Skript ---'
 Dir.mktmpdir('radbot_') do |dir|
   now = Time.now
@@ -201,6 +300,9 @@ Dir.mktmpdir('radbot_') do |dir|
   output, status = script.call(now.to_i)
   check('bez --send projde i bez tokenu', [true, 2], [status.success?, output.lines.size])
   check('stav je pro obě varianty', %w[10-za-6h 8-za-24h], JSON.parse(File.read("#{dir}/out/stav.json")).keys)
+
+  wrong, status = Open3.capture2e('ruby', File.expand_path('../bin/radbot.rb', __dir__), '--catalog', dir, '--out', "#{dir}/out", '--cards')
+  check('--cards bez adresy Titulky skončí', [false, true], [status.success?, wrong.include?('--story-url')])
 
   # Odesílač nahrazený zápisem do souboru; pásmo tak, aby bylo poledne a test prošel i v noci
   File.write("#{dir}/stub.rb", <<~RUBY)

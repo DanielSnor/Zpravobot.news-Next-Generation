@@ -10,6 +10,8 @@
 # Usage:
 #   ruby bin/radbot.rb --catalog tmp/catalog --out logs/radbot          # jen zápis
 #   ruby bin/radbot.rb --send --story-url https://…/2905-test/titulka/#zprava-
+#   … --cards                          karta z Titulky místo z článku; --story-url musí vést na Titulku,
+#                                      nahrává se přes SURFER_TEST_USERNAME + SURFER_TEST_PASSWORD
 #     logs/radbot/stav.json          co už bylo ohlášeno
 #     logs/radbot/<varianta>.jsonl   jedno rozhodnutí na řádek
 
@@ -20,6 +22,7 @@ require 'optparse'
 require 'time'
 require 'catalog/radar/announcer'
 require 'catalog/radar/beta_sender'
+require 'catalog/titulka/cards'
 
 VARIANTS = {
   '10-za-6h' => { publishers: 10, hours: 6 },   # schválená podoba
@@ -27,11 +30,12 @@ VARIANTS = {
 }.freeze
 MAX_AGE = 2 * 3600 # starší radar.json = build selhal, nerozhodovat z něj
 
-options = { catalog: 'tmp/catalog', out: 'logs/radbot', story_url: Catalog::Radar::Announcer::STORY_URL, send: false }
+options = { catalog: 'tmp/catalog', out: 'logs/radbot', story_url: Catalog::Radar::Announcer::STORY_URL, send: false, cards: false }
 OptionParser.new do |o|
   o.on('--catalog DIR', 'Složka s radar.json a data.json') { |v| options[:catalog] = v }
   o.on('--out DIR', 'Kam zapisovat rozhodnutí a stav') { |v| options[:out] = v }
   o.on('--story-url URL', 'Začátek odkazu na kauzu, přidá se značka článku') { |v| options[:story_url] = v }
+  o.on('--cards', 'Karta příspěvku z Titulky') { options[:cards] = true }
   o.on('--send', 'Odesílat přes @betabot, jen pro sledující') { options[:send] = true }
 end.parse!
 
@@ -53,14 +57,19 @@ save = lambda do
   File.rename("#{state_path}.tmp", state_path)
 end
 
+if options[:cards]
+  titulka, story = options[:story_url].split('#')
+  abort '--cards potřebuje --story-url s adresou Titulky (…/titulka/#zprava-)' unless story == 'zprava-' && titulka.end_with?('/titulka/')
+  cards = Catalog::Titulka::Cards.new(titulka, user: ENV['SURFER_TEST_USERNAME'], password: ENV['SURFER_TEST_PASSWORD'])
+end
 sender = options[:send] ? Catalog::Radar::BetaSender.from_config : nil
 
 VARIANTS.each_with_index do |(variant, limits), i|
   announcer = Catalog::Radar::Announcer.new(radar: radar, names: names, state: state[variant] || {}, now: now,
-                                            story_url: options[:story_url], sender: i.zero? ? sender : nil, **limits)
+                                            story_url: options[:story_url], sender: i.zero? ? sender : nil, cards: cards, **limits)
   found = announcer.call
   state[variant] = announcer.state
   save.call
   File.open(File.join(options[:out], "#{variant}.jsonl"), 'a') { |f| found.each { |d| f.puts JSON.generate(d) } }
-  puts "[#{now.strftime('%F %T')}] #{variant}: #{found.map { |d| d['what'] }.tally.map { |k, n| "#{k} #{n}" }.join(', ').then { |s| s.empty? ? 'nic' : s }}"
+  puts "[#{now.strftime('%F %T')}] #{variant}: #{found.map { |d| d['card_failed'] ? "#{d['what']} bez karty" : d['what'] }.tally.map { |k, n| "#{k} #{n}" }.join(', ').then { |s| s.empty? ? 'nic' : s }}"
 end

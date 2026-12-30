@@ -53,7 +53,9 @@ module Catalog
       #   Radar …/#view=radar&story= nebo Titulka …/titulka/#zprava-
       # @param sender [#call, nil] (text, reply_to, key, language) → id příspěvku. Když vyhodí
       #   výjimku, událost zůstane neohlášená a zkusí se příště.
-      def initialize(radar:, names:, state:, now:, publishers: PUBLISHERS, hours: HOURS, story_url: STORY_URL, sender: nil)
+      # @param cards [Catalog::Titulka::Cards, nil] stránky s kartou. Příspěvek má pak jediný odkaz, kartu
+      #   z Titulky. Když stránku nejde nahrát, odejde podoba s odkazem na článek.
+      def initialize(radar:, names:, state:, now:, publishers: PUBLISHERS, hours: HOURS, story_url: STORY_URL, sender: nil, cards: nil)
         @stories = radar['stories']
         @names = names
         @done = (state['done'] || []).select { |d| d['at'] > now.to_i - KEEP }
@@ -62,15 +64,20 @@ module Catalog
         @hours = hours
         @story_url = story_url
         @sender = sender
+        @cards = cards
+        @pages = state['cards'] || {}
       end
 
       # @return [Array<Hash>] rozhodnutí tohoto běhu: 'what' = 'post' | 'reply' | 'skip' | 'failed'
       def call
-        quiet?(@now) ? [] : candidates.filter_map { |candidate| decide(candidate) }
+        return [] if quiet?(@now)
+
+        remove_old_cards if @sender && @cards
+        candidates.filter_map { |candidate| decide(candidate) }
       end
 
       # Stav pro příští běh; platí i po výjimce uprostřed
-      def state = { 'done' => @done }
+      def state = { 'done' => @done, 'cards' => @pages }
 
       private
 
@@ -128,7 +135,10 @@ module Catalog
                         .max_by { |d| d['at'] }
         why = reason_to_skip(candidate, previous)
         decision = describe(candidate, source, previous, why)
-        decision = deliver(decision, previous, source) if @sender && !why
+        if @sender && !why
+          decision = with_card(decision, candidate[:event]['p'], source) if @cards
+          decision = deliver(decision, previous, source)
+        end
         # Neodeslané se nezapíše jako hotové, zkusí se při dalším běhu
         return decision if decision['what'] == 'failed'
 
@@ -142,6 +152,25 @@ module Catalog
         decision.merge('id' => @sender.call(decision['text'], previous && previous['id'], source['url'], source['l']))
       rescue StandardError => e
         decision.merge('what' => 'failed', 'why' => e.message[0, 200])
+      end
+
+      def with_card(decision, posts, source)
+        card = @cards.card(source.merge('n' => title(source)), posts)
+        @pages[card[:mark]] = @now.to_i # i nepovedenou je potřeba časem smazat
+        @cards.publish(card)
+        decision
+      rescue StandardError => e
+        decision.merge('text' => article_text(posts, source), 'card_failed' => e.message[0, 200])
+      end
+
+      # Příspěvky se po 7 dnech mažou, stránky s kartou den po nich
+      def remove_old_cards
+        @pages.select { |_, at| at <= @now.to_i - KEEP }.each_key do |mark|
+          @cards.remove(mark)
+          @pages.delete(mark)
+        rescue StandardError
+          next # zkusí se příště
+        end
       end
 
       def reason_to_skip(candidate, previous)
@@ -180,7 +209,7 @@ module Catalog
         recent = @done.select { |d| d['sent'] }.last(VARIETY_LAST).map { |d| d['publisher'] }
         good.max_by do |p|
           vectors[p].sum { |k, w| w * center.fetch(k, 0.0) } +
-            (p['l'] == main ? Language::BONUS : 0) - (p['url'].to_s.match?(NO_CARD) ? CARDLESS : 0) +
+            (p['l'] == main ? Language::BONUS : 0) - (!@cards && p['url'].to_s.match?(NO_CARD) ? CARDLESS : 0) +
             (0.12 * (p['t'] - from) / [to - from, 1].max) - (VARIETY * recent.count(p['v']))
         end
       end
@@ -195,18 +224,27 @@ module Catalog
       # Do příspěvku nepatří agenturní „Praha - “ na začátku ani výpustka za hotovou větou
       def title(post) = post['n'].sub(%r{\A\p{Lu}[\p{L}/ ]{2,25} - (?=\p{Lu})}, '').sub(/(?<=[.!?])\s+…\z/, '')
 
-      # První odkaz musí být článek, Mastodon z něj udělá náhledovou kartu
-      def text(posts, source)
-        others = posts.sort_by { |p| p['t'] }.uniq { |p| p['v'] }.reject { |p| p['v'] == source['v'] }
-        "#{title(source)}\n\nZdroj: #{name(source['u'])}\n#{source['url']}\n\n#{also(others)}\n#{@story_url}#{self.class.mark(source['url'])}"
+      def text(posts, source) = @cards ? card_text(posts, source) : article_text(posts, source)
+
+      def card_text(posts, source)
+        "#{title(source)}\n\n#{also([source, *others(posts, source)], 'Píšou o tom')}\n#{@cards.url(self.class.mark(source['url']))}"
       end
 
-      def also(others)
-        named = others.first(3).map { |p| name(p['u']) }
-        rest = others.size - named.size
-        return "Píšou o tom i #{named.join(', ')}." if rest.zero?
+      def others(posts, source)
+        posts.sort_by { |p| p['t'] }.uniq { |p| p['v'] }.reject { |p| p['v'] == source['v'] }
+      end
 
-        "Píšou o tom i #{named.join(', ')} a #{rest} #{rest < 5 ? 'další' : 'dalších'}."
+      # První odkaz musí být článek, Mastodon z něj udělá náhledovou kartu
+      def article_text(posts, source)
+        "#{title(source)}\n\nZdroj: #{name(source['u'])}\n#{source['url']}\n\n#{also(others(posts, source), 'Píšou o tom i')}\n#{@story_url}#{self.class.mark(source['url'])}"
+      end
+
+      def also(posts, intro)
+        named = posts.first(3).map { |p| name(p['u']) }
+        rest = posts.size - named.size
+        return "#{intro} #{named.join(', ')}." if rest.zero?
+
+        "#{intro} #{named.join(', ')} a #{rest} #{rest < 5 ? 'další' : 'dalších'}."
       end
 
       def name(user)
