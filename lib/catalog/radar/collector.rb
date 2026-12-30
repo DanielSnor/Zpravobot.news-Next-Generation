@@ -31,16 +31,22 @@ module Catalog
       # Víc účtů téhož vydavatele se počítá jednou
       PUBLISHERS = {
         'mafra'      => %w[idnescz idnescz_sport lidovky],
-        'seznam'     => %w[novinkycz seznamzpravy sportcz],
-        'rozhlas'    => %w[irozhlas_sport radiozurnal1 vinohradska12 datarozhlas],
+        'seznam'     => %w[novinkycz seznamzpravy sportcz ptamseja zaminutusest],
+        'rozhlas'    => %w[irozhlas_sport radiozurnal1 radiozurnals croplus cro_radiowave vinohradska12 datarozhlas],
         'cnc'        => %w[deniksport e15news reflex_cz],
         'denikn'     => %w[denikn enkocz minuta_n],
         'dennikn'    => %w[dennikn spravy_mpm],
-        'economia'   => %w[aktualnecz respekt_cz],
+        'economia'   => %w[aktualnecz hospodarky ekonom_cz], # Respekt od listopadu 2023 patří jinému vydavateli
+        'spm'        => %w[echo24cz hrot24cz],
         'vlm'        => %w[denikcz moravskoslezskydenik],
         'dvtv'       => %w[dvtvcz dvtv_sk],
         'markizask'  => %w[markizask televiznenoviny]
       }.flat_map { |publisher, accounts| accounts.map { |a| [a, publisher] } }.to_h.freeze
+
+      # V katalogu jsou média, ale nepíše je redakce
+      NOT_NEWSROOMS = %w[z_nohy].freeze
+      # Místo titulku hlavička z X („Hokej.cz 𝕏🔁 :“): sdílení a komentáře cizích příspěvků
+      SHARED = /𝕏[^:]{0,20}:\s*\z/
 
       # Katalog má u účtu s víc zdroji v různých jazycích výchozí češtinu
       LANGUAGE_OVERRIDES = { 'dennikn' => 'sk' }.freeze
@@ -76,6 +82,8 @@ module Catalog
           next unless rec[:type].to_s == 'media' && FAMILIES.include?(rec[:family].to_s) && LANGUAGES.include?(rec[:language].to_s)
 
           username = (rec[:username] || rec[:id]).to_s.downcase
+          next if NOT_NEWSROOMS.include?(username)
+
           acc[username] = { family: rec[:family].to_s, language: LANGUAGE_OVERRIDES[username] || rec[:language].to_s }
         end
       end
@@ -118,7 +126,7 @@ module Catalog
         account = @accounts[row['username']] or return
         lines = row['text'].to_s.gsub(%r{https?://\S+}, ' ').gsub(/@[\w@.]+/, ' ').strip.lines
         title = lines.first.to_s.strip
-        return if title.length < MIN_TITLE
+        return if title.length < MIN_TITLE || title.match?(SHARED)
 
         { id: row['id'], user: row['username'], t: row['published'].to_i, url: clean_url(row['url']),
           title: title, rest: lines.drop(1).join(' ')[0, REST_LENGTH],

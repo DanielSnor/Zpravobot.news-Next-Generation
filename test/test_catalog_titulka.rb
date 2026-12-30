@@ -188,6 +188,53 @@ check('titulek detailu je ten z vydání, ne z větší starší události', tru
 
 check('a vypisuje články téže události', true, renewed.render.match?(/Kdo o tom píše<\/h3><ul><li>(?:(?!<\/li>).)*Prezident jmenoval/m))
 
+puts "\n--- Karta v rubrice ---"
+# Kauza: velká událost včera, menší dnes. Titulek je z té velké, počet a čas také.
+split = story(same('Pavel napsal dopis kubánské vládě', 9, age: 17, publisher: 'a'), same('Kuba žádá zasedání OSN', 6, publisher: 'b'))
+news = section('zpravy', *many.first(1), split, *many.first(2))
+check('o zařazení rozhoduje celá kauza', 15, news[:grid].find { |s| s[:events].size == 2 }[:publishers])
+split_html = page(*many.first(1), split, *many.first(2)).render
+cards = split_html.scan(%r{<article class="art">.*?</article>}m).select { |a| a.include?('Pavel napsal') }
+check('karta má počet události a kauzu zvlášť', [2, true], [cards.size, cards.all? { |a| a.include?("9\u00A0vydavatelů · o celé kauze 15") }])
+check('a čas události, ne kauzy', [true, false], [cards.all? { |a| a.include?('včera 20.00') }, cards.any? { |a| a.include?('12.00') }])
+check('zpráva s jednou událostí má jen jeden počet', false, split_html.scan(%r{<article class="art">.*?</article>}m).any? { |a| !a.include?('Pavel napsal') && a.include?('kauze') })
+weeks = story(event([['Sonda letí k Měsíci', 100]] * 3 + [['Sonda přistála na Měsíci', 1]] * 9))
+counts = page(weeks).render.scan(/Píše o tom (\d+)/).flatten.uniq
+check('otvírák a detail mají stejný počet', %w[12], counts)
+odd = lambda do |hours|
+  e = same('Vláda schválila rozpočet', 9)
+  e[:p][0].merge!(x: 'Vláda dnes rozhodne.', t: NOW - (hours * HOUR))
+  page(*many.first(3), story(e)).render
+end
+grid = ->(text) { text.scan(%r{<article class="art">.*?</article>}m).find { |a| a.include?('Vláda schválila') } }
+check('perex z jiného článku má i na kartě zdroj', true, grid.(odd.(2)).include?('Vláda dnes rozhodne. <span class="small">(Deník &lt;X&gt;)</span></p>'))
+check('o víc než 2 h starší se nepoužije nikde', false, odd.(3.5).include?('Vláda dnes rozhodne.'))
+own = same('Vláda schválila rozpočet', 9, excerpt: 'Rozhodla dnes.')
+check('vlastní perex je bez zdroje', true, grid.(page(*many.first(3), story(own)).render).include?('Rozhodla dnes.</p>'))
+
+puts "\n--- Cizí text ---"
+evil = %q{"><script>alert(1)</script><img src=x onerror='alert(1)'> & „text“ zprávy}
+dirty = same("Vláda #{evil}", 9)
+dirty[:p].each { |p| p.merge!(u: "u#{evil}", l: "cs#{evil}", x: "Perex #{evil}", url: "#{p[:url]}/\"onclick=\"alert(1)") }
+dirty.merge!(l: "cs#{evil}", url: dirty[:p].last[:url])
+second = same("Prezident #{evil}", 4, publisher: 'z')
+second.merge!(l: "sk#{evil}")
+dirty_page = lambda do |*around|
+  Catalog::Titulka::Page.new({ generated_at: NOW, days: 7, stories: [story(dirty, second), *around] },
+                             [{ username: "u#{evil}".downcase, display_name: "Jméno #{evil}" }], catalog_url: 'https://k.example')
+end
+require 'catalog/titulka/cards'
+mark_card = Catalog::Titulka::Cards.new('https://t.example/')
+shown_card = mark_card.render(mark_card.card(dirty[:p].last.transform_keys(&:to_s), dirty[:p].map { |p| p.transform_keys(&:to_s) }))
+{ 'otvírák' => dirty_page.().render, 'mřížka' => dirty_page.(*many.first(1), *many.last(2)).render, 'Krátce' => dirty_page.(*many.first(4)).render,
+  'archiv' => dirty_page.().send(:archive_html), 'karta' => shown_card }.each do |place, text|
+  check("#{place}: cizí text nic nespustí", [true, []], [text.include?('&lt;script&gt;alert'), text.scan(/<script>alert|<img src=x|"onclick="|" onclick=/).uniq])
+end
+hidden_url = same('Vláda schválila rozpočet', 9)
+hidden_url[:p].each { |p| p[:url] = 'javascript:alert(1)//https://x.example' }
+hidden_url[:url] = hidden_url[:p].last[:url]
+check('skript v adrese se neschová za odkaz na web', false, page(story(hidden_url)).render.include?('href="javascript:'))
+
 puts "\n--- Archiv ---"
 gone = story(same('Zemětřesení zasáhlo ostrov', 9, age: 160))
 small = story(same('V zoo se narodilo mládě', 4, age: 30))
@@ -207,7 +254,7 @@ check('druhý článek s týmž titulkem je vypsaný jednou, ale detail ho zná'
 
 if system('which node > /dev/null 2>&1')
   # Skript stránky nad náhradním prohlížečem: přepínání, návrat na místo a staré odkazy
-  script = html[/<script>(.*)<\/script>/m, 1]
+  script = html[%r{</div><script>(.*)</script>}m, 1]
   fake = <<~JS
     const fs = require('fs'), vm = require('vm'), [script, spec] = JSON.parse(fs.readFileSync(0, 'utf8'));
     const link = (href, box) => ({ href, getAttribute: () => href, closest: () => box });
@@ -218,27 +265,31 @@ if system('which node > /dev/null 2>&1')
       return { boxes, back, dataset: { story: s.id, also: s.also }, hidden: true, querySelector: q => q === '.back' ? back : { textContent: s.title }, querySelectorAll: q => q === 'details' ? boxes : all };
     };
     const stories = spec.stories.map(makeStory);
-    const log = [], every = pages.concat(stories), nav = spec.pages.map(id => ({ hash: '#' + id, textContent: id, on: false, setAttribute() { this.on = true; }, removeAttribute() { this.on = false; } }));
+    const log = [], every = pages.concat(stories), nav = spec.pages.map(id => ({ hash: '#' + id, textContent: id, on: false, offsetLeft: 10 + 100 * spec.pages.indexOf(id), offsetWidth: 80, setAttribute() { this.on = true; }, removeAttribute() { this.on = false; } }));
     const titles = [{ dataset: { detail: 'abc' }, setAttribute(k, v) { this[k] = v; } }];
     const notice = { hidden: true, textContent: '' }, wrap = { insertBefore: p => { every.push(p); return p; } };
     let fetched = 0, online = false;
-    const document = { title: '', querySelector: q => q === '.notice' ? notice : q === 'nav a[aria-current]' ? nav.find(n => n.on) : wrap, documentElement: { dataset: {} }, getElementById: () => ({}), querySelectorAll: q => q === '.page' ? every : q === 'nav a' ? nav : titles };
-    const location = { hash: '' };
-    const counted = []; let change; const box = { window: { umami: { track: (name, data) => counted.push([name, ...Object.values(data)].join('|')) } }, document, location, history: { scrollRestoration: 'auto' }, scrollY: 0, TextEncoder, Error, fetch: async () => { fetched++; return { ok: online, status: 404, text: async () => '' }; }, DOMParser: function () { this.parseFromString = () => ({ querySelectorAll: () => spec.archive.map(makeStory) }); }, matchMedia: () => ({}), addEventListener: (_, f) => { change = f; } };
+    const menu = { offsetLeft: 10, clientWidth: 200 }, stored = Object.assign({}, spec.stored), theme = {};
+    const storage = data => ({ getItem: k => data[k] === undefined ? null : data[k], setItem: (k, v) => { data[k] = v; } });
+    const document = { title: '', querySelector: q => q === '.notice' ? notice : q === 'nav' ? menu : q === 'nav a[aria-current]' ? nav.find(n => n.on) : wrap, documentElement: { dataset: {} }, getElementById: () => theme, querySelectorAll: q => q === '.page' ? every : q === 'nav a' ? nav : titles };
+    const location = { hash: spec.hash || '' };
+    const counted = []; const on = {}; const box = { sessionStorage: storage(stored), localStorage: storage(stored), performance: { getEntriesByType: () => [{ type: spec.type || 'navigate' }] }, window: { umami: { track: (name, data) => counted.push([name, ...Object.values(data)].join('|')) } }, document, location, history: { scrollRestoration: 'auto' }, scrollY: 0, TextEncoder, Error, fetch: async () => { fetched++; return { ok: online, status: 404, text: async () => '' }; }, DOMParser: function () { this.parseFromString = () => ({ querySelectorAll: () => spec.archive.map(makeStory) }); }, matchMedia: () => ({}), addEventListener: (name, f) => { on[name] = f; } };
     box.scrollTo = (x, y) => { box.scrollY = y; }; vm.createContext(box); vm.runInContext(script, box);
     (async () => {
-    const out = [];
+    await new Promise(setImmediate);
+    const out = [], start = [every.filter(p => !p.hidden).map(p => p.dataset.page || p.dataset.story).join(), box.scrollY, nav.filter(n => n.on).map(n => n.hash).join(), menu.scrollLeft, counted.length];
     for (const [hash, scroll, net, leave] of spec.steps) {
       if (net !== undefined) online = net;
       if (scroll !== undefined) box.scrollY = scroll;
-      log.length = 0; location.hash = hash; change();
+      log.length = 0; location.hash = hash; on.hashchange();
       const during = every.filter(p => !p.hidden).length + notice.textContent;
-      if (leave) { location.hash = leave; change(); }
+      if (leave) { location.hash = leave; on.hashchange(); }
       await new Promise(setImmediate);
       const v = every.filter(p => !p.hidden);
       out.push([v.map(p => p.dataset.page || p.dataset.story).join(), box.scrollY, nav.filter(n => n.on).map(n => n.hash).join(), v[0].back ? v[0].back.hash : '', v[0].boxes ? v[0].boxes.map(b => +b.open).join('') : '', log.join(), notice.hidden ? '' : notice.textContent, during, fetched]);
     }
-    console.log(JSON.stringify({ out, titul: titles[0].href, historie: box.history.scrollRestoration, pocty: counted }));
+    on.pagehide(); theme.onclick();
+    console.log(JSON.stringify({ start, menu: menu.scrollLeft, stored, out, titul: titles[0].href, historie: box.history.scrollRestoration, pocty: counted }));
     })();
   JS
   spec = { pages: %w[hlavni zpravy sport],
@@ -256,6 +307,22 @@ if system('which node > /dev/null 2>&1')
     result = { 'out' => [] }
   end
   steps = result['out']
+  # Totéž po obnovení stránky: spec[:type] je způsob příchodu, 'misto' to, co se uložilo při odchodu
+  arrive = lambda do |type, hash, y: 700, from: hash|
+    place = JSON.generate({ hash: from, y: y, section: 'sport', places: { 'sport' => 300 } })
+    answer, = Open3.capture2e('node', '-e', fake, stdin_data: JSON.generate([script, spec.merge(type: type, hash: hash, stored: { misto: place }, steps: [['#sport', 0, true]])]))
+    JSON.parse(answer)
+  end
+  story_hash = "#zprava-#{mark.(big)}"
+  reloaded = arrive.('reload', story_hash)
+  check('po obnovení zůstane na místě i rubrika a nepočítá se znovu', [mark.(big), 700, '#sport', 0], reloaded['start'].values_at(0, 1, 2, 4))
+  check('zpět z detailu na uložené místo', ['sport', 300], reloaded['out'][0].first(2))
+  check('návrat z článku', ['sport', 700], arrive.('back_forward', '#sport')['start'].first(2))
+  check('nový příchod začíná nahoře a počítá se', [mark.(big), 0, 1], arrive.('navigate', story_hash)['start'].values_at(0, 1, 4))
+  check('jiná adresa začíná nahoře', 0, arrive.('reload', '#sport', from: '#zpravy')['start'][1])
+  check('odchod uloží místo', { 'hash' => '#sport', 'section' => 'sport' }, JSON.parse(reloaded['stored']['misto']).slice('hash', 'section'))
+  check('menu ukáže otevřenou rubriku', 140, reloaded['menu'])
+  check('vzhled se pamatuje', 'dark', reloaded['stored']['vzhled'])
   id = mark.(big)
   check('titulek vede na detail', '#zprava-abc', result['titul'])
   check('návrat neřídí prohlížeč', 'manual', result['historie'])
@@ -281,6 +348,10 @@ if system('which node > /dev/null 2>&1')
   check('neznámá adresa ukáže hlavní stranu', 'hlavni', steps[7]&.first)
 end
 
+shared = Catalog::Titulka::Page.new({ generated_at: NOW, days: 7, stories: [] }, RECORDS, catalog_url: 'https://k.example', url: 'https://t.example').render
+check('při sdílení má adresa kartu', ['https://t.example/', "Titulka …&nbsp;jen to hlavní", 'https://t.example/karta.png'], %w[url title image].map { |n| shared[/property="og:#{n}" content="([^"]+)"/, 1] })
+check('bez adresy webu karta není', false, page.render.include?('og:'))
+check('uložený vzhled se nastaví dřív než styl', true, shared.index("getItem('vzhled')") < shared.index('titulka.css'))
 check('v záhlaví je adresa webu', 'Titulka.online', page.render[%r{<h1>(.*?)</h1>}, 1].gsub(/<[^>]+>/, ''))
 
 puts "\n--- Build ---"

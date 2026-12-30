@@ -115,6 +115,15 @@ three = [row('novinkycz', 5, BRIDGE), row('idnescz', 4.5, BRIDGE), row('denikcz'
 check('tři vydavatelé nestačí', 0, collect(noise + three)[0]['stories'].size)
 same = three + [row('seznamzpravy', 3, BRIDGE), row('sportcz', 2, BRIDGE)]
 check('weby jednoho vydavatele se počítají jednou', 0, collect(noise + same)[0]['stories'].size)
+one = ->(user) { Catalog::Radar::Collector::PUBLISHERS[user] || user }
+check('Echo a Hrot jsou jeden vydavatel, Hospodářky patří k Aktuálně.cz a Respekt už ne', [true, true, false],
+      [%w[echo24cz hrot24cz], %w[aktualnecz hospodarky], %w[aktualnecz respekt_cz]].map { |a, b| one.(a) == one.(b) })
+four = %w[novinkycz idnescz denikcz]
+bridge = ->(last, text = BRIDGE) { noise + four.map { |u| row(u, 1, BRIDGE) } + [row(last, 1, text)] }
+extra = [*RECORDS, account('z_nohy')]
+check('účet, který nepíše redakce, se nepočítá', [1, 0], %w[forum24 z_nohy].map { |u| collect(bridge.(u), records: extra)[0]['stories'].size })
+shared = ['Hokej.cz 𝕏🔁  :', 'Fotbalové přestupy 𝕏💬 svůj post:']
+check('sdílený příspěvek z X se nepočítá', [0, 0], shared.map { |head| collect(bridge.('forum24', "#{head}\n#{BRIDGE}"))[0]['stories'].size })
 late = [row('novinkycz', 80, BRIDGE), row('idnescz', 79, BRIDGE), row('denikcz', 78, BRIDGE), row('echo24cz', 40, BRIDGE)]
 check('po 30 hodinách ticha začíná nová událost', 0, collect(noise + late)[0]['stories'].size)
 

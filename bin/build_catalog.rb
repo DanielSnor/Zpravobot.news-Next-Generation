@@ -153,7 +153,7 @@ end
 def write_titulka(radar_data, records, options, catalog_url)
   return [] unless radar_data && options[:target] == 'test'
 
-  page = Catalog::Titulka::Page.new(radar_data, records, catalog_url: catalog_url, noindex: true)
+  page = Catalog::Titulka::Page.new(radar_data, records, catalog_url: catalog_url, url: ENV['TITULKA_URL'], noindex: true)
   files = page.write(File.join(options[:output], 'titulka')).map { |name| "titulka/#{name}" }
   log "  → #{files.join(', ')}"
   files

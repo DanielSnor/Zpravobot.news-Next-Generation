@@ -8,7 +8,18 @@
 <meta name="robots" content="noindex">
 <%- end -%>
 <title>Titulka</title>
-<meta name="description" content="Titulní strana z toho, o čem teď píše nejvíc českých a slovenských redakcí. Každou hodinu nové vydání.">
+<%- about = 'Titulní strana z toho, o čem teď píše nejvíc českých a slovenských redakcí. Každou hodinu nové vydání.' -%>
+<meta name="description" content="<%= about %>">
+<%- if @url -%>
+<link rel="canonical" href="<%= h(@url) %>">
+<meta property="og:type" content="website">
+<meta property="og:url" content="<%= h(@url) %>">
+<meta property="og:title" content="Titulka …&nbsp;jen to hlavní">
+<meta property="og:description" content="<%= about %>">
+<meta property="og:image" content="<%= h(@url) %>karta.png">
+<meta property="og:image:alt" content="Titulka">
+<%- end -%>
+<script>try { var t = localStorage.getItem('vzhled'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <link rel="me" href="https://zpravobot.news/@titulka">
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="ikona.png">
@@ -45,6 +56,17 @@
   var archive = null, missing = null; // stažený archiv a značka, která v něm není
   var pages = [].slice.call(document.querySelectorAll('.page'));
   var section = 'hlavni', shown = null, places = {}, arrived = false; // arrived: čtenář už tu něco viděl
+  var menu = document.querySelector('nav'), resume = null; // resume: kde čtenář byl před obnovením stránky
+  try {
+    var kept = JSON.parse(sessionStorage.getItem('misto')), entry = performance.getEntriesByType('navigation')[0];
+    if (kept && /^(reload|back_forward)$/.test(entry.type)) {
+      places = kept.places; section = kept.section;
+      if (kept.hash === location.hash) resume = kept.y;
+    }
+  } catch (e) {}
+  addEventListener('pagehide', function () {
+    try { sessionStorage.setItem('misto', JSON.stringify({ hash: location.hash, y: scrollY, section: section, places: places })); } catch (e) {}
+  });
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   document.querySelectorAll('a[data-detail]').forEach(function (a) { a.setAttribute('href', '#zprava-' + a.dataset.detail); });
 
@@ -74,11 +96,12 @@
     archive = archive || fetch('archiv.html?<%= @edition.generated_at %>').then(function (r) {
       if (!r.ok) throw new Error(r.status);
       return r.text();
-    }).then(function (html) { return [].slice.call(new DOMParser().parseFromString(html, 'text/html').querySelectorAll('.story')); });
+    }).then(function (html) { return [].slice.call(new DOMParser().parseFromString(html, 'text/html').querySelectorAll('.story')); })
+      .then(function (stories) { if (!stories.length) throw new Error('prázdný archiv'); return stories; }); // třeba přihlášení k veřejné wi-fi
     archive.then(function (stories) {
       var found = find(id, stories);
       if (found && pages.indexOf(found.page) < 0) pages.push(document.querySelector('.wrap').insertBefore(found.page, document.querySelector('.tir')));
-      return found ? '' : 'Tahle zpráva už v novinách není, zůstávají v nich 7 dní. Tady je dnešní vydání.';
+      return found ? '' : 'Tahle zpráva už v novinách není. Tady je dnešní vydání.';
     }).catch(function () {
       archive = null;
       return 'Starší zprávy se teď nepodařilo načíst. Tady je dnešní vydání.';
@@ -108,26 +131,31 @@
     document.querySelectorAll('nav a').forEach(function (a) {
       if (a.hash === '#' + section) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
+    var on = document.querySelector('nav a[aria-current]');
+    menu.scrollLeft = on.offsetLeft - menu.offsetLeft - (menu.clientWidth - on.offsetWidth) / 2; // na mobilu se menu posouvá
     shown = page;
     if (found) {
       page.querySelector('.back').hash = section;
       page.querySelectorAll('details').forEach(function (d) { d.open = !!found.link && d.contains(found.link); });
       document.title = page.querySelector('h2').textContent + ' · Titulka';
-      count('Zpráva', { titulek: page.querySelector('h2').textContent, odkud: arrived ? 'z titulky' : 'z odkazu' });
+      if (resume === null) count('Zpráva', { titulek: page.querySelector('h2').textContent, odkud: arrived ? 'z titulky' : 'z odkazu' });
     } else {
       document.title = 'Titulka';
       if (section !== before) count('Rubrika', { rubrika: document.querySelector('nav a[aria-current]').textContent });
     }
     arrived = true;
     var opened = found && found.link && found.link.closest('details');
-    if (opened) opened.querySelector('summary').scrollIntoView({ block: 'center' });
+    if (resume !== null) scrollTo(0, resume);
+    else if (opened) opened.querySelector('summary').scrollIntoView({ block: 'center' });
     else scrollTo(0, !found && fromStory ? places[section] || 0 : 0); // zpět na totéž místo strany
+    resume = null;
   }
-  addEventListener('hashchange', show);
+  addEventListener('hashchange', function () { resume = null; show(); });
   show();
   document.getElementById('th').onclick = function () {
     var dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
     root.dataset.theme = dark ? 'light' : 'dark';
+    try { localStorage.setItem('vzhled', root.dataset.theme); } catch (e) {}
   };
 })();
 </script></body></html>

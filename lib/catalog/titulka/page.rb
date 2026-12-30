@@ -30,11 +30,13 @@ module Catalog
       # @param radar [Hash] data Radaru
       # @param records [Array<Hash>] účty katalogu (username, display_name)
       # @param catalog_url [String] adresa katalogu pro odkazy
+      # @param url [String, nil] adresa Titulky, pro kartu při sdílení odkazu
       # @param noindex [Boolean] zkušební web: vyhledávače ho nemají ukládat
-      def initialize(radar, records, catalog_url:, noindex: false)
+      def initialize(radar, records, catalog_url:, url: nil, noindex: false)
         @edition = Edition.new(radar)
         @names = records.to_h { |r| [(r[:username] || r[:id]).to_s.downcase, r[:display_name].to_s] }
         @catalog_url = catalog_url.to_s.chomp('/')
+        @url = "#{url.chomp('/')}/" unless url.to_s.empty?
         @noindex = noindex
         @now = local(@edition.generated_at)
       end
@@ -122,19 +124,16 @@ module Catalog
         end
       end
 
+      # Titulek patří jedné události, proto i počet a čas. Kauza s dalšími událostmi má svůj počet navíc.
       def byline(story)
-        verb = story[:publishers].between?(2, 4) ? 'Píšou' : 'Píše'
-        %(<div class="by small"><b>#{verb} o tom #{count(story[:publishers])}</b> · poprvé #{at(story[:first])} · naposledy #{at(story[:last])}</div>)
-      end
-
-      # V detailu je vypsaná jedna událost, počet za celou kauzu by nad ním mátl
-      def event_byline(story)
         main = story[:events].first
-        byline(story.merge(publishers: main[:publishers], last: last(main)))
-          .sub('</b>', "</b> · o celé kauze #{story[:publishers]}")
+        verb = main[:total].between?(2, 4) ? 'Píšou' : 'Píše'
+        %(<div class="by small"><b>#{verb} o tom #{count(main[:total])}</b>#{whole(story)} · poprvé #{at(story[:first])} · naposledy #{at(last(main))}</div>)
       end
 
-      def event_label(event) = "#{count(event[:publishers])} · #{at(last(event))}"
+      def whole(story) = story[:total] == story[:events].first[:total] ? '' : " · o celé kauze #{story[:total]}"
+
+      def event_label(event) = "#{count(event[:total])} · #{at(last(event))}"
 
       # Detaily všech zpráv vydání. Tatáž zpráva bývá ve víc rubrikách, detail má jeden.
       def details_html(sections)
@@ -152,7 +151,7 @@ module Catalog
           <article class="edit">
           <div class="k">#{AREA_NAMES[story[:area]]}#{' · slovensky' if head['l'] == 'sk'}</div>
           <h2>#{link(head)}</h2>
-          #{more.empty? ? byline(story) : event_byline(story)}
+          #{byline(story)}
           <div class="cols"><div>#{detail_excerpt(story)}</div>
           <div class="who"><h3>Kdo o tom píše</h3><ul>#{articles(main)}</ul></div></div>
           </article>
@@ -166,8 +165,12 @@ module Catalog
         read = %(<p>#{link(head, "Číst na #{name(head['u'])}", 'read')}</p>) if head['u']
         return read.to_s unless post
 
-        source = " <span class=\"small\">(#{h(name(post['u']))})</span>" unless post['url'] == head['url']
-        %(<p class="x" lang="#{h(post['l'])}">#{text(post['x'])}#{source}</p>#{read})
+        %(<p class="x" lang="#{h(post['l'])}">#{text(post['x'])}#{credit(story)}</p>#{read})
+      end
+
+      # Perex z jiného článku než titulek musí říct, čí je
+      def credit(story)
+        " <span class=\"small\">(#{h(name(story[:excerpt]['u']))})</span>" unless story[:excerpt]['url'] == story[:head]['url']
       end
 
       def articles(event) = listed(event).map { |p| post_item(p) }.join
@@ -202,19 +205,21 @@ module Catalog
       def article_html(story, section)
         head = story[:head]
         excerpt = story[:excerpt]
-        label = single?(section) ? count(story[:publishers]) : AREA_NAMES[story[:area]]
-        foot = [(count(story[:publishers]) unless single?(section)), at(story[:last])].compact.join(' · ')
+        main = story[:events].first
+        writers = "#{count(main[:total])}#{whole(story)}"
+        label = single?(section) ? writers : AREA_NAMES[story[:area]]
+        foot = [(writers unless single?(section)), at(last(main))].compact.join(' · ')
         <<~HTML
           <article class="art"><div class="k">#{label}#{' · slovensky' if head['l'] == 'sk'}</div>
           <h2>#{detail_link(head)}</h2>
-          #{%(<p lang="#{h(excerpt['l'])}">#{text(excerpt['x'])}</p>) if excerpt}
+          #{%(<p lang="#{h(excerpt['l'])}">#{text(excerpt['x'])}#{credit(story)}</p>) if excerpt}
           <div class="foot">#{link(head, name(head['u']), 'more') if head['u']}<span class="small">#{foot}</span></div></article>
         HTML
       end
 
       def brief_html(section)
         items = section[:brief].map do |s|
-          label = [(AREA_NAMES[s[:area]] unless single?(section)), count(s[:publishers])].compact.join(' · ')
+          label = [(AREA_NAMES[s[:area]] unless single?(section)), "#{count(s[:events].first[:total])}#{whole(s)}"].compact.join(' · ')
           %(<div class="t"><span class="src">#{label}</span>#{detail_link(s[:head])}</div>)
         end
         %(<section class="toots"><h3>Krátce</h3><div class="g">#{items.join}</div></section>)

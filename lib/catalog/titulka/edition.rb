@@ -43,7 +43,7 @@ module Catalog
 
       QUOTE_WEIGHT = 0.6      # událost psaná hlavně citáty
       TYPICAL      = 0.8      # jak typický musí být náhradní titulek proti původnímu
-      OLDER_BY     = 2 * 3600 # o kolik smí být starší, aby nevrátil děj zpátky
+      OLDER_BY     = 2 * 3600 # o kolik smí být starší náhradní titulek nebo perex, aby nevrátil děj zpátky
 
       attr_reader :generated_at
 
@@ -54,6 +54,7 @@ module Catalog
         @stories = data.fetch('stories')
       end
 
+      # Rozhoduje se podle :publishers (za období rubriky), čtenáři se píše :total (za 7 dní, stejně v detailu).
       # @return [Array<Hash>] rubriky: SECTIONS + :lead (nebo nil), :grid, :brief
       def sections
         SECTIONS.map { |section| section.merge(contents(section)) }
@@ -70,7 +71,7 @@ module Catalog
         chosen = story[:events].first[:data]
         full = story(story[:data], { hours: ARCHIVE_HOURS })
         main, more = full[:events].partition { |e| e[:data].equal?(chosen) }
-        story.merge(full.slice(:publishers, :last), events: main + more)
+        story.merge(events: main + more)
       end
 
       private
@@ -82,7 +83,7 @@ module Catalog
         rest = big.reject { |s| s.equal?(lead) }
         grid = rest.first([rest.size, GRID_SIZE].min / 3 * 3) # jen plné řady po třech
         brief = rest.drop(grid.size) + small.select { |s| s[:publishers] >= section[:short] }
-        { lead: lead && lead.merge(head: lead_head(lead)), grid: grid,
+        { lead: lead && with_head(lead, lead_head(lead)), grid: grid,
           brief: brief.reject { |s| s[:head]['n'].match?(POOR) }.first(SHORT_SIZE) }
       end
 
@@ -97,16 +98,24 @@ module Catalog
         since = @generated_at - (section[:hours] * 3600)
         events = data['e'].filter_map do |event|
           posts = event['p'].select { |p| p['t'] > since }
-          { data: event, posts: posts, publishers: publishers(posts) } if posts.any?
+          { data: event, posts: posts, publishers: publishers(posts), total: publishers(event['p']) } if posts.any?
         end
         return if events.empty?
 
         events = events.sort_by { |e| [-e[:publishers], -e[:posts].size] }
         posts = events.flat_map { |e| e[:posts] }
         main = events.first
-        { data: data, area: data['f'], events: events, head: head(main), excerpt: main[:data]['p'].find { |p| p['x'] },
-          publishers: publishers(posts), first: main[:data]['p'].map { |p| p['t'] }.min,
-          last: posts.map { |p| p['t'] }.max, score: weight(posts, section) }
+        found = { data: data, area: data['f'], events: events,
+                  publishers: publishers(posts), total: publishers(data['e'].flat_map { |e| e['p'] }),
+                  first: main[:data]['p'].map { |p| p['t'] }.min, score: weight(posts, section) }
+        with_head(found, head(main))
+      end
+
+      # Perex z jiného článku může být starší než titulek a tvrdit, že se to teprve stane
+      def with_head(story, head)
+        excerpt = story[:events].first[:data]['p'].find { |p| p['x'] }
+        excerpt = nil if excerpt && excerpt['url'] != head['url'] && excerpt['t'] < head['t'].to_i - OLDER_BY
+        story.merge(head: head, excerpt: excerpt)
       end
 
       def publishers(posts) = posts.map { |p| p['v'] }.uniq.size
