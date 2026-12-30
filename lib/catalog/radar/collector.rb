@@ -126,7 +126,7 @@ module Catalog
       end
 
       # Klíče jsou krátké, soubor se stahuje do prohlížeče: n = titulek, l = jazyk,
-      # r = nejnovější vývoj podle období, p = zprávy, x = perex, s = zprávy s náhradním perexem podle jazyka, u = účet, v = vydavatel, t = čas, f = oblast, e = události.
+      # r = nejnovější vývoj podle období, p = zprávy, x = perex (v události jen jeden), u = účet, v = vydavatel, t = čas, f = oblast, e = události.
       def build_story(events)
         since = @now - (WINDOW_DAYS * 86_400)
         events = events.map { |event| event.merge(headline: headline(event)) }
@@ -135,7 +135,7 @@ module Catalog
           next if posts.empty?
 
           headline = event[:headline]
-          { n: display_title(headline[:title]), l: headline[:language], url: headline[:url], p: posts.map { |p| compact(p) } }.merge(excerpts(posts, event[:centroid]))
+          { n: display_title(headline[:title]), l: headline[:language], url: headline[:url], p: with_excerpt(posts, headline) }
         end
         posts = kept.flat_map { |e| e[:p] }
         publishers = posts.map { |p| p[:v] }.uniq.size
@@ -152,15 +152,9 @@ module Catalog
         end.to_h
       end
 
-      # U velkých událostí má perex každá zpráva, Radbot může odkázat na kteroukoli. Ostatním
-      # stačí jeden v každém jazyce, soubor by jinak zbytečně rostl.
-      def excerpts(posts, centroid)
-        best = Excerpt.best(posts, centroid)
-        all = posts.map { |p| p[:publisher] }.uniq.size >= Excerpt::PUBLISHERS
-        with = posts.each_with_index.map do |p, i|
-          compact(p).merge({ x: (Excerpt.text(p) if all || best.value?(i)) }.compact)
-        end
-        { p: with, s: best }
+      def with_excerpt(posts, headline)
+        source = Excerpt.source(posts, headline)
+        posts.map { |p| p.equal?(source) ? compact(p).merge(x: Excerpt.text(p)) : compact(p) }
       end
 
       def compact(post)

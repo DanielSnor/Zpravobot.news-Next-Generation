@@ -290,15 +290,20 @@ endless = excerpt('Dál pokračuje jen samá vata, ' * 12)
 check('bez celé věty se zkrátí na slovo', [true, true, false], [endless.length <= 250, endless.end_with?('…'), endless.end_with?(',…')])
 check('zkratka větu nekončí', true, excerpt("#{'Obce kolem řeky čekají na pomoc a chtějí peníze ' * 2}např. Zeleňák #{'a dál samá vata ' * 12}").length > 200)
 
-outlets = %w[novinkycz idnescz denikcz echo24cz aktualnecz forum24 dennikn]
-rows = outlets.each_with_index.map { |u, i| row(u, 5 - (i * 0.1), u == 'idnescz' ? BRIDGE : "#{BRIDGE}\n#{first}") }
-event = collect(noise + rows + [row('pravdask', 4, "#{BRIDGE}\n#{first}")])[0]['stories'].first['e'].first
-check('velká událost má perex u všech zpráv, které ho mají', [first, nil] + ([first] * 6), event['p'].sort_by { |p| outlets.index(p['u']) || 9 }.map { |p| p['x'] })
-check('náhradní perex je v každém jazyce', { 'cs' => ['cs', first], 'sk' => ['sk', first] },
-      event['s'].transform_values { |i| event['p'][i].values_at('l', 'x') })
-event = collect(noise + rows)[0]['stories'].first['e'].first
-check('menší událost má jen jeden perex v každém jazyce', [%w[cs sk], 2, [first, first]],
-      [event['s'].keys.sort, event['p'].count { |p| p.key?('x') }, event['s'].values.map { |i| event['p'][i]['x'] }])
+# @param rest [Hash] účet => perex; hodiny ubývají, poslední účet je nejnovější
+def excerpt_of(users, rest, titles = {})
+  rows = users.each_with_index.map { |u, i| row(u, 5 - (i * 0.1), [titles[u] || BRIDGE, rest[u]].compact.join("\n")) }
+  event = collect(noise + rows)[0]['stories'].first['e'].first
+  [event['n'], event['p'].select { |p| p.key?('x') }.map { |p| p.values_at('u', 'x') }]
+end
+outlets = %w[novinkycz idnescz denikcz echo24cz aktualnecz forum24 dennikn pravdask]
+third = 'Záchranáři ráno našli u mostu Zeleňák v řece Bystřičce ještě druhé auto.'
+name, found = excerpt_of(outlets, outlets.to_h { |u| [u, u == 'forum24' ? third : first] })
+check('perex je jen jeden a z článku v titulku, i když je jiný novější', [BRIDGE, [['aktualnecz', first]]], [name, found])
+check('titulek bez perexu: nejnovější ve stejném jazyce', [['echo24cz', third]],
+      excerpt_of(outlets, 'novinkycz' => first, 'echo24cz' => third, 'pravdask' => second * 2).last)
+check('když perex v jazyce titulku není, vezme se jiný', [['dennikn', first]], excerpt_of(outlets, 'dennikn' => first).last)
+check('událost bez perexu', [], excerpt_of(outlets, {}).last)
 
 puts '--- Oblasti ---'
 T = Catalog::Radar::Topics
