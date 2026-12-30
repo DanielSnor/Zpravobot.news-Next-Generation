@@ -239,6 +239,14 @@ end
 check('titulek české kauzy je česky, i když je slovenský novější', 'cs', headline_language(%w[cs cs cs cs sk sk]))
 check('titulek slovenské kauzy slovensky, i když je český novější', 'sk', headline_language(%w[sk sk sk sk cs cs]))
 
+shown = ->(title) { Catalog::Radar::Collector.new(conn: nil, records: []).send(:display_title, title) }
+[' - FOTO', ' – VIDEO', ' - VIDEO, FOTO', ' (video)', ' (FOTO + VIDEO)', ' (video + text)', ' - FOTOGALÉRIA', ' - VIDEO 🎥'].each do |suffix|
+  check("koncovka „#{suffix.strip}“ zmizí", BRIDGE, shown.("#{BRIDGE}#{suffix}"))
+end
+['Biskup o Vianociach (rozhovor)', 'Čo ak je pravda iná? – KOMENTÁR', 'Soud zakázal šířit video', 'Hasiči ukázali foto-video', 'Festival Praha-Foto'].each do |title|
+  check("„#{title}“ zůstane celé", title, shown.(title))
+end
+
 puts '--- Titulek, který předběhly události ---'
 missing = 'Po nehodě lodí na Bystřičce se pohřešuje kapitán Zeleňák'
 dead = 'Kapitán Zeleňák po nehodě lodí na Bystřičce zemřel'

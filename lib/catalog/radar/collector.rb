@@ -49,6 +49,11 @@ module Catalog
       # Místo titulku hlavička z X („Hokej.cz 𝕏🔁 :“): sdílení a komentáře cizích příspěvků
       SHARED = /𝕏[^:]{0,20}:\s*\z/
 
+      # „- FOTO“, „(VIDEO)“, „- VIDEO, FOTO“ na konci titulku. Rozhovor nebo komentář zůstane, ten něco říká.
+      # é v hranatých závorkách by velké É nepoznalo
+      MEDIA = /(?:foto|video|text|(?:foto|video)?gal(?:e|é)ri[ae])/i
+      MEDIA_SUFFIX = /(?:\s[-–—]\s*|\s*\()#{MEDIA}(?:\s*[,+a]\s*#{MEDIA})*\)?\s*\z/i
+
       # Katalog má u účtu s víc zdroji v různých jazycích výchozí češtinu
       LANGUAGE_OVERRIDES = { 'dennikn' => 'sk' }.freeze
 
@@ -196,7 +201,7 @@ module Catalog
 
       def display_title(title)
         t = title.gsub(/\p{Extended_Pictographic}|\u{FE0F}|[\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}]/, ' ')
-                 .sub(/\A\s*Celý článok tu\s*/i, '').sub(/\s*•\s*Informační servis\s*\z/, '').gsub(/\s+/, ' ').strip
+                 .sub(/\A\s*Celý článok tu\s*/i, '').sub(/\s*•\s*Informační servis\s*\z/, '').gsub(/\s+/, ' ').strip.sub(MEDIA_SUFFIX, '')
         t.length > TITLE_LENGTH ? "#{t[0, TITLE_LENGTH - 3].sub(/\s+\S*\z/, '')}…" : t
       end
 
