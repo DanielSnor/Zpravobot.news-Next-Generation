@@ -187,6 +187,8 @@ Titulní strana novin z týchž dat, hotové HTML v `titulka/index.html` + `titu
 
 Výběr dělá `Titulka::Edition`, stránku `Titulka::Page`. Pořadí je jako v Radaru, hlas vydavatele slábne na polovinu za třetinu období rubriky. **Otvírák** je největší jedna událost, ne nejdelší kauza; událost, o které redakce píšou aspoň z poloviny citáty nebo „údajně“, má váhu 0,6. Citát v titulku otvíráku se vymění za jiný titulek téže události, když je skoro stejně typický a není o víc než 2 hodiny starší. Titulek s „údajně“ nebo „prý“ se nemění.
 
+Titulek vede na **detail** v téže stránce (`#zprava-<značka článku>`, stejná značka jako v odkazech na Radar), jméno redakce rovnou na článek. Detail má všechny články o události a sbalené další události kauzy, bez grafu. Značka platí pro kterýkoli článek v detailu; když zpráva už ve vydání není, odkaz přejde na kauzu v Radaru. Bez JavaScriptu vedou titulky na články.
+
 Údržbot ji hlídá, až když je v `health_monitor.yml` klíč `titulka_url`; vydání starší než 2 hodiny hlásí.
 
 ### Radbot (zkušební provoz)

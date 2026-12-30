@@ -19,9 +19,11 @@
 <a href="#<%= s[:id] %>"<%= ' aria-current="page"' if main?(s) %>><%= s[:name] %></a>
 <%- end -%>
 </nav>
-<%- @edition.sections.each do |s| -%>
+<%- sections = @edition.sections -%>
+<%- sections.each do |s| -%>
 <%= section_html(s) %>
 <%- end -%>
+<%= details_html(sections) %>
 <footer class="tir"><div class="g">
 <div class="c"><h3>Tiráž</h3><p class="about">Titulku neskládá redaktor. O tom, co je velké, rozhoduje jen to, kolik českých a slovenských vydavatelů o tom píše.</p><p>Weby jednoho vydavatele se počítají jednou. Shoda neznamená, že je zpráva ověřená, často jde o tutéž agenturní zprávu.</p></div>
 <div class="c"><h3>Kdy se zpráva vejde</h3><ul>
@@ -33,15 +35,49 @@
 </div><div class="base"><span>Titulky a úryvky patří uvedeným vydavatelům.</span><span>Vydání z <%= @now.strftime('%-d. %-m. %Y %-H.%M') %></span></div></footer>
 </div><script>
 (function () {
-  var root = document.documentElement;
+  var root = document.documentElement, radar = <%= JSON.generate(radar_url).gsub('/', '\\/') %>;
+  var pages = [].slice.call(document.querySelectorAll('.page'));
+  var section = 'hlavni', shown = null, places = {};
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  document.querySelectorAll('a[data-detail]').forEach(function (a) { a.setAttribute('href', '#zprava-' + a.dataset.detail); });
+
+  // Značka článku (FNV-1a z adresy), stejná jako v odkazech na Radar
+  function mark(url) {
+    var h = 0x811c9dc5;
+    new TextEncoder().encode(url).forEach(function (b) { h = Math.imul(h ^ b, 0x01000193); });
+    return ('0000000' + (h >>> 0).toString(16)).slice(-8);
+  }
+  // Detail podle hlavního článku, jinak podle kteréhokoli článku v něm (titulek se časem mění)
+  function find(id) {
+    var stories = pages.filter(function (p) { return p.dataset.story; });
+    var exact = stories.filter(function (p) { return p.dataset.story === id; })[0];
+    if (exact) return { page: exact };
+    for (var i = 0; i < stories.length; i++) {
+      var link = [].filter.call(stories[i].querySelectorAll('li a'), function (a) { return mark(a.getAttribute('href')) === id; })[0];
+      if (link) return { page: stories[i], link: link };
+    }
+    return null;
+  }
   function show() {
-    var id = location.hash.slice(1) || 'hlavni';
-    if (!document.querySelector('[data-page="' + CSS.escape(id) + '"]')) id = 'hlavni';
-    document.querySelectorAll('.page').forEach(function (p) { p.hidden = p.dataset.page !== id; });
+    var id = location.hash.slice(1), story = /^zprava-([0-9a-f]{8})$/.exec(id), found = story && find(story[1]);
+    if (story && !found) { location.replace(radar + '&story=' + story[1]); return; } // už není ve vydání
+    if (shown) places[shown.dataset.page || shown.dataset.story] = scrollY;
+    var fromStory = shown && shown.dataset.story;
+    var page = found ? found.page : pages.filter(function (p) { return p.dataset.page === id; })[0] || pages[0];
+    if (!found) section = page.dataset.page;
+    pages.forEach(function (p) { p.hidden = p !== page; });
     document.querySelectorAll('nav a').forEach(function (a) {
-      if (a.hash === '#' + id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+      if (a.hash === '#' + section) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
-    scrollTo(0, 0);
+    shown = page;
+    if (found) {
+      page.querySelector('.back').hash = section;
+      page.querySelectorAll('details').forEach(function (d) { d.open = !!found.link && d.contains(found.link); });
+      document.title = page.querySelector('h2').textContent + ' · Titulka';
+    } else document.title = 'Titulka';
+    var opened = found && found.link && found.link.closest('details');
+    if (opened) opened.scrollIntoView({ block: 'center' });
+    else scrollTo(0, !found && fromStory ? places[section] || 0 : 0); // zpět na totéž místo strany
   }
   addEventListener('hashchange', show);
   show();

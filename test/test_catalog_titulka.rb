@@ -9,6 +9,7 @@
 $LOAD_PATH.unshift File.expand_path('../lib', __dir__)
 
 require 'json'
+require 'open3'
 require 'socket'
 require 'tmpdir'
 require 'catalog/titulka/page'
@@ -138,6 +139,90 @@ Dir.mktmpdir do |dir|
     nil
   end
   check('po chybě zůstane předchozí vydání', written, File.read("#{dir}/titulka/index.html", encoding: 'UTF-8'))
+end
+
+puts "\n--- Detail zprávy ---"
+mark = ->(post) { Catalog::Radar::Announcer.mark(post[:url]) }
+big = same('Kuba žádá zasedání OSN', 9, publisher: 'a', excerpt: 'Perex Kuby')
+older = same('Kanada se postavila proti útoku', 5, publisher: 'b', age: 3)
+newer = same('Trump hledá důvod k útoku', 4, publisher: 'c', age: 0.5)
+saga = story(big, older, newer)
+html = page(saga, story(same('Vláda schválila rozpočet', 8))).render
+details = html.scan(/<main class="page story".*?<\/main>/m)
+kuba = details.find { |d| d.include?('Perex Kuby') }
+check('každá zpráva má jeden detail, i když je ve dvou rubrikách', 2, details.size)
+check('detaily jsou schované', true, details.all? { |d| d.lines.first.include?(' hidden>') })
+targets = html.scan(/data-detail="(\h+)"/).flatten.uniq
+listed = [big, older, newer].map { |e| mark.(e) }
+check('titulky mají značku článku', true, (listed - targets).empty?)
+check('značka detailu', mark.(big), kuba[/data-story="(\h+)"/, 1])
+check('bez skriptu vede titulek na článek', true, html.include?(%(<a href="#{big[:url]}" lang="cs" data-detail="#{mark.(big)}">)))
+check('v detailu vedou odkazy na články', 0, kuba.scan('data-detail').size)
+main_event, events = kuba.split('V téže kauze')
+check('všechny články události', big[:p].map { |p| p[:url] }.reverse, main_event[/Kdo o tom píše.*/m].scan(/href="([^"]+)"/).flatten)
+check('ostatní události od nejnovější', ["Trump hledá důvod k\u00A0útoku", 'Kanada se postavila proti útoku'], events.scan(/<span class="t"[^>]*>([^<]+)/).flatten)
+check('počty za událost i za kauzu', true, kuba.include?("Píše o tom 9\u00A0vydavatelů</b> · o celé kauze 18 ·"))
+check('naposledy patří k události', true, kuba.include?('naposledy 12.00'))
+check('jediná událost má jen jeden počet', false, details.any? { |d| d != kuba && d.include?('o celé kauze') })
+check('kde číst', true, kuba.include?('>Číst na a8</a>'))
+check('odkaz na kauzu v Radaru', true, kuba.include?("https://katalog.example/zkouska/#view=radar&amp;story=#{mark.(big)}"))
+foreign = same('Kuba žádá zasedání OSN', 9)
+foreign[:p][0][:x] = 'Perex odjinud'
+check('perex z jiného článku má svůj zdroj', true, page(story(foreign)).render.include?('Perex odjinud <span class="small">(Deník &lt;X&gt;)</span>'))
+wide = story(same('Sonda přistála na Měsíci', 5, age: 60), same('Sonda poslala první snímky', 9, age: 1), area: 'science_tech')
+wide_details = page(wide).render.scan(/<main class="page story".*?<\/main>/m)
+check('ze dvou rubrik se bere detail s víc články', true, wide_details.map { |d| d.scan('<li>').size } == [14])
+
+if system('which node > /dev/null 2>&1')
+  # Skript stránky nad náhradním prohlížečem: přepínání, návrat na místo a staré odkazy
+  script = html[/<script>(.*)<\/script>/m, 1]
+  fake = <<~JS
+    const fs = require('fs'), vm = require('vm'), [script, spec] = JSON.parse(fs.readFileSync(0, 'utf8'));
+    const link = (href, box) => ({ href, getAttribute: () => href, closest: () => box });
+    const pages = spec.pages.map(id => ({ dataset: { page: id }, hidden: id !== 'hlavni' }));
+    const stories = spec.stories.map(s => {
+      const boxes = s.events.map(urls => { const b = { open: false, scrollIntoView: () => log.push('na událost') }; b.links = urls.map(u => link(u, b)); b.contains = l => b.links.includes(l); return b; });
+      const all = s.main.map(u => link(u, null)).concat(...boxes.map(b => b.links)), back = {};
+      return { boxes, back, dataset: { story: s.id }, hidden: true, querySelector: q => q === '.back' ? back : { textContent: s.title }, querySelectorAll: q => q === 'details' ? boxes : all };
+    });
+    const log = [], every = pages.concat(stories), nav = spec.pages.map(id => ({ hash: '#' + id, on: false, setAttribute() { this.on = true; }, removeAttribute() { this.on = false; } }));
+    const titles = [{ dataset: { detail: 'abc' }, setAttribute(k, v) { this[k] = v; } }];
+    const document = { title: '', documentElement: { dataset: {} }, getElementById: () => ({}), querySelectorAll: q => q === '.page' ? every : q === 'nav a' ? nav : titles };
+    const location = { hash: '', replace: u => log.push(u) };
+    let change; const box = { document, location, history: { scrollRestoration: 'auto' }, scrollY: 0, TextEncoder, matchMedia: () => ({}), addEventListener: (_, f) => { change = f; } };
+    box.scrollTo = (x, y) => { box.scrollY = y; }; vm.createContext(box); vm.runInContext(script, box);
+    const out = spec.steps.map(([hash, scroll]) => {
+      if (scroll !== undefined) box.scrollY = scroll;
+      log.length = 0; location.hash = hash; change();
+      const v = every.filter(p => !p.hidden);
+      return [v.map(p => p.dataset.page || p.dataset.story).join(), box.scrollY, nav.filter(n => n.on).map(n => n.hash).join(), v[0].back ? v[0].back.hash : '', v[0].boxes ? v[0].boxes.map(b => +b.open).join('') : '', log.join()];
+    });
+    console.log(JSON.stringify({ out, titul: titles[0].href, historie: box.history.scrollRestoration }));
+  JS
+  spec = { pages: %w[hlavni zpravy sport],
+           stories: [{ id: mark.(big), title: 'Kuba', main: big[:p].map { |p| p[:url] }, events: [newer, older].map { |e| e[:p].map { |p| p[:url] } } }] }
+  spec[:steps] = [['#sport', 0], ["#zprava-#{mark.(big)}", 640], ['#sport', 50], ['#zpravy', 300],
+                  ["#zprava-#{mark.(older[:p][1])}", 10], ["#zprava-#{mark.(big[:p][2])}", 0], ['#zprava-deadbeef', 5], ['#nesmysl', 0], ['#sport', 0]]
+  out, = Open3.capture2e('node', '-e', fake, stdin_data: JSON.generate([script, spec]))
+  begin
+    result = JSON.parse(out)
+  rescue JSON::ParserError
+    puts out
+    result = { 'out' => [] }
+  end
+  steps = result['out']
+  id = mark.(big)
+  check('titulek vede na detail', '#zprava-abc', result['titul'])
+  check('návrat neřídí prohlížeč', 'manual', result['historie'])
+  check('rubrika', ['sport', 0, '#sport', '', '', ''], steps[0])
+  check('detail začíná nahoře a pamatuje si rubriku', [id, 0, '#sport', 'sport', '00', ''], steps[1])
+  check('zpět na totéž místo', ['sport', 640, '#sport', '', '', ''], steps[2])
+  check('jiná rubrika začíná nahoře', ['zpravy', 0, '#zpravy', '', '', ''], steps[3])
+  check('článek jiné události ji rozbalí', [id, 10, '#zpravy', 'zpravy', '01', 'na událost'], steps[4])
+  check('kterýkoli článek hlavní události', [id, 0, '#zpravy', 'zpravy', '00', ''], steps[5])
+  check('co už není ve vydání, jde na Radar', 'https://katalog.example/zkouska/#view=radar&story=deadbeef', steps[6]&.last)
+  check('návrat na místo platí jen z detailu', ['sport', 0], steps[8]&.first(2))
+  check('neznámá adresa ukáže hlavní stranu', 'hlavni', steps[7]&.first)
 end
 
 puts "\n--- Build ---"

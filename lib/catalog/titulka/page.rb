@@ -5,12 +5,14 @@ require 'date'
 require 'digest'
 require 'erb'
 require 'fileutils'
+require_relative '../radar/announcer'
 require_relative 'edition'
 
 module Catalog
   module Titulka
-    # Titulka: vydání Radaru jako titulní strana novin. Jedna hotová stránka se všemi rubrikami,
-    # skript v ní jen přepíná rubriky a světlý a tmavý vzhled.
+    # Titulka: vydání Radaru jako titulní strana novin. Jedna hotová stránka se všemi rubrikami
+    # i detaily zpráv, skript v ní jen přepíná, co je vidět, a světlý a tmavý vzhled.
+    # Titulek vede na detail (#zprava-<značka článku>), bez skriptu rovnou na článek.
     #
     # Usage:
     #   Catalog::Titulka::Page.new(radar_data, records, catalog_url: url).write('tmp/catalog/titulka')
@@ -79,8 +81,8 @@ module Catalog
         <<~HTML
           <article class="edit">
           <div class="k">Hlavní událost#{" · #{AREA_NAMES[story[:area]]}" unless single?(section)}</div>
-          <h2>#{link(story[:head])}</h2>
-          <div class="by small"><b>#{story[:publishers].between?(2, 4) ? 'Píšou' : 'Píše'} o tom #{count(story[:publishers])}</b> · poprvé #{at(story[:first])} · naposledy #{at(story[:last])}</div>
+          <h2>#{detail_link(story[:head])}</h2>
+          #{byline(story)}
           <div class="cols"><div>#{lead_excerpt(story[:excerpt])}</div>#{lead_columns(story)}</div>
           </article>
         HTML
@@ -100,12 +102,73 @@ module Catalog
         if more.any?
           newest = more.sort_by { |e| -last(e) }.first(4)
           column('Jak to vidí ostatní', others.first(4).map { |p| post_item(p) }) +
-            column('V téže kauze', newest.map { |e| item("#{count(e[:publishers])} · #{at(last(e))}", e[:data]) })
+            column('V téže kauze', newest.map { |e| item(event_label(e), e[:data], detail: true) })
         else
           shown = others.first(8).map { |p| post_item(p) }
           left = shown.first((shown.size / 2.0).ceil)
           column('Jak to vidí ostatní', left) + column('A další', shown.drop(left.size))
         end
+      end
+
+      def byline(story)
+        verb = story[:publishers].between?(2, 4) ? 'Píšou' : 'Píše'
+        %(<div class="by small"><b>#{verb} o tom #{count(story[:publishers])}</b> · poprvé #{at(story[:first])} · naposledy #{at(story[:last])}</div>)
+      end
+
+      # V detailu je vypsaná jedna událost, počet za celou kauzu by nad ním mátl
+      def event_byline(story)
+        main = story[:events].first
+        byline(story.merge(publishers: main[:publishers], last: last(main)))
+          .sub('</b>', "</b> · o celé kauze #{story[:publishers]}")
+      end
+
+      def event_label(event) = "#{count(event[:publishers])} · #{at(last(event))}"
+
+      # Detaily všech zpráv vydání. Tatáž zpráva bývá ve víc rubrikách, bere se ta s nejvíc články.
+      def details_html(sections)
+        stories = sections.flat_map { |s| [s[:lead], *s[:grid], *s[:brief]].compact }
+        stories.group_by { |s| s[:head]['url'] }.values
+               .map { |same| detail_html(same.max_by { |s| s[:events].sum { |e| e[:posts].size } }) }.join("\n")
+      end
+
+      # Vnitřní strana: kdo všechno o události píše a co dalšího se v kauze stalo
+      def detail_html(story)
+        head = story[:head]
+        main, *more = story[:events]
+        <<~HTML
+          <main class="page story" data-story="#{mark(head)}" hidden>
+          <a class="back small" href="#hlavni">← Zpět</a>
+          <article class="edit">
+          <div class="k">#{AREA_NAMES[story[:area]]}#{' · slovensky' if head['l'] == 'sk'}</div>
+          <h2>#{link(head)}</h2>
+          #{more.empty? ? byline(story) : event_byline(story)}
+          <div class="cols"><div>#{detail_excerpt(story)}</div>
+          <div class="who"><h3>Kdo o tom píše</h3><ul>#{articles(main)}</ul></div></div>
+          </article>
+          #{more_events(more)}
+          <p class="more-radar small">Všechno za posledních 7 dní: <a href="#{h("#{radar_url}&story=#{mark(head)}")}">celá kauza v Radaru</a></p>
+          </main>
+        HTML
+      end
+
+      def detail_excerpt(story)
+        head, post = story.values_at(:head, :excerpt)
+        read = %(<p>#{link(head, "Číst na #{name(head['u'])}", 'read')}</p>) if head['u']
+        return read.to_s unless post
+
+        source = " <span class=\"small\">(#{h(name(post['u']))})</span>" unless post['url'] == head['url']
+        %(<p class="x" lang="#{h(post['l'])}">#{text(post['x'])}#{source}</p>#{read})
+      end
+
+      def articles(event) = event[:posts].reverse.uniq { |p| p.values_at('u', 'n') }.map { |p| post_item(p) }.join
+
+      def more_events(events)
+        return if events.empty?
+
+        items = events.sort_by { |e| -last(e) }.map do |e|
+          %(<details><summary><span class="src">#{event_label(e)}</span><span class="t" lang="#{h(e[:data]['l'])}">#{text(headline(e[:data]['n']))}</span></summary><ul>#{articles(e)}</ul></details>)
+        end
+        %(<section class="events"><h3>V téže kauze</h3>#{items.join}</section>)
       end
 
       def last(event) = event[:posts].map { |p| p['t'] }.max
@@ -115,7 +178,9 @@ module Catalog
       end
 
       def post_item(post) = item("#{h(name(post['u']))} · #{at(post['t'])}", post)
-      def item(label, post) = %(<li><span class="src">#{label}</span>#{link(post)}</li>)
+      def item(label, post, detail: false)
+        %(<li><span class="src">#{label}</span>#{detail ? detail_link(post) : link(post)}</li>)
+      end
 
       def article_html(story, section)
         head = story[:head]
@@ -124,7 +189,7 @@ module Catalog
         foot = [(count(story[:publishers]) unless single?(section)), at(story[:last])].compact.join(' · ')
         <<~HTML
           <article class="art"><div class="k">#{label}#{' · slovensky' if head['l'] == 'sk'}</div>
-          <h2>#{link(head)}</h2>
+          <h2>#{detail_link(head)}</h2>
           #{%(<p lang="#{h(excerpt['l'])}">#{text(excerpt['x'])}</p>) if excerpt}
           <div class="foot">#{link(head, name(head['u']), 'more') if head['u']}<span class="small">#{foot}</span></div></article>
         HTML
@@ -140,17 +205,20 @@ module Catalog
       def brief_html(section)
         items = section[:brief].map do |s|
           label = [(AREA_NAMES[s[:area]] unless single?(section)), count(s[:publishers])].compact.join(' · ')
-          %(<div class="t"><span class="src">#{label}</span>#{link(s[:head])}</div>)
+          %(<div class="t"><span class="src">#{label}</span>#{detail_link(s[:head])}</div>)
         end
         %(<section class="toots"><h3>Krátce</h3><div class="g">#{items.join}</div></section>)
       end
 
-      def link(post, label = nil, css_class = nil)
+      def mark(post) = Radar::Announcer.mark(post['url'].to_s)
+      def detail_link(post) = link(post, detail: true)
+
+      def link(post, label = nil, css_class = nil, detail: false)
         url = post['url'].to_s
         body = text(label || headline(post['n']))
         return body unless url.match?(%r{\Ahttps?://}i) # adresa je z cizího zdroje
 
-        %(<a#{%( class="#{css_class}") if css_class} href="#{h(url)}" lang="#{h(post['l'])}">#{body}</a>)
+        %(<a#{%( class="#{css_class}") if css_class} href="#{h(url)}" lang="#{h(post['l'])}"#{%( data-detail="#{mark(post)}") if detail}>#{body}</a>)
       end
 
       # Tečka za jednovětým titulkem do novin nepatří
