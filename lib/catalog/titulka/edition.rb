@@ -17,8 +17,8 @@ module Catalog
         { id: 'hlavni',  name: 'Hlavní', areas: AREAS, min: 8, hours: 24, short: 6 },
         { id: 'zpravy',  name: 'Zprávy', areas: %w[news], min: 5, hours: 24, short: 4 },
         { id: 'byznys',  name: 'Byznys', areas: %w[business], min: 4, hours: 48, short: 3 },
-        # Velkých zpráv z vědy a techniky je pár za týden, proto celé období Radaru
-        { id: 'veda', name: 'Věda a technika', areas: %w[science_tech], min: 4, hours: 168, short: 3 },
+        # Velkých zpráv z vědy a techniky je málo, za 3 dny by rubrika bývala prázdná
+        { id: 'veda', name: 'Věda a technika', areas: %w[science_tech], min: 4, hours: 96, short: 3 },
         { id: 'kultura', name: 'Kultura', areas: %w[culture lifestyle], min: 4, hours: 72, short: 3 },
         { id: 'sport',   name: 'Sport',  areas: %w[sport], min: 4, hours: 24, short: 3 }
       ].freeze

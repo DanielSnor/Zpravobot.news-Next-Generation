@@ -319,6 +319,22 @@ T = Catalog::Radar::Topics
   'nesmysl bez adresy' => nil, nil => nil }.each { |url, topic| check("rubrika #{url.inspect}", topic, T.section(url)) }
 def topic(urls, family: 'news') = Catalog::Radar::Topics.story(urls.map { |u| { url: u, family: family } })
 biz  = 'https://www.lidovky.cz/byznys/x'
+def titled(titles, url: 'https://www.lidovky.cz/svet/x', family: 'news')
+  Catalog::Radar::Topics.story(titles.map { |t| { url: url, family: family, title: t } })
+end
+plain = 'Vláda schválila rozpočet na příští rok'
+check('věda z titulků, i když je rubrika svět', 'science_tech', titled(['Astronauti opravili čerpadlo', 'Oprava na ISS se povedla', plain, plain]))
+check('méně než polovina titulků nestačí', 'news', titled(['Astronauti opravili čerpadlo', plain, plain]))
+check('titulek má přednost před rubrikou', 'science_tech', titled(['Hackeři ukradli kód umělé inteligence'] * 2, url: 'https://www.lidovky.cz/byznys/x'))
+check('sport má přednost před titulkem', 'sport', titled(['Film o fotbalistech Sparty'] * 2, family: 'sport'))
+words = ->(title) { Catalog::Radar::Topics::WORDS.find { |_, re| title.match?(re) }&.first }
+{ 'Vedci našli nový druh dinosaura' => 'science_tech', 'Zdražil i iPhone 18' => 'science_tech', 'Operačný tím zasahoval v horách' => nil,
+  'Zomrel režisér Juraj Jakubisko' => 'culture', 'Zemřela herečka a zpěvačka' => 'culture', 'Romanovi hrozí vězení' => nil,
+  'Sondáž veřejného mínění' => nil, 'Nová sonda míří k Marsu' => 'science_tech', 'AIDS se šíří v Africe' => nil,
+  'Kosmetika podraží' => nil, 'Kosmická loď se vrátila' => 'science_tech', 'Trump omezí vývoz čipů' => nil,
+  'Nová premiéra v opeře' => 'culture', 'Romány Milana Kundery' => 'culture', 'Operátor zdražuje' => nil, 'Novou Miss je studentka z Brna' => nil, 'Kapela Lucie končí' => 'culture', 'Kapelník dechovky' => nil }.each do |title, area|
+  check("slova v „#{title}“", area, words.(title))
+end
 news = 'https://www.lidovky.cz/domov/x'
 none = 'https://denikn.cz/minuta/1/'
 check('polovina zpráv s rubrikou stačí', 'business', topic([biz, news, none, none]))

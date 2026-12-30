@@ -51,7 +51,7 @@ check('hlavní: 8 vydavatelů je otvírák', 'Vláda schválila rozpočet', lead
 check('hlavní: 7 vydavatelů nestačí', nil, lead(story(same('Vláda schválila rozpočet', 7))))
 check('hlavní: 7 jde do Krátce', ['Vláda schválila rozpočet'], titles(section('hlavni', story(same('Vláda schválila rozpočet', 7)))[:brief]))
 check('hlavní: 5 ani do Krátce', [], section('hlavni', story(same('Vláda schválila rozpočet', 5)))[:brief])
-{ 'zpravy' => ['news', 5, 24], 'byznys' => ['business', 4, 48], 'sport' => ['sport', 4, 24], 'kultura' => ['culture', 4, 72], 'veda' => ['science_tech', 4, 168] }.each do |id, (area, min, hours)|
+{ 'zpravy' => ['news', 5, 24], 'byznys' => ['business', 4, 48], 'sport' => ['sport', 4, 24], 'kultura' => ['culture', 4, 72], 'veda' => ['science_tech', 4, 96] }.each do |id, (area, min, hours)|
   has = ->(count, age) { !section(id, story(same('Sonda přistála na Měsíci', count, age: age), area: area))[:lead].nil? }
   check("#{id}: #{min} vydavatelů za #{hours} h", [true, false, false], [has.(min, hours - 1), has.(min - 1, 1), has.(min, hours + 1)])
 end
@@ -125,7 +125,7 @@ check('odkaz jen na web', false, page(story(bad)).render.include?('javascript:')
 check('zkušební web se neukládá do vyhledávačů', [true, false], [html, page.render].map { |t| t.include?('noindex') })
 order = html[/Odkazy<.*/m].scan(/href="([^"]+)"/).flatten.first(3)
 check('odkazy v tiráži', ['https://zpravobot.news/', 'https://katalog.example/zkouska/', 'https://katalog.example/zkouska/#view=radar'], order)
-check('období v tiráži', true, html.include?("Věda a technika: aspoň 4\u00A0vydavatelé za 7 dní") && html.include?("Kultura: aspoň 4\u00A0vydavatelé za 72 hodin"))
+check('období v tiráži', true, html.include?("Věda a technika: aspoň 4\u00A0vydavatelé za 4 dny") && html.include?("Kultura: aspoň 4\u00A0vydavatelé za 72 hodin"))
 check('prázdná rubrika to řekne', 6, page.render.scan('se teď na ničem neshodl').size)
 check('pořadí rubrik v menu', ['Hlavní', 'Zprávy', 'Byznys', 'Věda a technika', 'Kultura', 'Sport'], html[/<nav.*?<\/nav>/m].scan(/>([^<>\n]+)<\/a>/).flatten)
 check('jen hlavní rubrika je vidět', %w[hlavni], html.scan(/<main data-page="(\w+)" class="page">/).flatten)
