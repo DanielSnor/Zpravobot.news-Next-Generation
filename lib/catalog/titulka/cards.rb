@@ -16,7 +16,7 @@ module Catalog
     #   cards.publish(cards.card(source, posts))   # vyhodí výjimku, když stránka není na webu
     class Cards
       IMAGE    = 'karta.png' # čtvercový, Mastodon pak kartu ukáže malou
-      NAME     = 'Titulka …jen to hlavní' # řádek nad nadpisem karty
+      NAME     = "Titulka …\u00A0jen to hlavní" # řádek nad nadpisem karty
       DEFAULT  = 'Titulky redakcí vedle sebe a co se v kauze stalo dál.'
       OLDER_BY = 2 * 3600 # starší perex může říkat, že se to teprve stane
       MARK     = /\A\h{8}\z/
