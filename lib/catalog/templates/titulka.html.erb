@@ -28,7 +28,7 @@
 <div class="c"><h3>Tiráž</h3><p class="about">Titulku neskládá redaktor. O tom, co je velké, rozhoduje jen to, kolik českých a slovenských vydavatelů o tom píše.</p><p>Weby jednoho vydavatele se počítají jednou. Shoda neznamená, že je zpráva ověřená, často jde o tutéž agenturní zprávu.</p></div>
 <div class="c"><h3>Kdy se zpráva vejde</h3><ul>
 <%- Edition::SECTIONS.each do |s| -%>
-<li><%= s[:name] %>: aspoň <%= count(s[:min]) %> za <%= s[:hours] %> hodin</li>
+<li><%= s[:name] %>: aspoň <%= count(s[:min]) %> za <%= period(s[:hours]) %></li>
 <%- end -%>
 </ul></div>
 <div class="c"><h3>Odkazy</h3><ul><li><a href="https://zpravobot.news/">Zprávobot.news</a></li><li><a href="<%= h(@catalog_url) %>/">Katalog</a></li><li><a href="<%= h(radar_url) %>">Radar</a></li></ul></div>

@@ -239,6 +239,8 @@ module Catalog
         "#{number}\u00A0#{{ 1 => 'vydavatel', 2 => 'vydavatelé', 3 => 'vydavatelé', 4 => 'vydavatelé' }.fetch(number, 'vydavatelů')}"
       end
 
+      def period(hours) = hours > 72 ? "#{hours / 24} dní" : "#{hours} hodin"
+
       def at(timestamp)
         time = local(timestamp)
         days = (@now.to_date - time.to_date).to_i

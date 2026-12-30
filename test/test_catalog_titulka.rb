@@ -51,10 +51,12 @@ check('hlavní: 8 vydavatelů je otvírák', 'Vláda schválila rozpočet', lead
 check('hlavní: 7 vydavatelů nestačí', nil, lead(story(same('Vláda schválila rozpočet', 7))))
 check('hlavní: 7 jde do Krátce', ['Vláda schválila rozpočet'], titles(section('hlavni', story(same('Vláda schválila rozpočet', 7)))[:brief]))
 check('hlavní: 5 ani do Krátce', [], section('hlavni', story(same('Vláda schválila rozpočet', 5)))[:brief])
-{ 'zpravy' => ['news', 5, 24], 'byznys' => ['business', 4, 48], 'sport' => ['sport', 4, 24], 'kultura' => ['science_tech', 4, 72] }.each do |id, (area, min, hours)|
+{ 'zpravy' => ['news', 5, 24], 'byznys' => ['business', 4, 48], 'sport' => ['sport', 4, 24], 'kultura' => ['culture', 4, 72], 'veda' => ['science_tech', 4, 168] }.each do |id, (area, min, hours)|
   has = ->(count, age) { !section(id, story(same('Sonda přistála na Měsíci', count, age: age), area: area))[:lead].nil? }
   check("#{id}: #{min} vydavatelů za #{hours} h", [true, false, false], [has.(min, hours - 1), has.(min - 1, 1), has.(min, hours + 1)])
 end
+check('věda není v kultuře', [nil, true], %w[kultura veda].map { |id| section(id, story(same('Sonda přistála na Měsíci', 9), area: 'science_tech'))[:lead] && true })
+check('životní styl je v kultuře', true, !section('kultura', story(same('V zoo se narodilo mládě', 9), area: 'lifestyle'))[:lead].nil?)
 check('sport nepatří do zpráv', nil, section('zpravy', story(same('Sparta vyhrála derby', 9), area: 'sport'))[:lead])
 two_accounts = same('Vláda schválila rozpočet', 8)
 two_accounts[:p][0][:v] = two_accounts[:p][1][:v]
@@ -123,7 +125,8 @@ check('odkaz jen na web', false, page(story(bad)).render.include?('javascript:')
 check('zkušební web se neukládá do vyhledávačů', [true, false], [html, page.render].map { |t| t.include?('noindex') })
 order = html[/Odkazy<.*/m].scan(/href="([^"]+)"/).flatten.first(3)
 check('odkazy v tiráži', ['https://zpravobot.news/', 'https://katalog.example/zkouska/', 'https://katalog.example/zkouska/#view=radar'], order)
-check('prázdná rubrika to řekne', 5, page.render.scan('se teď na ničem neshodl').size)
+check('období v tiráži', true, html.include?("Věda a technika: aspoň 4\u00A0vydavatelé za 7 dní") && html.include?("Kultura: aspoň 4\u00A0vydavatelé za 72 hodin"))
+check('prázdná rubrika to řekne', 6, page.render.scan('se teď na ničem neshodl').size)
 check('jen hlavní rubrika je vidět', %w[hlavni], html.scan(/<main data-page="(\w+)" class="page">/).flatten)
 Dir.mktmpdir do |dir|
   files = page.write("#{dir}/titulka")
