@@ -127,6 +127,7 @@ order = html[/Odkazy<.*/m].scan(/href="([^"]+)"/).flatten.first(3)
 check('odkazy v tiráži', ['https://zpravobot.news/', 'https://katalog.example/zkouska/', 'https://katalog.example/zkouska/#view=radar'], order)
 check('období v tiráži', true, html.include?("Věda a technika: aspoň 4\u00A0vydavatelé za 7 dní") && html.include?("Kultura: aspoň 4\u00A0vydavatelé za 72 hodin"))
 check('prázdná rubrika to řekne', 6, page.render.scan('se teď na ničem neshodl').size)
+check('pořadí rubrik v menu', ['Hlavní', 'Zprávy', 'Byznys', 'Věda a technika', 'Kultura', 'Sport'], html[/<nav.*?<\/nav>/m].scan(/>([^<>\n]+)<\/a>/).flatten)
 check('jen hlavní rubrika je vidět', %w[hlavni], html.scan(/<main data-page="(\w+)" class="page">/).flatten)
 Dir.mktmpdir do |dir|
   files = page.write("#{dir}/titulka")

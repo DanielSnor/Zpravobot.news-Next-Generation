@@ -182,9 +182,9 @@ Titulní strana novin z týchž dat, hotové HTML v `titulka/index.html` + `titu
 | Hlavní | všechny | 8 | 24 h | 6 |
 | Zprávy | Zprávy | 5 | 24 h | 4 |
 | Byznys | Byznys | 4 | 48 h | 3 |
-| Sport | Sport | 4 | 24 h | 3 |
-| Kultura | Kultura, Životní styl | 4 | 72 h | 3 |
 | Věda a technika | Věda a technika | 4 | 7 dní | 3 |
+| Kultura | Kultura, Životní styl | 4 | 72 h | 3 |
+| Sport | Sport | 4 | 24 h | 3 |
 
 Výběr dělá `Titulka::Edition`, stránku `Titulka::Page`. Pořadí je jako v Radaru, hlas vydavatele slábne na polovinu za třetinu období rubriky. **Otvírák** je největší jedna událost, ne nejdelší kauza; událost, o které redakce píšou aspoň z poloviny citáty nebo „údajně“, má váhu 0,6. Citát v titulku otvíráku se vymění za jiný titulek téže události, když je skoro stejně typický a není o víc než 2 hodiny starší. Titulek s „údajně“ nebo „prý“ se nemění.
 
