@@ -52,6 +52,7 @@ module Catalog
         data = JSON.parse(JSON.generate(radar))
         @generated_at = data.fetch('generated_at')
         @stories = data.fetch('stories')
+        @stories.each { |s| s['e'].each { |e| renew(e) } }
       end
 
       # Rozhoduje se podle :publishers (za období rubriky), čtenáři se píše :total (za 7 dní, stejně v detailu).
@@ -75,6 +76,16 @@ module Catalog
       end
 
       private
+
+      # Událost se jmenuje podle novějšího článku, když její titulek už neplatí
+      def renew(event)
+        newer = event.delete('o') or return
+        event.merge!(newer.slice('n', 'l', 'url'))
+        event['p'].each do |post|
+          post.delete('x')
+          post['x'] = newer['x'] if newer['x'] && post['url'] == newer['from']
+        end
+      end
 
       def contents(section)
         all = ranked(section)

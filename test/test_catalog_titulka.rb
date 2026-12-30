@@ -212,6 +212,19 @@ check('o víc než 2 h starší se nepoužije nikde', false, odd.(3.5).include?(
 own = same('Vláda schválila rozpočet', 9, excerpt: 'Rozhodla dnes.')
 check('vlastní perex je bez zdroje', true, grid.(page(*many.first(3), story(own)).render).include?('Rozhodla dnes.</p>'))
 
+puts "\n--- Titulek, který předběhly události ---"
+sea = event([['Kapitán se pohřešuje', 9]] * 6 + [['Kapitán zemřel', 1]] * 3, headline: 'Kapitán se pohřešuje')
+sea[:p][5][:x] = 'Pátrání pokračuje.'
+update = sea[:p].last
+overtaken = ->(o) { page(story(sea.merge(o: o))).render }
+sea_html = overtaken.({ n: update[:n], l: 'cs', url: update[:url], x: 'Našli ho odpoledne.', from: sea[:p][7][:url] })
+check('otvírák i detail mají nový titulek', ['Kapitán zemřel'] * 2, sea_html.scan(%r{<h2><a[^>]*>([^<]+)</a></h2>}).flatten.first(2))
+check('a perex z nových článků', [true, false], ['Našli ho odpoledne.', 'Pátrání pokračuje.'].map { |t| sea_html.include?(t) })
+check('původní článek zůstane v detailu i se značkou', true, sea_html[/<main class="page story".*?<\/main>/m].include?(%(href="#{sea[:p][5][:url]}")))
+check('bez nového perexu není žádný', false, overtaken.({ n: update[:n], l: 'cs', url: update[:url] }).include?('Pátrání pokračuje.'))
+lesser = story(same('Vláda schválila rozpočet', 9), sea.merge(o: { n: update[:n], l: 'cs', url: update[:url] }))
+check('mění se i u vedlejší události kauzy', [true, false], page(lesser).render[/<section class="events">.*?<\/summary>/m].then { |t| ['Kapitán zemřel', 'pohřešuje'].map { |w| t.include?(w) } })
+
 puts "\n--- Cizí text ---"
 evil = %q{"><script>alert(1)</script><img src=x onerror='alert(1)'> & „text“ zprávy}
 dirty = same("Vláda #{evil}", 9)

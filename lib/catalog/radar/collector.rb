@@ -5,6 +5,7 @@ require_relative 'clusterer'
 require_relative 'excerpt'
 require_relative 'language'
 require_relative 'latest'
+require_relative 'overtaken'
 require_relative 'topics'
 
 module Catalog
@@ -134,7 +135,8 @@ module Catalog
       end
 
       # Klíče jsou krátké, soubor se stahuje do prohlížeče: n = titulek, l = jazyk,
-      # r = nejnovější vývoj podle období, p = zprávy, x = perex (v události jen jeden), u = účet, v = vydavatel, t = čas, f = oblast, e = události.
+      # r = nejnovější vývoj podle období, p = zprávy, x = perex (v události jen jeden), u = účet, v = vydavatel, t = čas, f = oblast, e = události,
+      # o = novější titulek pro Titulku, když původní předběhly události (Overtaken).
       def build_story(events)
         since = @now - (WINDOW_DAYS * 86_400)
         events = events.map { |event| event.merge(headline: headline(event)) }
@@ -143,7 +145,7 @@ module Catalog
           next if posts.empty?
 
           headline = event[:headline]
-          { n: display_title(headline[:title]), l: headline[:language], url: headline[:url], p: with_excerpt(posts, headline) }
+          { n: display_title(headline[:title]), l: headline[:language], url: headline[:url], p: with_excerpt(posts, headline), o: overtaken(posts, headline) }.compact
         end
         posts = kept.flat_map { |e| e[:p] }
         publishers = posts.map { |p| p[:v] }.uniq.size
@@ -151,6 +153,15 @@ module Catalog
 
         { id: events.first[:posts].first[:id], f: Topics.story(events.flat_map { |e| e[:posts] }), e: kept, r: latest(events),
           rank: [-publishers, -posts.size] }
+      end
+
+      # Perex jen z nových článků, starý by k novému titulku neseděl; from = adresa článku, ze kterého je
+      def overtaken(posts, headline)
+        found = Overtaken.find(posts, headline, skip: POOR_TITLE) or return
+        post = found[:post]
+        source = Excerpt.source(found[:posts], post)
+        { n: display_title(post[:title]), l: post[:language], url: post[:url],
+          x: source && Excerpt.text(source), from: source && source[:url] }.compact
       end
 
       def latest(events)

@@ -239,6 +239,40 @@ end
 check('titulek české kauzy je česky, i když je slovenský novější', 'cs', headline_language(%w[cs cs cs cs sk sk]))
 check('titulek slovenské kauzy slovensky, i když je český novější', 'sk', headline_language(%w[sk sk sk sk cs cs]))
 
+puts '--- Titulek, který předběhly události ---'
+missing = 'Po nehodě lodí na Bystřičce se pohřešuje kapitán Zeleňák'
+dead = 'Kapitán Zeleňák po nehodě lodí na Bystřičce zemřel'
+past = { publisher: 'p0', language: 'cs', t: 0, title: missing, vec: { a: 1.0 } }
+fresh = lambda do |count, title = dead, hour: 5, **changes|
+  (1..count).map { |i| { publisher: "p#{i}", language: 'cs', t: (hour * HOUR) + i, title: title, vec: { b: 1.0 } }.merge(changes) }
+end
+renewed = ->(posts, head = past) { Catalog::Radar::Overtaken.find([head, *posts], head, skip: Catalog::Radar::Collector::POOR_TITLE)&.dig(:post, :title) }
+check('tři vydavatelé stačí, dva ne', [dead, nil], [renewed.(fresh.(3)), renewed.(fresh.(2))])
+check('víc článků téhož vydavatele je jeden', nil, renewed.(fresh.(4, publisher: 'p1')))
+check('mladší než 3 hodiny nestačí', nil, renewed.(fresh.(3, hour: 2.9)))
+check('titulek o hotové věci zůstane', nil, renewed.(fresh.(3), past.merge(title: BRIDGE.sub('hledají', 'našli'))))
+check('nedokončený se nenahradí nedokončeným', nil, renewed.(fresh.(3, 'Pátrání pokračuje, kapitán Zeleňák je nezvěstný')))
+['Jak kapitán Zeleňák na Bystřičce zemřel', 'Nehoda na Bystřičce: Co víme o smrti kapitána', 'Zemřel kapitán Zeleňák?', "ONLINE #{dead}"].each do |title|
+  check("nenahradí ho „#{title}“", nil, renewed.(fresh.(3, title)))
+end
+alone = fresh.(3).each_with_index.map { |p, i| p.merge(vec: { "x#{i}": 1.0 }) }
+check('novou zprávu musí mít i jiný vydavatel', nil, renewed.(alone))
+ago = fresh.(3, 'Kapitána Zeleňáka našli živého', hour: 5) + fresh.(3, hour: 20)
+check('vybírá se z posledních 12 hodin', [dead, 3], Catalog::Radar::Overtaken.find([past, *ago], past, skip: /\0/).then { |f| [f[:post][:title], f[:posts].size] })
+mixed_languages = fresh.(2, 'Kapitán Zeleňák zomrel pri nehode lodí', language: 'sk') + fresh.(1, publisher: 'p3')
+check('přednost má jazyk události', dead, renewed.([*mixed_languages, past.merge(publisher: 'p9', t: 60)]))
+words = ->(title) { title.match?(Catalog::Radar::Overtaken::UNFINISHED) }
+check('co je nedokončené', [true] * 6, ['Fico míří do Moskvy', 'Závodem odstartuje Turné', 'Rusko chystá útok', 'Brankár je nezvestný', 'Trump podepíše zákon', 'Vláda bude jednat'].map(&words))
+check('co není', [false] * 4, ['Závod odstartoval v pátek', 'Budějovice vyhrály', 'Hledání skončilo', 'Rozhodnutí padlo'].map(&words))
+
+body = "\nZáchranáři ho vytáhli z Bystřičky až odpoledne, na palubě byl sám a záchrannou vestu neměl."
+first_news = [*users, 'aktualnecz', 'forum24', 'pravdask'].map { |u| row(u, 20, missing) }
+wreck = first_news + %w[novinkycz idnescz denikcz].map { |u| row(u, 10, "#{dead}#{body}") }
+found = collect(noise + wreck)[0]['stories'].first['e'].first
+check('do radar.json jde vedle původního titulku i nový s perexem', [missing, dead, true, true],
+      [found['n'], found['o']['n'], found['o']['x'].start_with?('Záchranáři'), found['p'].map { |p| p['url'] }.include?(found['o']['from'])])
+check('bez vývoje tam není', false, collect(noise + first_news)[0]['stories'].first['e'].first.key?('o'))
+
 puts '--- Nejnovější vývoj ---'
 def development(rows) = collect(noise + rows)[0]['stories'].first&.fetch('r')&.transform_values { |p| p['n'] }
 start  = wave(users, 40, BRIDGE)
