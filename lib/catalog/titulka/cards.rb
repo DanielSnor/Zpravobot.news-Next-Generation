@@ -16,6 +16,7 @@ module Catalog
     #   cards.publish(cards.card(source, posts))   # vyhodí výjimku, když stránka není na webu
     class Cards
       IMAGE    = 'karta.png' # čtvercový, Mastodon pak kartu ukáže malou
+      NAME     = 'Titulka …jen to důležité' # řádek nad nadpisem karty
       DEFAULT  = 'Titulky redakcí vedle sebe a co se v kauze stalo dál.'
       OLDER_BY = 2 * 3600 # starší perex může říkat, že se to teprve stane
       MARK     = /\A\h{8}\z/
@@ -62,7 +63,7 @@ module Catalog
           <meta name="robots" content="noindex">
           <title>#{h(card[:title])} · Titulka</title>
           <meta property="og:type" content="website">
-          <meta property="og:site_name" content="Titulka">
+          <meta property="og:site_name" content="#{h(NAME)}">
           <meta property="og:title" content="#{h(headline(card[:count]))}">
           <meta property="og:description" content="#{h(card[:excerpt] || DEFAULT)}">
           <meta property="og:image" content="#{h(@base + IMAGE)}">
