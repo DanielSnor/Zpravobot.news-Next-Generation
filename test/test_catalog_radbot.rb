@@ -233,7 +233,7 @@ check('text: titulek, kdo píše, odkaz', [TITLE, '', 'a 9 dalších.'], [*text.
 check('první je redakce, od které je titulek', MARK.("https://#{text[/Píšou o tom (web\d+|Web Nula),/, 1].sub('Web Nula', 'web0')}.example/a"), mark)
 page = $files["zkouska/titulka/z/#{mark}.html"]
 meta = ->(name, html = page) { CGI.unescapeHTML(html[/property="og:#{name}" content="([^"]*)"/, 1]) }
-check('karta', ['Titulka …jen to důležité', 'Co o tom píše 12 redakcí', 'Perex <s> „uvozovkami“ & znaky.', "#{home}karta.png"], %w[site_name title description image].map(&meta))
+check('karta', ['Titulka …jen to hlavní', 'Co o tom píše 12 redakcí', 'Perex <s> „uvozovkami“ & znaky.', "#{home}karta.png"], %w[site_name title description image].map(&meta))
 check('cizí text je ošetřený', false, page.include?('<s>'))
 check('stránka čtenáře přesune na detail', [true, true], [page.include?("location.replace('../#zprava-#{mark}')"), page.include?(%(<a href="../#zprava-#{mark}">))])
 check('nejdřív nahrát, pak ověřit', %w[POST GET], $requests.map(&:first))
