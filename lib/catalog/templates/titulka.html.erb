@@ -44,7 +44,7 @@
   var root = document.documentElement, notice = document.querySelector('.notice');
   var archive = null, missing = null; // stažený archiv a značka, která v něm není
   var pages = [].slice.call(document.querySelectorAll('.page'));
-  var section = 'hlavni', shown = null, places = {};
+  var section = 'hlavni', shown = null, places = {}, arrived = false; // arrived: čtenář už tu něco viděl
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   document.querySelectorAll('a[data-detail]').forEach(function (a) { a.setAttribute('href', '#zprava-' + a.dataset.detail); });
 
@@ -89,6 +89,11 @@
       say(message);
     });
   }
+  // Umami vidí celé vydání jako jednu stránku, rubriky a zprávy se mu hlásí zvlášť
+  function count(name, data) {
+    if (window.umami) window.umami.track(name, data);
+    else if (document.readyState !== 'complete') addEventListener('load', function () { if (window.umami) window.umami.track(name, data); }, { once: true });
+  }
   function say(message) { notice.textContent = message; notice.hidden = !message; }
   function show() {
     var id = location.hash.slice(1), story = /^zprava-([0-9a-f]{8})$/.exec(id), found = story && find(story[1], pages);
@@ -97,6 +102,7 @@
     if (shown) places[shown.dataset.page || shown.dataset.story] = scrollY;
     var fromStory = shown && shown.dataset.story;
     var page = found ? found.page : pages.filter(function (p) { return p.dataset.page === id; })[0] || pages[0];
+    var before = section;
     if (!found) section = page.dataset.page;
     pages.forEach(function (p) { p.hidden = p !== page; });
     document.querySelectorAll('nav a').forEach(function (a) {
@@ -107,7 +113,12 @@
       page.querySelector('.back').hash = section;
       page.querySelectorAll('details').forEach(function (d) { d.open = !!found.link && d.contains(found.link); });
       document.title = page.querySelector('h2').textContent + ' · Titulka';
-    } else document.title = 'Titulka';
+      count('Zpráva', { titulek: page.querySelector('h2').textContent, odkud: arrived ? 'z titulky' : 'z odkazu' });
+    } else {
+      document.title = 'Titulka';
+      if (section !== before) count('Rubrika', { rubrika: document.querySelector('nav a[aria-current]').textContent });
+    }
+    arrived = true;
     var opened = found && found.link && found.link.closest('details');
     if (opened) opened.querySelector('summary').scrollIntoView({ block: 'center' });
     else scrollTo(0, !found && fromStory ? places[section] || 0 : 0); // zpět na totéž místo strany

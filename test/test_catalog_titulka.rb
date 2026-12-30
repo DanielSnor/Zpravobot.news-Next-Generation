@@ -124,6 +124,7 @@ check('odkaz jen na web', false, page(story(bad)).render.include?('javascript:')
 check('odkaz, kterým Mastodon ověří web v profilu', true, html[/<head>.*<\/head>/m].include?('<link rel="me" href="https://zpravobot.news/@titulka">'))
 check('návštěvnost se měří jen na titulka.online a tiráž to říká', [true, true],
       [html.match?(/<script defer src="[^"]+" data-website-id="[^"]+" data-domains="titulka\.online">/), html.include?('Návštěvy počítá')])
+check('hlásí se i otevření rubriky a zprávy', [true, true], [html.include?("count('Rubrika'"), html.include?("count('Zpráva'")])
 check('zkušební web se neukládá do vyhledávačů', [true, false], [html, page.render].map { |t| t.include?('noindex') })
 order = html[/Odkazy<.*/m].scan(/href="([^"]+)"/).flatten
 check('odkazy v tiráži', ['https://zpravobot.news/', 'https://katalog.example/zkouska/', 'https://zpravobot.news/@titulka'], order)
@@ -217,13 +218,13 @@ if system('which node > /dev/null 2>&1')
       return { boxes, back, dataset: { story: s.id, also: s.also }, hidden: true, querySelector: q => q === '.back' ? back : { textContent: s.title }, querySelectorAll: q => q === 'details' ? boxes : all };
     };
     const stories = spec.stories.map(makeStory);
-    const log = [], every = pages.concat(stories), nav = spec.pages.map(id => ({ hash: '#' + id, on: false, setAttribute() { this.on = true; }, removeAttribute() { this.on = false; } }));
+    const log = [], every = pages.concat(stories), nav = spec.pages.map(id => ({ hash: '#' + id, textContent: id, on: false, setAttribute() { this.on = true; }, removeAttribute() { this.on = false; } }));
     const titles = [{ dataset: { detail: 'abc' }, setAttribute(k, v) { this[k] = v; } }];
     const notice = { hidden: true, textContent: '' }, wrap = { insertBefore: p => { every.push(p); return p; } };
     let fetched = 0, online = false;
-    const document = { title: '', querySelector: q => q === '.notice' ? notice : wrap, documentElement: { dataset: {} }, getElementById: () => ({}), querySelectorAll: q => q === '.page' ? every : q === 'nav a' ? nav : titles };
+    const document = { title: '', querySelector: q => q === '.notice' ? notice : q === 'nav a[aria-current]' ? nav.find(n => n.on) : wrap, documentElement: { dataset: {} }, getElementById: () => ({}), querySelectorAll: q => q === '.page' ? every : q === 'nav a' ? nav : titles };
     const location = { hash: '' };
-    let change; const box = { document, location, history: { scrollRestoration: 'auto' }, scrollY: 0, TextEncoder, Error, fetch: async () => { fetched++; return { ok: online, status: 404, text: async () => '' }; }, DOMParser: function () { this.parseFromString = () => ({ querySelectorAll: () => spec.archive.map(makeStory) }); }, matchMedia: () => ({}), addEventListener: (_, f) => { change = f; } };
+    const counted = []; let change; const box = { window: { umami: { track: (name, data) => counted.push([name, ...Object.values(data)].join('|')) } }, document, location, history: { scrollRestoration: 'auto' }, scrollY: 0, TextEncoder, Error, fetch: async () => { fetched++; return { ok: online, status: 404, text: async () => '' }; }, DOMParser: function () { this.parseFromString = () => ({ querySelectorAll: () => spec.archive.map(makeStory) }); }, matchMedia: () => ({}), addEventListener: (_, f) => { change = f; } };
     box.scrollTo = (x, y) => { box.scrollY = y; }; vm.createContext(box); vm.runInContext(script, box);
     (async () => {
     const out = [];
@@ -237,7 +238,7 @@ if system('which node > /dev/null 2>&1')
       const v = every.filter(p => !p.hidden);
       out.push([v.map(p => p.dataset.page || p.dataset.story).join(), box.scrollY, nav.filter(n => n.on).map(n => n.hash).join(), v[0].back ? v[0].back.hash : '', v[0].boxes ? v[0].boxes.map(b => +b.open).join('') : '', log.join(), notice.hidden ? '' : notice.textContent, during, fetched]);
     }
-    console.log(JSON.stringify({ out, titul: titles[0].href, historie: box.history.scrollRestoration }));
+    console.log(JSON.stringify({ out, titul: titles[0].href, historie: box.history.scrollRestoration, pocty: counted }));
     })();
   JS
   spec = { pages: %w[hlavni zpravy sport],
@@ -258,6 +259,9 @@ if system('which node > /dev/null 2>&1')
   id = mark.(big)
   check('titulek vede na detail', '#zprava-abc', result['titul'])
   check('návrat neřídí prohlížeč', 'manual', result['historie'])
+  check('počítá se rubrika i zpráva, návrat do téže rubriky ne',
+        ['Rubrika|sport', 'Zpráva|Kuba|z titulky', 'Rubrika|zpravy', 'Zpráva|Kuba|z titulky'], result['pocty']&.first(4))
+  check('zpráva z archivu se počítá také', true, result['pocty']&.include?('Zpráva|Zemětřesení|z titulky'))
   check('rubrika', ['sport', 0, '#sport', '', '', ''], steps[0].first(6))
   check('detail začíná nahoře a pamatuje si rubriku', [id, 0, '#sport', 'sport', '00', ''], steps[1].first(6))
   check('zpět na totéž místo', ['sport', 640, '#sport', '', '', ''], steps[2].first(6))

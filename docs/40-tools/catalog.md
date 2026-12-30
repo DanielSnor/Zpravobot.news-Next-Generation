@@ -191,6 +191,8 @@ Výběr dělá `Titulka::Edition`, stránku `Titulka::Page`. Pořadí je jako v 
 
 Titulek vede na **detail** v téže stránce (`#zprava-<značka článku>`, stejná značka jako v odkazech na Radar), jméno redakce rovnou na článek. Detail má za celých 7 dní všechny články o události a sbalené další události kauzy, bez grafu. Značka platí pro kterýkoli článek v detailu. Když zpráva ve vydání není, stránka ji najde v `archiv.html` (detaily všech kauz za 7 dní, asi 220 kB po kompresi, stahuje se jen v tomto případě); starší než 7 dní už nemá a řekne to nad dnešním vydáním. Čtenáři Titulka o Radaru nic neříká a neodkazuje na něj. Bez JavaScriptu vedou titulky na články.
 
+Návštěvnost měří Umami, jen na doméně titulka.online. Celé vydání je pro něj jedna stránka, proto se zvlášť hlásí události **Rubrika** a **Zpráva** (titulek a jestli čtenář přišel `z titulky`, nebo `z odkazu`).
+
 Údržbot ji hlídá, až když je v `health_monitor.yml` klíč `titulka_url`; vydání starší než 2 hodiny hlásí.
 
 Zkušební provoz pouští `cron_radar_test.sh` z vlastní složky, z ostrého zbnw-ng jen čte. Předlohy ikon a obrázků profilu jsou v `assets/titulka/`: `*.svg` jsou ikony, `pozadi.html` koláž, `tvar.swift` vypíše obrys T a `swift snimek.swift pozadi.html pozadi.png 1500 500` ji vykreslí (jen na Macu, písmo New York jinde není). `profil.rb` nastaví texty a obrázky účtu.
