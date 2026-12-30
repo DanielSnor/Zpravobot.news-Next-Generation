@@ -326,6 +326,12 @@ tests:
     tags: [offline, health]
     description: "RunnerHealthCheck: crash detection, staleness, consecutive crashes, thresholds"
 
+  test_catalog_check:
+    file: test/test_catalog_check.rb
+    category: unit
+    tags: [offline, health, catalog]
+    description: "CatalogCheck: stáří dat na webu, nedostupný web, odložené hlášení"
+
   test_source_wizard_helpers:
     file: test/test_source_wizard_helpers.rb
     category: unit
