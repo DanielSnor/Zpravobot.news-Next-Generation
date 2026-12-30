@@ -230,7 +230,7 @@ mark = links[0][/(\h{8})\.html\z/, 1]
 check('jediný odkaz vede na stránku s kartou', ["#{home}z/#{mark}.html"], links)
 check('značka patří článku z titulku', true, with_excerpt['p'].any? { |p| MARK.(p['url']) == mark })
 check('text: titulek, kdo píše, odkaz', [TITLE, '', 'a 9 dalších.'], [*text.lines(chomp: true).first(2), text.lines(chomp: true)[2][/a \d+ .*/]])
-check('první je redakce, od které je titulek', MARK.("https://#{text[/Píšou o tom (web\d+|Web Nula),/, 1].sub('Web Nula', 'web0')}.example/a"), mark)
+check('první je redakce, od které je titulek', MARK.("https://#{text[/Píše o tom (web\d+|Web Nula),/, 1].sub('Web Nula', 'web0')}.example/a"), mark)
 page = $files["zkouska/titulka/z/#{mark}.html"]
 meta = ->(name, html = page) { CGI.unescapeHTML(html[/property="og:#{name}" content="([^"]*)"/, 1]) }
 check('karta', ["Titulka …\u00A0jen to hlavní", 'Co o tom píše 12 redakcí', 'Perex <s> „uvozovkami“ & znaky.', "#{home}karta.png"], %w[site_name title description image].map(&meta))

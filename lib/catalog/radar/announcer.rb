@@ -227,7 +227,7 @@ module Catalog
       def text(posts, source) = @cards ? card_text(posts, source) : article_text(posts, source)
 
       def card_text(posts, source)
-        "#{title(source)}\n\n#{also([source, *others(posts, source)], 'Píšou o tom')}\n#{@cards.url(self.class.mark(source['url']))}"
+        "#{title(source)}\n\n#{also([source, *others(posts, source)], 'Píše o tom')}\n#{@cards.url(self.class.mark(source['url']))}"
       end
 
       def others(posts, source)
@@ -236,7 +236,7 @@ module Catalog
 
       # První odkaz musí být článek, Mastodon z něj udělá náhledovou kartu
       def article_text(posts, source)
-        "#{title(source)}\n\nZdroj: #{name(source['u'])}\n#{source['url']}\n\n#{also(others(posts, source), 'Píšou o tom i')}\n#{@story_url}#{self.class.mark(source['url'])}"
+        "#{title(source)}\n\nZdroj: #{name(source['u'])}\n#{source['url']}\n\n#{also(others(posts, source), 'Píše o tom i')}\n#{@story_url}#{self.class.mark(source['url'])}"
       end
 
       def also(posts, intro)
