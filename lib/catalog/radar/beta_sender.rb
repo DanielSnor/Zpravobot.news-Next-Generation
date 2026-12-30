@@ -8,7 +8,7 @@ module Catalog
     # Odesílání Radbota ve zkušebním provozu. Účet i viditelnost jsou natvrdo: MastodonPublisher
     # bez viditelnosti zveřejňuje veřejně a záměna účtu by poslala zkoušku ostrým sledujícím.
     class BetaSender
-      ACCOUNT    = 'betabot'
+      ACCOUNT    = 'titulka'
       VISIBILITY = 'private' # jen sledující; na Bluesky most takový příspěvek nepřenáší
       INSTANCE   = 'https://zpravobot.news'
 

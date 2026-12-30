@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Radbot ve zkušebním provozu: ohlašuje velké události z Radaru přes testovacího @betabot,
+# Radbot ve zkušebním provozu: ohlašuje velké události z Radaru přes @titulka,
 # jen pro jeho sledující. Bez --send nic neodesílá, jen zapisuje, co by poslal.
 #
 # Čte hotový radar.json a data.json z buildu katalogu, databázi nepotřebuje.
@@ -37,7 +37,7 @@ OptionParser.new do |o|
   o.on('--out DIR', 'Kam zapisovat rozhodnutí a stav') { |v| options[:out] = v }
   o.on('--story-url URL', 'Začátek odkazu na kauzu, přidá se značka článku') { |v| options[:story_url] = v }
   o.on('--cards', 'Karta příspěvku z Titulky') { options[:cards] = true }
-  o.on('--send', 'Odesílat přes @betabot, jen pro sledující') { options[:send] = true }
+  o.on('--send', 'Odesílat přes @titulka, jen pro sledující') { options[:send] = true }
 end.parse!
 
 read = ->(path) { JSON.parse(File.read(path, encoding: 'UTF-8')) }

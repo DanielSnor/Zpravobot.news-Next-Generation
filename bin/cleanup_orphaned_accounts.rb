@@ -17,7 +17,7 @@ $LOAD_PATH.unshift File.expand_path('../lib', __dir__)
 require_relative '../lib/source_wizard/source_manager'
 
 # Speciální účty vyloučené z reportu (testovací, systémové)
-EXCLUDED_ACCOUNTS = %w[betabot].freeze
+EXCLUDED_ACCOUNTS = %w[betabot titulka].freeze
 
 BASE_DIR      = File.expand_path('..', __dir__)
 ACCOUNTS_FILE = File.join(BASE_DIR, 'config', 'mastodon_accounts.yml')

@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Radbot: co a kdy ohlásí (Announcer) a že zkušebně píše jen přes @betabot sledujícím (BetaSender)
+# Radbot: co a kdy ohlásí (Announcer) a že zkušebně píše jen přes @titulka sledujícím (BetaSender)
 #
 # Usage: ruby test/test_catalog_radbot.rb
 
@@ -178,17 +178,17 @@ class StubPublisher
   def verify_credentials = { 'username' => @username }
   def publish(text, **options) = (@calls << [text, options]; { 'id' => '42' })
 end
-publisher = StubPublisher.new('betabot')
+publisher = StubPublisher.new('titulka')
 check('vrací id', '42', Catalog::Radar::BetaSender.new(publisher).call('text', 'id1', 'https://x.example/1', 'sk'))
 check('jen sledujícím, jako odpověď a s klíčem', { visibility: 'private', in_reply_to_id: 'id1', idempotency_key: 'radbot-https://x.example/1', language: 'sk' },
       publisher.calls[0][1])
-other = StubPublisher.new('zpravobot')
+other = StubPublisher.new('betabot')
 refused = begin
   Catalog::Radar::BetaSender.new(other).call('text', nil, 'k', 'cs')
 rescue RuntimeError => e
   e.message
 end
-check('přes jiný účet neodešle', [true, []], [refused.include?('zpravobot'), other.calls])
+check('přes jiný účet neodešle', [true, []], [refused.include?('betabot'), other.calls])
 
 puts '--- Karta z Titulky ---'
 # Web, který drží nahrané soubory. $broken: :upload = odmítne nahrání, :page = stránku neukáže, :old = ukáže starou
