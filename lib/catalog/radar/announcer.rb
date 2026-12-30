@@ -10,7 +10,8 @@ module Catalog
     # když ho dostane.
     #
     # Ohlásí se událost, ne kauza: až o ní během `hours` píše `publishers` vydavatelů.
-    # Další velká událost téže kauzy je odpověď pod předchozím příspěvkem.
+    # Další velká událost téže kauzy je odpověď pod předchozím příspěvkem. Stejně tak druhá vlna
+    # téže události: když hranici po pauze překročí znovu, stalo se kolem ní něco nového.
     #
     # Usage:
     #   Announcer.new(radar: radar_json, names: { 'ct24' => 'ČT24' }, state: {}, now: Time.now).call
@@ -21,6 +22,7 @@ module Catalog
       QUIET_TO     = 7
       STALE        = 3 * 3600       # co se nestihlo ohlásit včas, už není novinka
       THREAD_PAUSE = 6 * 3600
+      WAVE_PAUSE   = 6 * 3600       # jak dlouho musí být událost pod hranicí, aby další vlna byla nová
       THREAD_LIFE  = 6 * 86_400     # starší příspěvek už mohl zmizet (automatické mazání)
       KEEP         = 8 * 86_400     # Radar vidí 7 dní zpět
       SAME_EVENT   = 0.2            # podíl společných článků, od kterého jde o tutéž událost
@@ -73,21 +75,32 @@ module Catalog
 
       def candidates
         found = @stories.flat_map do |story|
-          story['e'].filter_map do |event|
-            reached = reached_at(event['p']) or next
-            { story: story, event: event, reached: reached, due: due_at(reached) }
+          story['e'].flat_map do |event|
+            waves(event['p']).map do |wave|
+              { story: story, event: event.merge('p' => wave[:posts]), urls: event['p'].map { |p| p['url'] }.uniq,
+                reached: wave[:from], last: wave[:to], due: due_at(wave[:from]) }
+            end
           end
         end
         found.sort_by { |c| c[:reached] }
       end
 
-      # Kdy událost poprvé dosáhla dost vydavatelů v posuvném okně
-      def reached_at(posts)
+      # Vlny: souvislá období, kdy událost má v posuvném okně dost vydavatelů. Každá má jen své
+      # zprávy, aby titulek a odkaz druhé vlny nebyly z té první.
+      # @return [Array<Hash>] { from:, to:, posts: }
+      def waves(posts)
         posts = posts.sort_by { |p| p['t'] }
-        posts.find do |last|
-          window = posts.select { |p| p['t'] <= last['t'] && p['t'] > last['t'] - (@hours * 3600) }
-          window.map { |p| p['v'] }.uniq.size >= @publishers
-        end&.fetch('t')
+        found = posts.map { |p| p['t'] }.select { |time| enough?(posts, time) }.slice_when { |a, b| b - a > WAVE_PAUSE }.to_a
+        starts = found.each_with_index.map { |times, i| i.zero? ? 0 : [times.first - (@hours * 3600), found[i - 1].last].max }
+        found.each_with_index.map do |times, i|
+          own = posts.select { |p| p['t'] > starts[i] && (starts[i + 1].nil? || p['t'] <= starts[i + 1]) }
+          { from: times.first, to: times.last, posts: own }
+        end
+      end
+
+      def enough?(posts, time)
+        window = posts.select { |p| p['t'] <= time && p['t'] > time - (@hours * 3600) }
+        window.map { |p| p['v'] }.uniq.size >= @publishers
       end
 
       def due_at(reached)
@@ -102,9 +115,10 @@ module Catalog
       def quiet?(time) = time.hour >= QUIET_FROM || time.hour < QUIET_TO
 
       def decide(candidate)
-        urls = candidate[:event]['p'].map { |p| p['url'] }.uniq
-        if (known = @done.find { |d| same?(d['urls'], urls) })
+        urls = candidate[:urls]
+        if (known = @done.find { |d| same?(d['urls'], urls) && candidate[:reached] - last_wave(d) <= WAVE_PAUSE })
           known['urls'] |= urls
+          known['wave'] = [last_wave(known), candidate[:last]].max
           return
         end
 
@@ -118,7 +132,7 @@ module Catalog
         return decision if decision['what'] == 'failed'
 
         @done << { 'at' => @now.to_i, 'sent' => why.nil?, 'title' => title(source), 'publisher' => source['v'],
-                   'urls' => urls, 'id' => decision['id'] }.compact
+                   'urls' => urls, 'wave' => candidate[:last], 'id' => decision['id'] }.compact
         decision
       end
 
@@ -142,6 +156,9 @@ module Catalog
           'first' => posts.map { |p| p['t'] }.min, 'reached' => candidate[:reached],
           'publishers' => posts.map { |p| p['v'] }.uniq.size, 'area' => candidate[:story]['f'] }.compact
       end
+
+      # Kdy událost naposledy držela hranici; starší záznamy to nemají, tam platí čas rozhodnutí
+      def last_wave(done) = done['wave'] || done['at']
 
       def same?(known, urls)
         (known & urls).size >= SAME_EVENT * [known.size, urls.size].min && (known & urls).any?

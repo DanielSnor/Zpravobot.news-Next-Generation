@@ -37,7 +37,7 @@ end
 def radar(*stories) = { 'stories' => stories.map { |events| { 'id' => '1', 'f' => 'news', 'e' => events } } }
 
 def run(radar, now, state = {}, **options)
-  announcer = Catalog::Radar::Announcer.new(radar: radar, names: { 'web0' => ':bot: Web Nula' }, state: state, now: now, **options)
+  announcer = Catalog::Radar::Announcer.new(radar: radar, names: { 'web0' => ':bot: Web Nula' }, state: JSON.parse(JSON.generate(state)), now: now, **options)
   [announcer.call, JSON.parse(JSON.generate(announcer.state))]
 end
 def kinds(found) = found.map { |d| [d['what'], d['why']].compact.join(' ') }
@@ -82,6 +82,30 @@ _, late = run(radar([event('a', 10, NOON)]), NOON + (4 * HOUR))
 check('pod neohlášenou událost se neodpovídá', ['post'], kinds(run(radar([event('a', 10, NOON), follow]), NOON + (7 * HOUR), late)[0]))
 old = JSON.parse(JSON.generate(state)).tap { |s| s['done'][0]['at'] -= 6 * 86_400 }
 check('pod příspěvek starší 6 dní taky ne', ['post'], kinds(run(radar([event('a', 10, NOON), follow]), NOON + (7 * HOUR), old)[0]))
+
+puts '--- Druhá vlna téže události ---'
+toll = 'Počet obětí zříceného mostu stoupl na osm, policie má podezřelého'
+wave = lambda do |hours, count = 10|
+  event('a', 14, NOON).tap { |e| e['p'] += event("vlna#{hours}", count, NOON + (hours * HOUR), title: toll)['p'] }
+end
+later = NOON + (20 * HOUR)
+found, second = run(radar([wave.(20)]), later, state)
+check('ohlásí se jako odpověď a s novým titulkem', [['reply'], TITLE, toll], [kinds(found), found[0]['under'], found[0]['title']])
+check('odkaz a počet jen z nové vlny', [true, 10], [found[0]['text'][%r{https?://\S+}].end_with?('/vlna20'), found[0]['publishers']])
+check('a jen jednou', [], kinds(run(radar([wave.(20)]), later + HOUR, second)[0]))
+check('s 9 vydavateli ne', [], kinds(run(radar([wave.(20, 9)]), later, state)[0]))
+check('po čtyřech hodinách pod hranicí ještě ne', [], kinds(run(radar([wave.(5.8)]), NOON + (5.8 * HOUR), state)[0]))
+unsent = JSON.parse(JSON.generate(state)).tap { |s| s['done'][0]['sent'] = false }
+check('když se první vlna neohlásila, je to nový příspěvek', ['post'], kinds(run(radar([wave.(20)]), later, unsent)[0]))
+legacy = JSON.parse(JSON.generate(state)).tap { |s| s['done'][0].delete('wave') }
+check('starší záznam bez času vlny stačí', [['reply'], []],
+      [kinds(run(radar([wave.(20)]), later, legacy)[0]), kinds(run(radar([event('a', 10, NOON)]), NOON + HOUR, legacy)[0])])
+steady = (0..5).map { |i| NOON + (i * 4 * HOUR) }
+long = event('a', 10, NOON).tap { |e| e['p'] = steady.flat_map { |t| event("v#{t.to_i}", 10, t)['p'] } }
+walked = steady.reduce({}) { |s, t| run(radar([long.merge('p' => long['p'].select { |p| p['t'] <= t.to_i })]), t, s)[1] }
+check('událost, která hranici drží pořád, se ohlásí jednou', 1, walked['done'].size)
+trimmed = long.merge('p' => long['p'].last(20))
+check('ani když její začátek z Radaru zmizí', [], kinds(run(radar([trimmed]), steady.last + HOUR, walked)[0]))
 
 puts '--- Text ---'
 text = run(radar([event('a', 12, NOON)]), NOON)[0][0]['text']
