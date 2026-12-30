@@ -133,7 +133,7 @@ check('prázdná rubrika to řekne', 6, page.render.scan('se teď na ničem nesh
 check('pořadí rubrik v menu', ['Hlavní', 'Zprávy', 'Byznys', 'Věda a technika', 'Kultura', 'Sport'], html[/<nav.*?<\/nav>/m].scan(/>([^<>\n]+)<\/a>/).flatten)
 check('jen hlavní rubrika je vidět', %w[hlavni], html.scan(/<main data-page="(\w+)" class="page">/).flatten)
 Dir.mktmpdir do |dir|
-  files = page.write("#{dir}/titulka")
+  files = page(story(same('Vláda schválila rozpočet', 9))).write("#{dir}/titulka")
   check('stránka se nahrává až po stylu a archivu', %w[titulka.css karta.png favicon.png ikona.png archiv.html index.html], files)
   linked = File.read("#{dir}/titulka/index.html", encoding: 'UTF-8').scan(/<link rel="(?:icon|apple-touch-icon)"[^>]*href="([^"]+)"/).flatten
   check('ikony ze stránky existují', [%w[favicon.png ikona.png], true], [linked, linked.all? { |f| File.size?("#{dir}/titulka/#{f}") }])
@@ -372,12 +372,25 @@ source = File.read(File.expand_path('../bin/build_catalog.rb', __dir__), encodin
 eval(source[/^def write_titulka.*?^end/m]) # rubocop:disable Security/Eval
 def log(message) = ($log = message)
 Dir.mktmpdir do |dir|
-  data = { generated_at: NOW, stories: [] }
-  run = ->(radar, target) { write_titulka(radar, RECORDS, { output: dir, target: target }, 'https://k.example') }
-  check('na ostrý web nejde', [[], false], [run.(data, 'prod'), Dir.exist?("#{dir}/titulka")])
-  check('na test ano', %w[titulka/titulka.css titulka/karta.png titulka/favicon.png titulka/ikona.png titulka/archiv.html titulka/index.html], run.(data, 'test'))
+  data = { generated_at: NOW, stories: [story(same('Vláda schválila rozpočet', 9))] }
+  out = "#{dir}/titulka"
+  run = lambda do |radar, target, url = nil|
+    FileUtils.rm_rf(out)
+    write_titulka(radar, RECORDS, { output: dir, target: target }, 'https://k.example', url)
+  end
+  all = %w[titulka/titulka.css titulka/karta.png titulka/favicon.png titulka/ikona.png titulka/archiv.html titulka/index.html]
+  hidden = -> { File.read("#{out}/index.html", encoding: 'UTF-8').include?('content="noindex"') }
+  check('ostrý katalog ji bez vlastního webu nevydá', [[], false], [run.(data, 'prod'), Dir.exist?(out)])
+  check('s vlastním webem ano, vyhledávače zatím ne', [all, true], [run.(data, 'prod', 'https://t.example'), hidden.call])
+  ENV['TITULKA_INDEX'] = '1'
+  check('TITULKA_INDEX=1 ji vyhledávačům pustí, zkušební nikdy', [false, true],
+        [%w[prod test].map { |target| run.(data, target, 'https://t.example') && hidden.call }].flatten)
+  ENV.delete('TITULKA_INDEX')
+  check('na test ano', all, run.(data, 'test'))
+  check('po zápisu nezůstane rozepsaný soubor', [], Dir.glob("#{dir}/**/*.tmp"))
   check('bez Radaru nic', [], run.(nil, 'test'))
   check('chyba nezastaví build', [[], true], [run.({ generated_at: NOW }, 'test'), $log.include?('Titulka selhala')])
+  check('prázdné vydání nevyjde', [[], true, false], [run.({ generated_at: NOW, stories: [] }, 'test'), $log.include?('prázdné vydání'), Dir.exist?(out)])
 end
 
 puts "\n--- Vlastní web ---"

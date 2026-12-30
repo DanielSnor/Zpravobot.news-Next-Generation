@@ -433,6 +433,25 @@ Dir.mktmpdir do |dir|
   end
 end
 
+puts '--- Sběr v buildu ---'
+build_source = File.read(File.expand_path('../bin/build_catalog.rb', __dir__), encoding: 'UTF-8')
+eval(build_source[/^def collect_radar_json.*?^end/m]) # rubocop:disable Security/Eval
+def log(message) = ($log = message)
+database = ->(rows) { Struct.new(:conn, :schema).new(StubConn.new(rows), 'zpravobot') }
+check('prázdný Radar je chyba', [nil, true], [collect_radar_json(RECORDS, database.([])), $log.include?('žádná kauza')])
+check('s kauzou projde', 1, collect_radar_json(RECORDS, database.(noise + four.map { |u| row(u, 0.1, BRIDGE) } + [row('forum24', 0.1, BRIDGE)]))&.fetch(:stories)&.size)
+urls = build_source[/^titulka_url = .*?^die '--titulka.*?\n/m]
+own = lambda do |url, target, flag|
+  ENV['TITULKA_URL'] = url
+  options = { target: target, titulka: flag }
+  define_singleton_method(:die) { |*, **| throw :died, :konec }
+  catch(:died) { eval("#{urls}\ntitulka_url", binding) } # rubocop:disable Security/Eval
+ensure
+  ENV.delete('TITULKA_URL')
+end
+check('vlastní web: ostro ano, test jen s --titulka', ['https://t', nil, 'https://t', nil, :konec],
+      [own.('https://t', 'prod', false), own.('https://t', 'test', false), own.('https://t', 'test', true), own.('', 'prod', false), own.(nil, 'test', true)])
+
 puts '--- Zkušební web ---'
 Dir.mktmpdir do |dir|
   robots = [true, false].map do |noindex|
@@ -455,11 +474,11 @@ Dir.mktmpdir do |dir|
   config = File.join(dir, 'config')
   FileUtils.mkdir_p(config)
   File.write(File.join(config, 'global.yml'), "infrastructure:\n  catalog_prod_url: https://katalog.example\n")
-  build = lambda do |env|
+  build = lambda do |env, *args|
     base = { 'ZBNW_CONFIG_DIR' => config, 'SURFER_URL' => nil, 'SURFER_TEST_URL' => 'https://katalog.example/',
              'SURFER_TEST_DIR' => nil, 'SURFER_TEST_USERNAME' => 'test', 'SURFER_TEST_PASSWORD' => 'test' }
     out, status = Open3.capture2e(base.merge(env), RbConfig.ruby, '-r', fake, File.expand_path('../bin/build_catalog.rb', __dir__),
-                                  '--web-only', '--upload-test', '--output', dir)
+                                  '--web-only', '--upload-test', '--output', dir, *args)
     [out.scan(/^POST (\S+) (\S*)/), status.exitstatus]
   end
   check('bez podsložky se na ostrou adresu nic nenahraje', [[], 2], build.call({}))
@@ -467,6 +486,7 @@ Dir.mktmpdir do |dir|
   check('s podsložkou projde', 0, code)
   check('všechny soubory jdou do podsložky, jménem a heslem', [true, true],
         [posts.size > 5, posts.all? { |path, auth| path.start_with?('katalog.example/api/files/zkouska/') && auth == 'Basic' }])
+  check('--titulka bez adresy skončí', [[], 2], build.call({ 'SURFER_TEST_DIR' => 'zkouska', 'TITULKA_URL' => nil }, '--titulka'))
   posts, = build.call('SURFER_TEST_DIR' => 'zkouska', 'SURFER_TEST_PASSWORD' => nil, 'SURFER_TEST_TOKEN' => 'x')
   check('bez hesla se použije token', ['Bearer'], posts.map(&:last).uniq)
 end

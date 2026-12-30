@@ -18,7 +18,11 @@ module HealthChecks
 
     def run
       state = File.join(@config[:radbot_dir], STATE)
-      return result(:ok, 'není zapnutý') unless File.exist?(state)
+      unless File.exist?(state)
+        return result(:ok, 'není zapnutý') unless @config[:radbot_send]
+
+        return result(:warning, 'Zapnutý, ale nemá stav a nepíše', "Přenést #{STATE} do #{@config[:radbot_dir]}/")
+      end
 
       minutes = ((Time.now - File.mtime(state)) / 60).floor
       if minutes > (@config.threshold(:radbot_stale_minutes) || 120)

@@ -6,6 +6,7 @@ require 'cgi'
 require 'date'
 require 'fileutils'
 require_relative '../support/loggable'
+require_relative 'whole_file'
 
 module Catalog
   # Vyrobí statické soubory katalogu z agregovaných záznamů:
@@ -211,9 +212,7 @@ module Catalog
     end
 
     def write_file(dir, name, content)
-      path = File.join(dir, name)
-      File.write(path, content)
-      path
+      Catalog.write_whole(File.join(dir, name), content)
     end
 
     def template_path(name)

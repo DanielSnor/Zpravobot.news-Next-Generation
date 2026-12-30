@@ -86,7 +86,7 @@ Podrobné CLI viz [`cli.md`](cli.md).
 | 13 | BroadcastQueue | Broadcast, který ve frontě čeká přes hodinu (`broadcast_stuck_minutes`): webhook server běží, ale frontu nikdo nezpracovává |
 | 14 | Katalog | Web katalogu odpovídá a má čerstvá data: účty do 26 hodin (`catalog_accounts_hours`), příspěvky do 8 hodin (`catalog_posts_hours`). Dívá se na web, ne do logu, protože úplný build skončí úspěchem i se selhaným sběrem příspěvků |
 | 15 | Radar | `radar.json` na webu není starší než 2 hodiny (`radar_stale_minutes`) |
-| 16 | Radbot | Bot v posledních 2 hodinách běžel (`radbot_stale_minutes`) a daří se mu odesílat. Že nic nenapsal, chyba není; v souhrnu je jen počet příspěvků za 24 hodin |
+| 16 | Radbot | Bot v posledních 2 hodinách běžel (`radbot_stale_minutes`) a daří se mu odesílat. Že nic nenapsal, chyba není; zapnutý (`RADBOT_SEND=1`) bez `stav.json` ano. V souhrnu je jen počet příspěvků za 24 hodin |
 
 ### Alert úrovně
 

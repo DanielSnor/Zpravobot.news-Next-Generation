@@ -350,6 +350,12 @@ tests:
     tags: [offline, health, catalog]
     description: "RadarCheck a RadbotCheck: čerstvost radar.json, běh a odesílání bota"
 
+  test_catalog_cron:
+    file: test/test_catalog_cron.rb
+    category: unit
+    tags: [offline, catalog]
+    description: "cron_catalog.sh: zámek, časový limit a kdy po buildu píše Radbot"
+
   test_catalog_titulka:
     file: test/test_catalog_titulka.rb
     category: unit

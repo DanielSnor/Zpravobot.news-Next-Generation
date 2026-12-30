@@ -375,13 +375,14 @@ Dir.mktmpdir('radbot_') do |dir|
     def (Catalog::Titulka::Cards).new(url, user:, password:) = (puts("KARTY \#{url} \#{user} \#{password}"); exit)
   RUBY
   login = lambda do |url|
-    env = { 'TITULKA_URL' => 'https://t.example', 'TITULKA_USERNAME' => 'tu', 'TITULKA_PASSWORD' => 'tp',
+    env = { 'SURFER_TEST_URL' => 'https://k.example', 'TITULKA_URL' => 'https://t.example', 'TITULKA_USERNAME' => 'tu', 'TITULKA_PASSWORD' => 'tp',
             'SURFER_TEST_USERNAME' => 'su', 'SURFER_TEST_PASSWORD' => 'sp' }
     Open3.capture2e(env, 'ruby', '-I', File.expand_path('../lib', __dir__), '-r', "#{dir}/cards.rb",
                     File.expand_path('../bin/radbot.rb', __dir__), '--catalog', dir, '--out', "#{dir}/out", '--cards', '--story-url', "#{url}#zprava-").first[/KARTY.*/]
   end
   check('Titulka na vlastním webu', 'KARTY https://t.example/ tu tp', login.call('https://t.example/'))
   check('Titulka v podsložce katalogu', 'KARTY https://k.example/titulka/ su sp', login.call('https://k.example/titulka/'))
+  check('jinam heslo nejde', [nil, nil], [login.call('https://cizi.example/'), login.call('https://t.example.cizi.cz/')])
 
   # Odesílač nahrazený zápisem do souboru; pásmo tak, aby bylo poledne a test prošel i v noci
   File.write("#{dir}/stub.rb", <<~RUBY)
@@ -389,10 +390,17 @@ Dir.mktmpdir('radbot_') do |dir|
     def (Catalog::Radar::BetaSender).from_config = ->(*) { File.write('#{dir}/sent', 'x', mode: 'a'); 'id1' }
   RUBY
   midday = now.utc.hour - 12
-  Open3.capture2e({ 'TZ' => "TST#{midday}" }, 'ruby', '-I', File.expand_path('../lib', __dir__), '-r', "#{dir}/stub.rb",
-                  File.expand_path('../bin/radbot.rb', __dir__), '--catalog', dir, '--out', "#{dir}/sending", '--send')
+  send = lambda do |*args|
+    Open3.capture2e({ 'TZ' => "TST#{midday}" }, 'ruby', '-I', File.expand_path('../lib', __dir__), '-r', "#{dir}/stub.rb",
+                    File.expand_path('../bin/radbot.rb', __dir__), '--catalog', dir, '--out', "#{dir}/sending", '--send', *args)
+  end
+  output, status = send.call
+  check('bez stavu neodesílá', [false, true, false], [status.success?, output.include?('nevím, co už bylo ohlášeno'), File.exist?("#{dir}/sent")])
+  send.call('--first-run')
   decided = %w[10-za-6h 8-za-24h].map { |v| File.read("#{dir}/sending/#{v}.jsonl").lines.size }
   check('rozhodují obě varianty, odesílá jen první', [[1, 1], 'x'], [decided, File.read("#{dir}/sent")])
+  send.call
+  check('podruhé už stav má a nic neopakuje', 'x', File.read("#{dir}/sent"))
 
   output, status = script.call(now.to_i - (3 * HOUR))
   check('ze starého Radaru nerozhoduje', [false, true], [status.success?, output.include?('nerozhoduji')])

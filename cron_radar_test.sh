@@ -30,7 +30,7 @@ exec 9>"$DIR/tmp/lock"
 flock -n 9 || { echo "[$(date '+%F %T')] předchozí běh ještě trvá, přeskakuji" >> "$LOG"; exit 0; }
 
 echo "[$(date '+%F %T')] === start ${MODE[*]:-plný build} $* ===" >> "$LOG"
-timeout 900 bundle exec ruby bin/build_catalog.rb --upload-test --no-stubs "${MODE[@]}" "$@" >> "$LOG" 2>&1
+timeout 900 bundle exec ruby bin/build_catalog.rb --upload-test --titulka --no-stubs "${MODE[@]}" "$@" >> "$LOG" 2>&1
 CODE=$?
 echo "[$(date '+%F %T')] === konec, kód $CODE ===" >> "$LOG"
 

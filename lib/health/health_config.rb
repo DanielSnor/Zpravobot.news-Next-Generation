@@ -11,7 +11,7 @@ class HealthConfig
     mastodon_instance: 'https://zpravobot.news',
     catalog_url: 'https://katalog.zpravobot.news',
     radar_data_url: 'https://katalog.zpravobot.news/radar.json',
-    titulka_url: nil, # doplnit, až bude mít Titulka ostrou adresu
+    titulka_url: nil, # bez adresy se Titulka nehlídá
 
     # Alert bot
     alert_bot_token: ENV['ZPRAVOBOT_MONITOR_TOKEN'],
@@ -49,6 +49,7 @@ class HealthConfig
     # Paths
     log_dir: ENV['ZBNW_DIR'] ? "#{ENV['ZBNW_DIR']}/logs" : '/app/data/zbnw-ng/logs',
     health_log_dir: ENV['ZBNW_DIR'] ? "#{ENV['ZBNW_DIR']}/logs/health" : '/app/data/zbnw-ng/logs/health',
+    radbot_send: ENV['RADBOT_SEND'] == '1', # stejný přepínač jako v cron_catalog.sh
     radbot_dir: "#{ENV['ZBNW_DIR'] || '/app/data/zbnw-ng'}/logs/radbot",
     broadcast_queue_dir: ENV['BROADCAST_QUEUE_DIR'] || "#{ENV['ZBNW_DIR'] || '/app/data/zbnw-ng'}/queue/broadcast"
   }.freeze

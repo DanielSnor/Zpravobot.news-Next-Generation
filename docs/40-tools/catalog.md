@@ -97,7 +97,9 @@ Tokeny pro zápis na Surfer jsou v `env.sh` (jen na produkci):
 | `SURFER_TOKEN` | prod access token (zápis na katalog.zpravobot.news) |
 | `SURFER_TEST_USERNAME` + `SURFER_TEST_PASSWORD` | přihlášení pro `--upload-test` (starší Surfer: `SURFER_TEST_TOKEN`) |
 | `SURFER_TEST_DIR` | podsložka pro test, když nemá vlastní web. Na adresu ostrého katalogu se bez ní test nenahraje |
-| `TITULKA_URL` + `TITULKA_USERNAME` + `TITULKA_PASSWORD` | vlastní web Titulky. Soubory jdou do jeho kořene, odkaz na katalog vede na ostrý a chyba nahrání nezastaví Radar ani bota. Bez adresy zůstává v podsložce `titulka/` |
+| `TITULKA_URL` + `TITULKA_USERNAME` + `TITULKA_PASSWORD` | vlastní web Titulky. Soubory jdou do jeho kořene, odkaz na katalog vede na ostrý a chyba nahrání nezastaví Radar ani bota. Bez adresy se na ostro nevydává. Zkušební běh (`--upload-test`) na ni nahrává, jen když má i `--titulka`, jinak zůstane v podsložce `titulka/` |
+| `TITULKA_INDEX=1` | pustí na Titulku vyhledávače, jinak má `noindex` |
+| `RADBOT_SEND=1` | po ostrém běhu s čerstvým Radarem píše Radbot |
 | `SURFER_URL` / `SURFER_TEST_URL` | volitelný env override URL z global.yml |
 
 Token se generuje v **Surfer adminu** (Access Tokens); upload jde přes Surfer HTTP API `PUT /api/files/<path>` (token jako `Authorization: Bearer` i `?access_token=`). Doména a samotná Surfer app žijí v Cloudronu, ne v repu.
@@ -176,7 +178,7 @@ Prahy jsou naladěné na týdnu 22.–29. 12. 2026. Při změně pravidel spusti
 
 ### Titulka (zkušební provoz)
 
-Titulní strana novin z týchž dat, hotové HTML v `titulka/index.html` + `archiv.html` + `titulka.css`. Vzniká v každém běhu, který obnoví Radar, ale **jen s `--upload-test`**. Když selže, Radar i katalog se nahrají dál a na webu zůstane předchozí vydání (v logu `Titulka selhala`). Stránka vychází v pražském čase bez ohledu na čas serveru.
+Titulní strana novin z týchž dat, hotové HTML v `titulka/index.html` + `archiv.html` + `titulka.css`. Vzniká v každém běhu, který obnoví Radar; na ostro jen s `TITULKA_URL`. Prázdné vydání ani prázdný Radar (žádná kauza) se nenahraje. Když selže, Radar i katalog se nahrají dál a na webu zůstane předchozí vydání (v logu `Titulka selhala`). Stránka vychází v pražském čase bez ohledu na čas serveru.
 
 | Rubrika | Oblasti | Vydavatelů | Za | Krátce od |
 |---|---|---|---|---|
@@ -193,7 +195,7 @@ Titulek vede na **detail** v téže stránce (`#zprava-<značka článku>`, stej
 
 Návštěvnost měří Umami, jen na doméně titulka.online. Celé vydání je pro něj jedna stránka, proto se zvlášť hlásí události **Rubrika** a **Zpráva** (titulek a jestli čtenář přišel `z titulky`, nebo `z odkazu`).
 
-Údržbot ji hlídá, až když je v `health_monitor.yml` klíč `titulka_url`; vydání starší než 2 hodiny hlásí.
+Údržbot ji hlídá, když je v `health_monitor.yml` klíč `titulka_url`; vydání starší než 2 hodiny hlásí.
 
 Zkušební provoz pouští `cron_radar_test.sh` z vlastní složky, z ostrého zbnw-ng jen čte. Předlohy ikon a obrázků profilu jsou v `assets/titulka/`: `*.svg` jsou ikony, `pozadi.html` koláž, `tvar.swift` vypíše obrys T a `swift snimek.swift pozadi.html pozadi.png 1500 500` ji vykreslí (jen na Macu, písmo New York jinde není). `profil.rb` nastaví texty a obrázky účtu.
 
@@ -205,7 +207,22 @@ S `--send` píše přes `@titulka` jen pro jeho sledující (`Radar::BetaSender`
 
 S `--cards` má příspěvek jediný odkaz a náhledovou kartu z Titulky („Co o tom píše 10 redakcí“, perex ne o víc než 2 hodiny starší než titulek a čtvercové `karta.png`). Mastodon při skládání karty nevidí část adresy za `#`, proto má každá ohlášená zpráva vlastní stránku `titulka/z/<značka>.html` (`Titulka::Cards`), která čtenáře hned přesune na detail. Bot ji nahraje a ověří dřív, než napíše; když to nejde, odejde podoba s odkazem na článek a v logu je `post bez karty`. Srážka za weby bez náhledu (`NO_CARD`) tu neplatí. Stránky se po 8 dnech mažou, jejich seznam je v `stav.json`.
 
- Co už bylo ohlášeno, drží `logs/radbot/stav.json`; bez něj by bot událost z posledních 3 hodin ohlásil znovu.
+ Co už bylo ohlášeno, drží `logs/radbot/stav.json`; bez něj by bot událost z posledních 3 hodin ohlásil znovu. Proto `--send` bez `stav.json` skončí chybou, první spuštění vůbec potřebuje `--first-run`.
+
+### Přechod Titulky a Radbota na ostrý provoz
+
+Zkušební a ostrý běh nesmějí jet zároveň: přepisovaly by si titulka.online a bot by psal dvakrát.
+
+1. Sloučit větev, nasadit kód a hned přidat do cronu `47 * * * * /app/data/zbnw-ng/cron_catalog.sh --radar-only`. Údržbot od té chvíle hlídá i Radar a data starší než 2 hodiny hlásí.
+2. Ručně spustit `cron_catalog.sh`. V katalogu přibude pohled Radar; Titulka a bot zatím jedou ze zkušebního provozu.
+3. Smazat v Cloudronu řádek `cron_radar_test.sh` a počkat, až doběhne poslední běh.
+4. Zkopírovat `zbnw-ng-radar/logs/radbot/` do `zbnw-ng/logs/radbot/`.
+5. Do ostrého `env.sh` přidat `export TITULKA_URL=https://titulka.online` a `export RADBOT_SEND=1` (přihlášení `TITULKA_*` tam už je).
+6. Ručně spustit `cron_catalog.sh --radar-only`, zkontrolovat `logs/catalog_radar_*.log` a čas uzávěrky na webu.
+7. Příkazy `check radar`, `check titulka` a `check radbot` u Údržbota musí být v pořádku.
+8. Až to poběží, uklidit složku `zbnw-ng-radar` a `2905-test` v Surferu. Pro vyhledávače přidat `TITULKA_INDEX=1`.
+
+Zpět: odebrat `RADBOT_SEND` a `TITULKA_URL` z `env.sh`; na titulka.online zůstane poslední vydání.
 
 ---
 

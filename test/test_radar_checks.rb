@@ -94,7 +94,9 @@ test('jeden vynechaný běh nevadí', :ok, radbot(age: 115).level)
 r = radbot(age: 125)
 test('neběží', [:warning, 'Neběží, naposledy před 2 h', true], [r.level, r.message, r.transient])
 Dir.mktmpdir do |dir|
-  test('dokud není zapnutý, nic nehlásí', :ok, HealthChecks::RadbotCheck.new(config(radbot_dir: dir)).run.level)
+  run = ->(send) { HealthChecks::RadbotCheck.new(config(radbot_dir: dir, radbot_send: send)).run }
+  test('dokud není zapnutý, nic nehlásí', :ok, run.call(false).level)
+  test('zapnutý bez stavu nepíše', [:warning, true], [run.call(true).level, run.call(true).remediation.include?('stav.json')])
 end
 
 section 'Zapojení'

@@ -15,7 +15,8 @@
 #   ruby bin/build_catalog.rb --upload-test   # plný build + upload na TEST (katalog-test.zpravobot.news)
 #   ruby bin/build_catalog.rb --posts-only    # JEN posts.json + radar.json z DB (účty z data.json) + jejich upload
 #   ruby bin/build_catalog.rb --radar-only    # JEN radar.json z DB (účty z data.json) + upload radar.json
-#   (s --upload-test vzniká s Radarem i Titulka: titulka/index.html + archiv.html + titulka.css)
+#   (s Radarem vzniká i Titulka. Na ostro jen s TITULKA_URL, na její vlastní web; s --upload-test do
+#    podsložky titulka/ zkušebního katalogu, na vlastní web až s --titulka)
 #   ruby bin/build_catalog.rb --web-only      # JEN frontend (index.html + app.js/css/obrázky), bez DB/data/postů/stubů
 #   ruby bin/build_catalog.rb --no-upload     # jen build do tmp/catalog (lokální náhled)
 #   ruby bin/build_catalog.rb --upload-only   # upload existujícího tmp/catalog (přeskočí build)
@@ -32,8 +33,8 @@
 #   SURFER_TEST_DIR   podsložka, když test nemá vlastní web; na adresu ostrého katalogu
 #                     se bez ní test nahrát nedá
 #   SURFER_URL / SURFER_TEST_URL   volitelný env override URL z global.yml
-#   TITULKA_URL + TITULKA_USERNAME + TITULKA_PASSWORD   vlastní web Titulky; bez adresy zůstává
-#                     v podsložce katalogu (titulka/)
+#   TITULKA_URL + TITULKA_USERNAME + TITULKA_PASSWORD   vlastní web Titulky; bez adresy na ostro nevychází
+#   TITULKA_INDEX=1   Titulku smí najít vyhledávače (jinak má noindex)
 #
 # Mastodon DB (pro posts.json) — ve stejné DB jako katalog (public schéma), takže
 # se použije sdílené CLOUDRON_POSTGRESQL_URL spojení. Volitelné overridy:
@@ -67,6 +68,7 @@ require 'catalog/posts_collector'
 require 'catalog/radar/collector'
 require 'catalog/renderer'
 require 'catalog/titulka/page'
+require 'catalog/whole_file'
 
 options = {
   upload: true,
@@ -76,6 +78,7 @@ options = {
   web_only:   false,
   output: File.expand_path('../tmp/catalog', __dir__),
   test:   false,
+  titulka: false,  # i zkušební běh vydá Titulku na jejím vlastním webu
   target: 'prod',  # 'prod' = katalog.zpravobot.news, 'test' = katalog-test.zpravobot.news
   stubs:  true,    # generovat per-účet sdílecí HTML stuby (zdroj/<id>.html)
   posts:  true     # sbírat top příspěvky z Mastodon DB → posts.json
@@ -93,6 +96,7 @@ OptionParser.new do |opts|
   opts.on('--output DIR', 'Build output directory')                      { |v| options[:output] = File.expand_path(v) }
   opts.on('--test', 'Use zpravobot_test DB schema')                      { options[:test] = true }
   opts.on('--upload-test', 'Upload to katalog-test instance (test token)') { options[:target] = 'test' }
+  opts.on('--titulka', 'S --upload-test vydá Titulku na TITULKA_URL, ne do podsložky testu') { options[:titulka] = true }
   opts.on('-h', '--help', 'Show this help') { puts opts; exit 0 }
 end.parse!
 options[:posts] = true if options[:posts_only]   # posts-only vždy sbírá posty
@@ -140,6 +144,9 @@ def collect_radar_json(records, db)
     conn: db.conn, records: records, schema: db.schema,
     mastodon_schema: ENV.fetch('MASTODON_DB_SCHEMA', 'public')
   ).collect
+  # Prázdný Radar neznamená klid, ale chybu (databáze, účty). Na webu zůstane předchozí.
+  raise 'žádná kauza' if data[:stories].empty?
+
   log "  radar.json: #{data[:stories].size} kauz"
   data
 rescue StandardError => e
@@ -147,13 +154,14 @@ rescue StandardError => e
   nil
 end
 
-# Titulka: tatáž data jako titulní strana novin. Zatím jen na zkušebním webu.
-# Je to doplněk, chyba nesmí zastavit Radar ani katalog.
+# Titulka: tatáž data jako titulní strana novin. Je to doplněk, chyba nesmí zastavit Radar ani katalog.
+# @param url [String, nil] vlastní web Titulky; ostrý katalog ji bez něj nevydává
 # @return [Array<String>] soubory k nahrání (prázdné při chybě, na webu zůstane předchozí vydání)
-def write_titulka(radar_data, records, options, catalog_url)
-  return [] unless radar_data && options[:target] == 'test'
+def write_titulka(radar_data, records, options, catalog_url, url = nil)
+  return [] unless radar_data && (url || options[:target] == 'test')
 
-  page = Catalog::Titulka::Page.new(radar_data, records, catalog_url: catalog_url, url: ENV['TITULKA_URL'], noindex: true)
+  page = Catalog::Titulka::Page.new(radar_data, records, catalog_url: catalog_url, url: url,
+                                                         noindex: options[:target] == 'test' || ENV['TITULKA_INDEX'] != '1')
   files = page.write(File.join(options[:output], 'titulka')).map { |name| "titulka/#{name}" }
   log "  → #{files.join(', ')}"
   files
@@ -183,8 +191,7 @@ rescue StandardError => e
 end
 
 def write_json(dir, name, data)
-  path = File.join(dir, name)
-  File.write(path, JSON.generate(data))
+  path = Catalog.write_whole(File.join(dir, name), JSON.generate(data))
   log "  → #{name} (#{File.size(path)} B)"
 end
 
@@ -230,8 +237,11 @@ if options[:target] == 'test' && surfer_dir.empty? && prod_urls.include?(catalog
 end
 catalog_url = "#{catalog_url}/#{surfer_dir}" unless surfer_dir.empty?
 # Titulka s vlastním webem odkazuje na ostrý katalog, ne na zkušební
-own_titulka = !ENV['TITULKA_URL'].to_s.empty?
-titulka_catalog = own_titulka ? infra[:catalog_prod_url] : catalog_url
+# Adresa v env.sh sama nestačí: ruční --upload-test by jinak přepsal ostrou Titulku
+titulka_url = ENV['TITULKA_URL'].to_s
+titulka_url = nil if titulka_url.empty? || (options[:target] == 'test' && !options[:titulka])
+die '--titulka potřebuje TITULKA_URL', code: 2 if options[:titulka] && titulka_url.nil?
+titulka_catalog = titulka_url ? infra[:catalog_prod_url] : catalog_url
 log "Config: #{config_dir} | Instance: #{instance} | Katalog: #{catalog_url}"
 
 if options[:upload_only]
@@ -287,7 +297,7 @@ if options[:posts_only] || options[:radar_only]
     write_json(options[:output], name, data)
     fresh_data << name
   end
-  fresh_data.concat(write_titulka(radar_data, records, options, titulka_catalog))
+  fresh_data.concat(write_titulka(radar_data, records, options, titulka_catalog, titulka_url))
 else
   # ============================================================
   # Step 2 — Aggregate
@@ -337,7 +347,7 @@ else
     write_json(options[:output], 'radar.json', radar_data)
     fresh_data << 'radar.json'
   end
-  fresh_data.concat(write_titulka(radar_data, records, options, titulka_catalog))
+  fresh_data.concat(write_titulka(radar_data, records, options, titulka_catalog, titulka_url))
 end
 end # if web_only / else (DB build)
 
@@ -420,7 +430,7 @@ end
 
 failures = []
 
-if own_titulka
+if titulka_url
   titulka_files, fresh_data = fresh_data.partition { |name| name.start_with?('titulka/') }
   upload_titulka(titulka_files, options[:output], ENV) if titulka_files.any?
 end

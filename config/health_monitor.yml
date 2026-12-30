@@ -15,6 +15,7 @@ nitter_url: 'http://xn.zpravobot.news:8080'
 mastodon_instance: 'https://zpravobot.news'
 catalog_url: 'https://katalog.zpravobot.news'
 radar_data_url: 'https://katalog.zpravobot.news/radar.json'
+titulka_url: 'https://titulka.online'
 
 # Alert bot konfigurace
 # Token nastavit jako env var: ZPRAVOBOT_MONITOR_TOKEN

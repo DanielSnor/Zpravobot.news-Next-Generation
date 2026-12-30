@@ -6,6 +6,7 @@ require 'digest'
 require 'erb'
 require 'fileutils'
 require_relative '../radar/announcer'
+require_relative '../whole_file'
 require_relative 'edition'
 
 module Catalog
@@ -43,14 +44,16 @@ module Catalog
 
       # @return [Array<String>] jména zapsaných souborů v pořadí pro nahrání
       def write(dir)
+        raise 'prázdné vydání' if @edition.sections.all? { |s| s[:lead].nil? && s[:brief].empty? }
+
         html = render # nejdřív všechno vyrobit; když něco selže, zůstane předchozí vydání
         old = archive_html
         FileUtils.mkdir_p(dir)
         File.write(File.join(dir, 'titulka.css'), css)
         # karta.png je obrázek pro Cards, ikona.png pro plochu telefonu
         FILES.grep(/png\z/).each { |name| FileUtils.cp(File.join(TEMPLATE_DIR, "titulka-#{name}"), File.join(dir, name)) }
-        File.write(File.join(dir, 'archiv.html'), old)
-        File.write(File.join(dir, 'index.html'), html)
+        Catalog.write_whole(File.join(dir, 'archiv.html'), old)
+        Catalog.write_whole(File.join(dir, 'index.html'), html)
         FILES
       end
 
