@@ -13,6 +13,7 @@
 webhook_url: 'http://localhost:8089/health'
 nitter_url: 'http://xn.zpravobot.news:8080'
 mastodon_instance: 'https://zpravobot.news'
+catalog_url: 'https://katalog.zpravobot.news'
 
 # Alert bot konfigurace
 # Token nastavit jako env var: ZPRAVOBOT_MONITOR_TOKEN
@@ -54,6 +55,10 @@ thresholds:
   runner_stale_minutes: 30           # 30 min bez úspěšného runu = warning
   runner_critical_minutes: 60        # 60 min bez úspěšného runu = critical
   runner_consecutive_crashes: 3      # 3+ po sobě jdoucích crashů = warning
+
+  # Katalog (stáří dat na webu v hodinách)
+  catalog_accounts_hours: 26         # úplný build běží jednou denně
+  catalog_posts_hours: 8             # příspěvky se obnovují po šesti hodinách
 
   # Opakující se warningy
   recurring_warn_threshold: 10       # 10+/h stejný WARN pattern = warning
