@@ -44,8 +44,14 @@ module Catalog
         'markizask'  => %w[markizask televiznenoviny]
       }.flat_map { |publisher, accounts| accounts.map { |a| [a, publisher] } }.to_h.freeze
 
-      # V katalogu jsou média, ale nepíše je redakce
-      NOT_NEWSROOMS = %w[z_nohy].freeze
+      # V katalogu jsou média, ale nepíše je redakce: fanoušci a jednotlivci, podcasty a pořady,
+      # přeposílači cizích článků, úřad a hlídači
+      NOT_NEWSROOMS = %w[
+        z_nohy
+        spartanske sportovnihlasky pdcczskfanclub fc_koeficient telhstats pikoskyzhokeje pod_y39 cheza1945_2025 ligamlada speedwayazcz
+        eisking_f1 kontakttambyl bombyktyci za_carou vysoke_napeti tazkytyzden vlnycz
+        odemknuto ceska_sojka napranyri hlidacstatu demagogcz
+      ].freeze
       # Místo titulku hlavička z X („Hokej.cz 𝕏🔁 :“): sdílení a komentáře cizích příspěvků
       SHARED = /𝕏[^:]{0,20}:\s*\z/
 

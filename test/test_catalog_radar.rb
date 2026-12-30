@@ -120,8 +120,8 @@ check('Echo a Hrot jsou jeden vydavatel, Hospodářky patří k Aktuálně.cz a 
       [%w[echo24cz hrot24cz], %w[aktualnecz hospodarky], %w[aktualnecz respekt_cz]].map { |a, b| one.(a) == one.(b) })
 four = %w[novinkycz idnescz denikcz]
 bridge = ->(last, text = BRIDGE) { noise + four.map { |u| row(u, 1, BRIDGE) } + [row(last, 1, text)] }
-extra = [*RECORDS, account('z_nohy')]
-check('účet, který nepíše redakce, se nepočítá', [1, 0], %w[forum24 z_nohy].map { |u| collect(bridge.(u), records: extra)[0]['stories'].size })
+extra = [*RECORDS, *%w[z_nohy odemknuto vysoke_napeti].map { |u| account(u) }]
+check('účet, který nepíše redakce, se nepočítá', [1, 0, 0, 0], %w[forum24 z_nohy odemknuto vysoke_napeti].map { |u| collect(bridge.(u), records: extra)[0]['stories'].size })
 shared = ['Hokej.cz 𝕏🔁  :', 'Fotbalové přestupy 𝕏💬 svůj post:']
 check('sdílený příspěvek z X se nepočítá', [0, 0], shared.map { |head| collect(bridge.('forum24', "#{head}\n#{BRIDGE}"))[0]['stories'].size })
 late = [row('novinkycz', 80, BRIDGE), row('idnescz', 79, BRIDGE), row('denikcz', 78, BRIDGE), row('echo24cz', 40, BRIDGE)]
