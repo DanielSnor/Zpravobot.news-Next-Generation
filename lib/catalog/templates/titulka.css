@@ -100,6 +100,10 @@ nav a[aria-current]{color:var(--acc)}
 .tir .c:last-child{padding-right:0}
 .tir p{margin:0 0 8px}.tir .about{font-style:italic}
 .tir ul{list-style:none;margin:0;padding:0}.tir li{margin:0 0 4px}.tir li a{border-bottom:1px solid var(--line)}.tir li a:hover{text-decoration:none;border-color:var(--acc)}
+.acct{display:flex;align-items:center;gap:12px;margin-top:14px}.acct:hover{text-decoration:none}
+.acct img{flex:none;border-radius:10px;outline:1px solid var(--line)}
+.acct b{display:block;font-weight:600}.acct:hover b{text-decoration:underline;text-decoration-color:var(--acc);text-underline-offset:4px;text-decoration-thickness:2px}
+.acct span span{display:block;font:500 11.5px/1.5 var(--ui);color:var(--muted);overflow-wrap:anywhere}
 .tir .base{display:flex;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;margin-top:16px;padding:10px 0 46px;border-top:1px solid var(--line);font:400 12px/1.5 var(--ui);color:var(--muted)}
 
 @media(max-width:900px){

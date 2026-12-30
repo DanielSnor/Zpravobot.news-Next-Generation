@@ -124,7 +124,7 @@ check('odkaz jen na web', false, page(story(bad)).render.include?('javascript:')
 check('odkaz, kterým Mastodon ověří web v profilu', true, html[/<head>.*<\/head>/m].include?('<link rel="me" href="https://zpravobot.news/@titulka">'))
 check('zkušební web se neukládá do vyhledávačů', [true, false], [html, page.render].map { |t| t.include?('noindex') })
 order = html[/Odkazy<.*/m].scan(/href="([^"]+)"/).flatten
-check('odkazy v tiráži', ['https://zpravobot.news/', 'https://katalog.example/zkouska/'], order)
+check('odkazy v tiráži', ['https://zpravobot.news/', 'https://katalog.example/zkouska/', 'https://zpravobot.news/@titulka'], order)
 check('období v tiráži', true, html.include?("Věda a technika: aspoň 4\u00A0vydavatelé za 4 dny") && html.include?("Kultura: aspoň 4\u00A0vydavatelé za 72 hodin"))
 check('prázdná rubrika to řekne', 6, page.render.scan('se teď na ničem neshodl').size)
 check('pořadí rubrik v menu', ['Hlavní', 'Zprávy', 'Byznys', 'Věda a technika', 'Kultura', 'Sport'], html[/<nav.*?<\/nav>/m].scan(/>([^<>\n]+)<\/a>/).flatten)
