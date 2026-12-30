@@ -40,14 +40,20 @@ module Catalog
 
         newer = posts.select { |p| p[:t] - headline[:t] >= GAP }
         last = newer.map { |p| p[:t] }.max
-        newer = newer.select { |p| p[:t] > last - FRESH }
+        # Po dni už vycházejí jen ohlasy. Co se stalo, je pak ve starších článcích.
+        [newer.select { |p| p[:t] > last - FRESH }, newer].each do |fresh|
+          post = best(fresh, headline, Language.main(posts.map { |p| p.values_at(:publisher, :language) }), skip)
+          return { post: post, posts: fresh } if post
+        end
+        nil
+      end
+
+      def best(newer, headline, main, skip)
         return if newer.map { |p| p[:publisher] }.uniq.size < PUBLISHERS
 
         words = title_words(headline)
-        found = newer.select { |p| tells?(p[:title], skip) && title_words(p).intersect?(words) && confirmed?(p, newer) }
-        main = Language.main(posts.map { |p| p.values_at(:publisher, :language) })
-        post = found.max_by { |p| score(p, newer, main) }
-        post && { post: post, posts: newer }
+        newer.select { |p| tells?(p[:title], skip) && title_words(p).intersect?(words) && confirmed?(p, newer) }
+             .max_by { |p| score(p, newer, main) }
       end
 
       # Aspoň jedno společné slovo: podobnost celých textů okrajový článek téže události nepozná

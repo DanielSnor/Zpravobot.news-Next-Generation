@@ -263,6 +263,8 @@ alone = fresh.(3).each_with_index.map { |p, i| p.merge(vec: { "x#{i}": 1.0 }) }
 check('novou zprávu musí mít i jiný vydavatel', nil, renewed.(alone))
 ago = fresh.(3, 'Kapitána Zeleňáka našli živého', hour: 5) + fresh.(3, hour: 20)
 check('vybírá se z posledních 12 hodin', [dead, 3], Catalog::Radar::Overtaken.find([past, *ago], past, skip: /\0/).then { |f| [f[:post][:title], f[:posts].size] })
+echoes = fresh.(3) + fresh.(3, 'Rybáři v šoku, tohle nepamatují', hour: 20)
+check('když jsou poslední jen ohlasy, vezme starší zprávu', dead, renewed.(echoes))
 mixed_languages = fresh.(2, 'Kapitán Zeleňák zomrel pri nehode lodí', language: 'sk') + fresh.(1, publisher: 'p3')
 check('přednost má jazyk události', dead, renewed.([*mixed_languages, past.merge(publisher: 'p9', t: 60)]))
 words = ->(title) { title.match?(Catalog::Radar::Overtaken::UNFINISHED) }
