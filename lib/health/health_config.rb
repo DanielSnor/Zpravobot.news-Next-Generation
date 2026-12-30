@@ -9,6 +9,7 @@ class HealthConfig
     webhook_url: 'http://localhost:8080/health',
     nitter_url: 'http://xn.zpravobot.news:8080',
     mastodon_instance: 'https://zpravobot.news',
+    catalog_url: 'https://katalog.zpravobot.news',
 
     # Alert bot
     alert_bot_token: ENV['ZPRAVOBOT_MONITOR_TOKEN'],
@@ -25,7 +26,9 @@ class HealthConfig
       activity_baseline_variance: 0.5,  # 50% odchylka od baseline
       runner_stale_minutes: 30,          # 30 min bez Run complete = warning
       runner_critical_minutes: 60,       # 60 min = critical
-      runner_consecutive_crashes: 3      # 3+ po sobě jdoucích crashů = warning
+      runner_consecutive_crashes: 3,     # 3+ po sobě jdoucích crashů = warning
+      catalog_accounts_hours: 26,        # úplný build běží jednou denně
+      catalog_posts_hours: 8             # příspěvky po šesti hodinách
     },
 
     # Database - auto-detect Cloudron or use ENV vars

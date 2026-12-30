@@ -61,7 +61,8 @@ module Monitoring
       'processing' => 'Processing',
       'mastodon'   => 'Mastodon API',
       'logs'       => 'Log Errors',
-      'sources'    => 'Problematic Sources'
+      'sources'    => 'Problematic Sources',
+      'katalog'    => 'Katalog'
     }.freeze
 
     def initialize(config, actions: nil, proposals: nil)
