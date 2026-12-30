@@ -1,0 +1,194 @@
+# frozen_string_literal: true
+
+require 'cgi'
+require 'date'
+require 'digest'
+require 'erb'
+require 'fileutils'
+require_relative 'edition'
+
+module Catalog
+  module Titulka
+    # Titulka: vydání Radaru jako titulní strana novin. Jedna hotová stránka se všemi rubrikami,
+    # skript v ní jen přepíná rubriky a světlý a tmavý vzhled.
+    #
+    # Usage:
+    #   Catalog::Titulka::Page.new(radar_data, records, catalog_url: url).write('tmp/catalog/titulka')
+    class Page
+      TEMPLATE_DIR = File.expand_path('../templates', __dir__)
+      FILES = %w[titulka.css index.html].freeze # stránka až po stylu, na který odkazuje
+
+      AREA_NAMES = { 'news' => 'Zprávy', 'business' => 'Byznys', 'sport' => 'Sport', 'culture' => 'Kultura',
+                     'science_tech' => 'Věda a technika', 'lifestyle' => 'Životní styl' }.freeze
+      # Účty, jejichž zobrazené jméno se do novin nehodí
+      NAMES = { 'ceskenoviny_cz' => 'ČeskéNoviny.cz', 'novinkycz' => 'Novinky.cz', 'e15news' => 'e15' }.freeze
+      DAYS = %w[Neděle Pondělí Úterý Středa Čtvrtek Pátek Sobota].freeze
+      MONTHS = %w[ledna února března dubna května června července srpna září října listopadu prosince].freeze
+      RADAR_POSITION = 5
+
+      # @param radar [Hash] data Radaru
+      # @param records [Array<Hash>] účty katalogu (username, display_name)
+      # @param catalog_url [String] adresa katalogu pro odkazy
+      # @param noindex [Boolean] zkušební web: vyhledávače ho nemají ukládat
+      def initialize(radar, records, catalog_url:, noindex: false)
+        @edition = Edition.new(radar)
+        @names = records.to_h { |r| [(r[:username] || r[:id]).to_s.downcase, r[:display_name].to_s] }
+        @catalog_url = catalog_url.to_s.chomp('/')
+        @noindex = noindex
+        @now = local(@edition.generated_at)
+      end
+
+      # @return [Array<String>] jména zapsaných souborů v pořadí pro nahrání
+      def write(dir)
+        html = render # nejdřív celá stránka; když selže, zůstane předchozí
+        FileUtils.mkdir_p(dir)
+        File.write(File.join(dir, 'titulka.css'), css)
+        File.write(File.join(dir, 'index.html'), html)
+        FILES
+      end
+
+      def render
+        template = File.read(File.join(TEMPLATE_DIR, 'titulka.html.erb'), encoding: 'UTF-8')
+        ERB.new(template, trim_mode: '-').result(binding)
+      end
+
+      private
+
+      def css = @css ||= File.read(File.join(TEMPLATE_DIR, 'titulka.css'), encoding: 'UTF-8')
+      # Prohlížeč si styl pamatuje hodinu; nový obsah má novou adresu
+      def css_version = Digest::SHA256.hexdigest(css)[0, 8]
+      def radar_url = "#{@catalog_url}/#view=radar"
+
+      def section_html(section)
+        parts = [section[:lead] ? lead_html(section[:lead], section) : empty_html]
+        cells = section[:grid].map { |s| article_html(s, section) }
+        cells.insert([RADAR_POSITION, cells.size].min, radar_html) if main?(section) && cells.any?
+        parts << %(<div class="paper">#{cells.join}</div>) if cells.any?
+        parts << brief_html(section) if section[:brief].any?
+        %(<main data-page="#{section[:id]}" class="page"#{' hidden' unless main?(section)}>\n#{parts.join("\n")}\n</main>)
+      end
+
+      def main?(section) = section[:id] == 'hlavni'
+      def single?(section) = section[:areas].size == 1 # v rubrice se její název neopakuje
+
+      def empty_html
+        '<p class="empty">V téhle rubrice se teď na ničem neshodl dost velký počet vydavatelů.</p>'
+      end
+
+      def lead_html(story, section)
+        <<~HTML
+          <article class="edit">
+          <div class="k">Hlavní událost#{" · #{AREA_NAMES[story[:area]]}" unless single?(section)}</div>
+          <h2>#{link(story[:head])}</h2>
+          <div class="by small"><b>#{story[:publishers].between?(2, 4) ? 'Píšou' : 'Píše'} o tom #{count(story[:publishers])}</b> · poprvé #{at(story[:first])} · naposledy #{at(story[:last])}</div>
+          <div class="cols"><div>#{lead_excerpt(story[:excerpt])}</div>#{lead_columns(story)}</div>
+          </article>
+        HTML
+      end
+
+      def lead_excerpt(post)
+        return unless post
+
+        %(<p class="x" lang="#{h(post['l'])}">#{text(post['x'])}</p><p>#{link(post, name(post['u']), 'more')}</p>)
+      end
+
+      # Vedle perexu titulky ostatních redakcí a další události téže kauzy, případně další titulky
+      def lead_columns(story)
+        main, *more = story[:events]
+        others = main[:posts].reverse.uniq { |p| p['v'] }
+                             .reject { |p| p['url'] == story[:head]['url'] || p['n'].match?(Edition::POOR) }
+        if more.any?
+          newest = more.sort_by { |e| -last(e) }.first(4)
+          column('Jak to vidí ostatní', others.first(4).map { |p| post_item(p) }) +
+            column('V téže kauze', newest.map { |e| item("#{count(e[:publishers])} · #{at(last(e))}", e[:data]) })
+        else
+          shown = others.first(8).map { |p| post_item(p) }
+          left = shown.first((shown.size / 2.0).ceil)
+          column('Jak to vidí ostatní', left) + column('A další', shown.drop(left.size))
+        end
+      end
+
+      def last(event) = event[:posts].map { |p| p['t'] }.max
+
+      def column(title, items)
+        items.empty? ? '' : "<div><h3>#{title}</h3><ul>#{items.join}</ul></div>"
+      end
+
+      def post_item(post) = item("#{h(name(post['u']))} · #{at(post['t'])}", post)
+      def item(label, post) = %(<li><span class="src">#{label}</span>#{link(post)}</li>)
+
+      def article_html(story, section)
+        head = story[:head]
+        excerpt = story[:excerpt]
+        label = single?(section) ? count(story[:publishers]) : AREA_NAMES[story[:area]]
+        foot = [(count(story[:publishers]) unless single?(section)), at(story[:last])].compact.join(' · ')
+        <<~HTML
+          <article class="art"><div class="k">#{label}#{' · slovensky' if head['l'] == 'sk'}</div>
+          <h2>#{link(head)}</h2>
+          #{%(<p lang="#{h(excerpt['l'])}">#{text(excerpt['x'])}</p>) if excerpt}
+          <div class="foot">#{link(head, name(head['u']), 'more') if head['u']}<span class="small">#{foot}</span></div></article>
+        HTML
+      end
+
+      def radar_html
+        <<~HTML
+          <article class="art"><a class="quotebox" href="#{h(radar_url)}"><span class="tab">Inzerce</span><span class="num">#{@edition.radar_count}</span>
+          <p>kauz má dnes Radar. Tady jsou jen ty největší.</p><span class="bar"></span><span class="more">Otevřít Radar</span></a></article>
+        HTML
+      end
+
+      def brief_html(section)
+        items = section[:brief].map do |s|
+          label = [(AREA_NAMES[s[:area]] unless single?(section)), count(s[:publishers])].compact.join(' · ')
+          %(<div class="t"><span class="src">#{label}</span>#{link(s[:head])}</div>)
+        end
+        %(<section class="toots"><h3>Krátce</h3><div class="g">#{items.join}</div></section>)
+      end
+
+      def link(post, label = nil, css_class = nil)
+        url = post['url'].to_s
+        body = text(label || headline(post['n']))
+        return body unless url.match?(%r{\Ahttps?://}i) # adresa je z cizího zdroje
+
+        %(<a#{%( class="#{css_class}") if css_class} href="#{h(url)}" lang="#{h(post['l'])}">#{body}</a>)
+      end
+
+      # Tečka za jednovětým titulkem do novin nepatří
+      def headline(title)
+        title.match?(/[.!?]\s+\p{Lu}/) ? title : title.sub(/(?<=\p{L}{3})\.\z/, '')
+      end
+
+      # Jednopísmenné předložky nezůstanou na konci řádku
+      def text(string) = h(string).gsub(/(?<=\s|\A)([KkSsVvZzOoUuAaIi])\s+/, "\\1\u00A0")
+      def h(string) = CGI.escapeHTML(string.to_s)
+
+      def name(user)
+        shown = NAMES[user] || @names[user].to_s.gsub(/:\w+:/, '').strip
+        shown.empty? ? user.to_s : shown
+      end
+
+      def count(number)
+        "#{number}\u00A0#{{ 1 => 'vydavatel', 2 => 'vydavatelé', 3 => 'vydavatelé', 4 => 'vydavatelé' }.fetch(number, 'vydavatelů')}"
+      end
+
+      def at(timestamp)
+        time = local(timestamp)
+        days = (@now.to_date - time.to_date).to_i
+        day = ['', 'včera ', 'předevčírem '][days] || time.strftime('%-d. %-m. ')
+        "#{day}#{time.strftime('%-H.%M')}"
+      end
+
+      # Server běží v UTC, noviny vycházejí v Praze. Letní čas v EU: od poslední březnové
+      # do poslední říjnové neděle, vždy v 1:00 UTC.
+      def local(timestamp)
+        utc = Time.at(timestamp).utc
+        start, finish = [3, 10].map do |month|
+          last_day = Date.new(utc.year, month, -1)
+          sunday = last_day - last_day.wday
+          Time.utc(sunday.year, sunday.month, sunday.day, 1)
+        end
+        utc.getlocal(utc >= start && utc < finish ? '+02:00' : '+01:00')
+      end
+    end
+  end
+end

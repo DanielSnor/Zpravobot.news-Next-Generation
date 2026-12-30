@@ -15,6 +15,7 @@ require_relative 'checks/recurring_warnings_check'
 require_relative 'checks/source_config_check'
 require_relative 'checks/catalog_check'
 require_relative 'checks/radar_check'
+require_relative 'checks/titulka_check'
 require_relative 'checks/radbot_check'
 require_relative 'source_watch'
 
@@ -40,6 +41,7 @@ class HealthMonitor
       HealthChecks::RadarCheck.new(config),
       HealthChecks::RadbotCheck.new(config)
     ]
+    @checks << HealthChecks::TitulkaCheck.new(config) if config[:titulka_url]
   end
 
   def run_all

@@ -11,6 +11,7 @@ class HealthConfig
     mastodon_instance: 'https://zpravobot.news',
     catalog_url: 'https://katalog.zpravobot.news',
     radar_data_url: 'https://katalog.zpravobot.news/radar.json',
+    titulka_url: nil, # doplnit, až bude mít Titulka ostrou adresu
 
     # Alert bot
     alert_bot_token: ENV['ZPRAVOBOT_MONITOR_TOKEN'],
@@ -31,7 +32,8 @@ class HealthConfig
       catalog_accounts_hours: 26,        # úplný build běží jednou denně
       catalog_posts_hours: 8,            # příspěvky po šesti hodinách
       radar_stale_minutes: 120,          # Radar každou hodinu
-      radbot_stale_minutes: 120          # Radbot hned po Radaru
+      radbot_stale_minutes: 120,         # Radbot hned po Radaru
+      titulka_stale_minutes: 120         # Titulka vychází s Radarem
     },
 
     # Database - auto-detect Cloudron or use ENV vars

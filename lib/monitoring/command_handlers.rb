@@ -64,7 +64,8 @@ module Monitoring
       'sources'    => 'Problematic Sources',
       'katalog'    => 'Katalog',
       'radar'      => 'Radar',
-      'radbot'     => 'Radbot'
+      'radbot'     => 'Radbot',
+      'titulka'    => 'Titulka'
     }.freeze
 
     def initialize(config, actions: nil, proposals: nil)

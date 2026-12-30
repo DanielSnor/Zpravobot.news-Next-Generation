@@ -350,6 +350,12 @@ tests:
     tags: [offline, health, catalog]
     description: "RadarCheck a RadbotCheck: čerstvost radar.json, běh a odesílání bota"
 
+  test_catalog_titulka:
+    file: test/test_catalog_titulka.rb
+    category: unit
+    tags: [offline, catalog, health]
+    description: "Titulka: kritéria rubrik, otvírák, stránka, pražský čas, hlídání"
+
   test_source_wizard_helpers:
     file: test/test_source_wizard_helpers.rb
     category: unit

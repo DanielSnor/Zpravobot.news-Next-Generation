@@ -173,6 +173,22 @@ Otevřená stránka si nová data dotáhne sama, když jsou zobrazená starší 
 
 Prahy jsou naladěné na týdnu 22.–29. 12. 2026. Při změně pravidel spustit `ruby test/test_catalog_radar.rb`.
 
+### Titulka (zkušební provoz)
+
+Titulní strana novin z týchž dat, hotové HTML v `titulka/index.html` + `titulka.css`. Vzniká v každém běhu, který obnoví Radar, ale **jen s `--upload-test`**. Když selže, Radar i katalog se nahrají dál a na webu zůstane předchozí vydání (v logu `Titulka selhala`). Stránka vychází v pražském čase bez ohledu na čas serveru.
+
+| Rubrika | Oblasti | Vydavatelů | Za | Krátce od |
+|---|---|---|---|---|
+| Hlavní | všechny | 8 | 24 h | 6 |
+| Zprávy | Zprávy | 5 | 24 h | 4 |
+| Byznys | Byznys | 4 | 48 h | 3 |
+| Sport | Sport | 4 | 24 h | 3 |
+| Kultura a věda | Kultura, Věda a technika, Životní styl | 4 | 72 h | 3 |
+
+Výběr dělá `Titulka::Edition`, stránku `Titulka::Page`. Pořadí je jako v Radaru, hlas vydavatele slábne na polovinu za třetinu období rubriky. **Otvírák** je největší jedna událost, ne nejdelší kauza; událost, o které redakce píšou aspoň z poloviny citáty nebo „údajně“, má váhu 0,6. Citát v titulku otvíráku se vymění za jiný titulek téže události, když je skoro stejně typický a není o víc než 2 hodiny starší. Titulek s „údajně“ nebo „prý“ se nemění.
+
+Údržbot ji hlídá, až když je v `health_monitor.yml` klíč `titulka_url`; vydání starší než 2 hodiny hlásí.
+
 ### Radbot (zkušební provoz)
 
 `bin/radbot.rb` ohlašuje velké události z hotového `radar.json`. Rozhoduje `Radar::Announcer`: jakmile o jedné události během 6 hodin píše 10 vydavatelů, vznikne příspěvek s titulkem, odkazem na článek a jmény dalších vydavatelů, bez obrázku. Článek vybírá podle toho, jak je pro událost typický, s předností pro jazyk události a srážkou pro weby, ze kterých Mastodon neudělá náhledovou kartu (`NO_CARD`). Další velká událost téže kauzy je odpověď pod předchozím příspěvkem, nejdřív po 6 hodinách. Stejně se ohlásí druhá vlna téže události, když hranici po víc než šestihodinové pauze překročí znovu; titulek i odkaz se pak berou jen z nových článků. Mezi 22. a 7. hodinou nepíše, a co nestihne do 3 hodin, už neohlásí.

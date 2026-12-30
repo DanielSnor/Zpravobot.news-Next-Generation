@@ -28,6 +28,7 @@ Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje)
 
 ### Přidáno (Radar v katalogu)
 - Pohled **Radar**: o čem píše víc českých a slovenských redakcí najednou, za 24 hodin, 3 dny nebo 7 dní. Bez AI a bez ukládání, viz [`40-tools/catalog.md`](40-tools/catalog.md#radar). `build_catalog.rb --radar-only` obnoví jen `radar.json`
+- **Titulka** (zatím jen na zkušebním webu): titulní strana novin z dat Radaru, pět rubrik s vlastními kritérii. Vychází s každým obnovením Radaru, viz [`40-tools/catalog.md`](40-tools/catalog.md#titulka-zkušební-provoz)
 
 ### Přidáno (most na Bluesky)
 - `scripts/bluesky_bridge.rb`: zapne botům most Bridgy Fed (bot sleduje `@bsky.brid.gy`) a vzniklý účet zařadí na účtu zpravobot.news do kompletního seznamu, kompletního mute seznamu, mute seznamu a balíčku podle tématu a mezi sledované. Výchozí běh je nanečisto, opakovaný běh nic nezdvojí, účty mladší než 7 dní odmítne. Zápisy na Bluesky mají rozestup 30 s a strop 50 za 24 hodin

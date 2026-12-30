@@ -15,6 +15,7 @@
 #   ruby bin/build_catalog.rb --upload-test   # plný build + upload na TEST (katalog-test.zpravobot.news)
 #   ruby bin/build_catalog.rb --posts-only    # JEN posts.json + radar.json z DB (účty z data.json) + jejich upload
 #   ruby bin/build_catalog.rb --radar-only    # JEN radar.json z DB (účty z data.json) + upload radar.json
+#   (s --upload-test vzniká s Radarem i Titulka: titulka/index.html + titulka.css)
 #   ruby bin/build_catalog.rb --web-only      # JEN frontend (index.html + app.js/css/obrázky), bez DB/data/postů/stubů
 #   ruby bin/build_catalog.rb --no-upload     # jen build do tmp/catalog (lokální náhled)
 #   ruby bin/build_catalog.rb --upload-only   # upload existujícího tmp/catalog (přeskočí build)
@@ -63,6 +64,7 @@ require 'catalog/data_aggregator'
 require 'catalog/posts_collector'
 require 'catalog/radar/collector'
 require 'catalog/renderer'
+require 'catalog/titulka/page'
 
 options = {
   upload: true,
@@ -141,6 +143,21 @@ def collect_radar_json(records, db)
 rescue StandardError => e
   log "  ⚠️  Radar selhal (#{e.class}: #{e.message})"
   nil
+end
+
+# Titulka: tatáž data jako titulní strana novin. Zatím jen na zkušebním webu.
+# Je to doplněk, chyba nesmí zastavit Radar ani katalog.
+# @return [Array<String>] soubory k nahrání (prázdné při chybě, na webu zůstane předchozí vydání)
+def write_titulka(radar_data, records, options, catalog_url)
+  return [] unless radar_data && options[:target] == 'test'
+
+  page = Catalog::Titulka::Page.new(radar_data, records, catalog_url: catalog_url, noindex: true)
+  files = page.write(File.join(options[:output], 'titulka')).map { |name| "titulka/#{name}" }
+  log "  → #{files.join(', ')}"
+  files
+rescue StandardError => e
+  log "  ⚠️  Titulka selhala (#{e.class}: #{e.message})"
+  []
 end
 
 def write_json(dir, name, data)
@@ -245,6 +262,7 @@ if options[:posts_only] || options[:radar_only]
     write_json(options[:output], name, data)
     fresh_data << name
   end
+  fresh_data.concat(write_titulka(radar_data, records, options, catalog_url))
 else
   # ============================================================
   # Step 2 — Aggregate
@@ -294,6 +312,7 @@ else
     write_json(options[:output], 'radar.json', radar_data)
     fresh_data << 'radar.json'
   end
+  fresh_data.concat(write_titulka(radar_data, records, options, catalog_url))
 end
 end # if web_only / else (DB build)
 
@@ -392,7 +411,7 @@ upload_files =
     if fresh_data.include?('radar.json') || (options[:upload_only] && File.exist?(File.join(options[:output], 'radar.json')))
       list.insert(list.index('data.json') + 1, 'radar.json')
     end
-    list
+    list + fresh_data.grep(%r{\Atitulka/})
   end
 
 # Core soubory — logované jednotlivě.

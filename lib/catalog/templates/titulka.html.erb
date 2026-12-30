@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- "generated_at": <%= @edition.generated_at %> -->
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<%- if @noindex -%>
+<meta name="robots" content="noindex">
+<%- end -%>
+<title>Titulka</title>
+<meta name="description" content="Titulní strana z toho, o čem teď píše nejvíc českých a slovenských redakcí. Každou hodinu nové vydání.">
+<link rel="stylesheet" href="titulka.css?<%= css_version %>">
+</head>
+<body><div class="wrap">
+<div class="ears"><span><%= DAYS[@now.wday] %> <%= @now.day %>. <%= MONTHS[@now.month - 1] %> <%= @now.year %></span><span class="mid">Cena: zdarma · Hlas všech redakcí</span><span>Uzávěrka <%= @now.strftime('%-H.%M') %><button id="th" aria-label="Světlý a tmavý vzhled">☀︎/☾</button></span></div>
+<header class="plate"><h1><a href="#hlavni">Titulka</a></h1><span class="tag">…jen to důležité</span></header>
+<nav aria-label="Rubriky">
+<%- Edition::SECTIONS.each do |s| -%>
+<a href="#<%= s[:id] %>"<%= ' aria-current="page"' if main?(s) %>><%= s[:name] %></a>
+<%- end -%>
+</nav>
+<%- @edition.sections.each do |s| -%>
+<%= section_html(s) %>
+<%- end -%>
+<footer class="tir"><div class="g">
+<div class="c"><h3>Tiráž</h3><p class="about">Titulku neskládá redaktor. O tom, co je velké, rozhoduje jen to, kolik českých a slovenských vydavatelů o tom píše.</p><p>Weby jednoho vydavatele se počítají jednou. Shoda neznamená, že je zpráva ověřená, často jde o tutéž agenturní zprávu.</p></div>
+<div class="c"><h3>Kdy se zpráva vejde</h3><ul>
+<%- Edition::SECTIONS.each do |s| -%>
+<li><%= s[:name] %>: aspoň <%= count(s[:min]) %> za <%= s[:hours] %> hodin</li>
+<%- end -%>
+</ul></div>
+<div class="c"><h3>Odkazy</h3><ul><li><a href="https://zpravobot.news/">Zprávobot.news</a></li><li><a href="<%= h(@catalog_url) %>/">Katalog</a></li><li><a href="<%= h(radar_url) %>">Radar</a></li></ul></div>
+</div><div class="base"><span>Titulky a úryvky patří uvedeným vydavatelům.</span><span>Vydání z <%= @now.strftime('%-d. %-m. %Y %-H.%M') %></span></div></footer>
+</div><script>
+(function () {
+  var root = document.documentElement;
+  function show() {
+    var id = location.hash.slice(1) || 'hlavni';
+    if (!document.querySelector('[data-page="' + CSS.escape(id) + '"]')) id = 'hlavni';
+    document.querySelectorAll('.page').forEach(function (p) { p.hidden = p.dataset.page !== id; });
+    document.querySelectorAll('nav a').forEach(function (a) {
+      if (a.hash === '#' + id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+    scrollTo(0, 0);
+  }
+  addEventListener('hashchange', show);
+  show();
+  document.getElementById('th').onclick = function () {
+    var dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+    root.dataset.theme = dark ? 'light' : 'dark';
+  };
+})();
+</script></body></html>
