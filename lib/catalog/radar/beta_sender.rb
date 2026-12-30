@@ -24,12 +24,20 @@ module Catalog
       # @return [String] id příspěvku
       def call(text, reply_to, key, language)
         check_account
-        status = @publisher.publish(text, visibility: VISIBILITY, in_reply_to_id: reply_to,
-                                          idempotency_key: "radbot-#{key}", language: language)
-        status['id']
+        publish(text, reply_to, key, language)
+      rescue Zpravobot::PublishError => e
+        raise unless reply_to && e.status_code == 404
+
+        # Předchozí příspěvek někdo smazal. Samostatný je lepší než žádný, jinak by kauza mlčela 6 dní.
+        publish(text, nil, key, language)
       end
 
       private
+
+      def publish(text, reply_to, key, language)
+        @publisher.publish(text, visibility: VISIBILITY, in_reply_to_id: reply_to,
+                                 idempotency_key: "radbot-#{key}", language: language)['id']
+      end
 
       def check_account
         @account ||= @publisher.verify_credentials['username']

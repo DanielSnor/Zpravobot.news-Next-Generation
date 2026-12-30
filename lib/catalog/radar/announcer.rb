@@ -20,6 +20,7 @@ module Catalog
       HOURS        = 6
       QUIET_FROM   = 22             # v noci se nic neposílá, počká se do rána
       QUIET_TO     = 7
+      LAST_HOUR    = 21             # poslední večerní běh je v 21:47; co ho nestihne, počká do rána
       STALE        = 3 * 3600       # co se nestihlo ohlásit včas, už není novinka
       THREAD_PAUSE = 6 * 3600
       WAVE_PAUSE   = 6 * 3600       # jak dlouho musí být událost pod hranicí, aby další vlna byla nová
@@ -28,6 +29,7 @@ module Catalog
       SAME_EVENT   = 0.2            # podíl společných článků, od kterého jde o tutéž událost
       VARIETY      = 0.1            # srážka za každé z posledních použití téhož vydavatele
       VARIETY_LAST = 6
+      WAIT         = 'krátce po předchozím'
       TITLE_LENGTH = (25..140)
       STORY_URL    = 'https://katalog.zpravobot.news/#view=radar&story='
 
@@ -55,7 +57,8 @@ module Catalog
       #   výjimku, událost zůstane neohlášená a zkusí se příště.
       # @param cards [Catalog::Titulka::Cards, nil] stránky s kartou. Příspěvek má pak jediný odkaz, kartu
       #   z Titulky. Když stránku nejde nahrát, odejde podoba s odkazem na článek.
-      def initialize(radar:, names:, state:, now:, publishers: PUBLISHERS, hours: HOURS, story_url: STORY_URL, sender: nil, cards: nil)
+      # @param saved [#call, nil] dostane stav po každém odeslaném příspěvku, aby se po pádu neposlal znovu
+      def initialize(radar:, names:, state:, now:, publishers: PUBLISHERS, hours: HOURS, story_url: STORY_URL, sender: nil, cards: nil, saved: nil)
         @stories = radar['stories']
         @names = names
         @done = (state['done'] || []).select { |d| d['at'] > now.to_i - KEEP }
@@ -65,15 +68,18 @@ module Catalog
         @story_url = story_url
         @sender = sender
         @cards = cards
+        @saved = saved
         @pages = state['cards'] || {}
       end
 
-      # @return [Array<Hash>] rozhodnutí tohoto běhu: 'what' = 'post' | 'reply' | 'skip' | 'failed'
+      # @return [Array<Hash>] rozhodnutí tohoto běhu: 'what' = 'post' | 'reply' | 'skip' | 'wait' | 'failed'
       def call
         return [] if quiet?(@now)
 
-        remove_old_cards if @sender && @cards
-        candidates.filter_map { |candidate| decide(candidate) }
+        all = candidates
+        found = all.filter_map { |candidate| decide(candidate, all) }
+        remove_old_cards if @sender && @cards # až po psaní: když web visí, nesmí bota umlčet
+        found
       end
 
       # Stav pro příští běh; platí i po výjimce uprostřed
@@ -113,18 +119,18 @@ module Catalog
 
       def due_at(reached)
         time = Time.at(reached)
-        return reached unless quiet?(time)
+        return reached if time.hour.between?(QUIET_TO, LAST_HOUR - 1)
 
         morning = Time.new(time.year, time.month, time.day, QUIET_TO)
-        morning = Time.new(*(time.to_date + 1).then { |d| [d.year, d.month, d.day] }, QUIET_TO) if time.hour >= QUIET_FROM
+        morning = Time.new(*(time.to_date + 1).then { |d| [d.year, d.month, d.day] }, QUIET_TO) if time.hour >= LAST_HOUR
         morning.to_i
       end
 
       def quiet?(time) = time.hour >= QUIET_FROM || time.hour < QUIET_TO
 
-      def decide(candidate)
+      def decide(candidate, all)
         urls = candidate[:urls]
-        if (known = @done.find { |d| same?(d['urls'], urls) && candidate[:reached] - last_wave(d) <= WAVE_PAUSE })
+        if (known = known(candidate))
           known['urls'] |= urls
           known['wave'] = [last_wave(known), candidate[:last]].max
           return
@@ -133,8 +139,10 @@ module Catalog
         source = pick_source(candidate[:event])
         previous = @done.select { |d| d['sent'] && d['at'] > @now.to_i - THREAD_LIFE && (d['urls'] & story_urls(candidate[:story])).any? }
                         .max_by { |d| d['at'] }
-        why = reason_to_skip(candidate, previous)
+        why = reason_to_skip(candidate, previous, all)
         decision = describe(candidate, source, previous, why)
+        return decision if decision['what'] == 'wait' # rozhodne se, až uplyne pauza
+
         if @sender && !why
           decision = with_card(decision, candidate[:event]['p'], source) if @cards
           decision = deliver(decision, previous, source)
@@ -144,7 +152,13 @@ module Catalog
 
         @done << { 'at' => @now.to_i, 'sent' => why.nil?, 'title' => title(source), 'publisher' => source['v'],
                    'urls' => urls, 'wave' => candidate[:last], 'id' => decision['id'] }.compact
+        @saved&.call(state) if @sender && !why
         decision
+      end
+
+      # Rozhodnutí o téže vlně z minulých běhů
+      def known(candidate)
+        @done.find { |d| same?(d['urls'], candidate[:urls]) && candidate[:reached] - last_wave(d) <= WAVE_PAUSE }
       end
 
       # Klíč je článek, ne text: po výpadku se tak do hodiny neodešle totéž dvakrát
@@ -169,19 +183,29 @@ module Catalog
           @cards.remove(mark)
           @pages.delete(mark)
         rescue StandardError
-          next # zkusí se příště
+          break # web neodpovídá, zkusí se příště
         end
       end
 
-      def reason_to_skip(candidate, previous)
-        return 'pozdě' if @now.to_i - candidate[:due] > STALE
+      def reason_to_skip(candidate, previous, all)
+        return 'pozdě' if @now.to_i - due(candidate, previous) > STALE
+        return unless previous
+        return WAIT if @now.to_i - previous['at'] < THREAD_PAUSE
 
-        'krátce po předchozím' if previous && @now.to_i - previous['at'] < THREAD_PAUSE
+        'má novější pokračování' if all.any? { |c| c[:story].equal?(candidate[:story]) && c[:reached] > candidate[:reached] && !known(c) }
+      end
+
+      # Co čekalo jen na pauzu po předchozím příspěvku, není opožděné
+      def due(candidate, previous)
+        return candidate[:due] unless previous && previous['at'] - candidate[:due] <= STALE
+
+        [candidate[:due], due_at(previous['at'] + THREAD_PAUSE)].max
       end
 
       def describe(candidate, source, previous, why)
         posts = candidate[:event]['p']
-        { 'at' => @now.to_i, 'what' => why ? 'skip' : (previous ? 'reply' : 'post'), 'why' => why,
+        what = { nil => previous ? 'reply' : 'post', WAIT => 'wait' }.fetch(why, 'skip')
+        { 'at' => @now.to_i, 'what' => what, 'why' => why,
           'title' => title(source), 'under' => previous && previous['title'], 'text' => why ? nil : text(posts, source),
           'first' => posts.map { |p| p['t'] }.min, 'reached' => candidate[:reached],
           'publishers' => posts.map { |p| p['v'] }.uniq.size, 'area' => candidate[:story]['f'] }.compact

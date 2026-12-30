@@ -65,7 +65,15 @@ module Zpravobot
   class ConfigError < Error; end
 
   # Mastodon publish/update/delete failures
-  class PublishError < Error; end
+  class PublishError < Error
+    attr_reader :status_code
+
+    # @param status_code [Integer, nil] HTTP kód odpovědi, když nějaká přišla
+    def initialize(message = nil, status_code: nil)
+      @status_code = status_code
+      super(message)
+    end
+  end
 
   # Source adapter fetch failures
   class AdapterError < Error; end

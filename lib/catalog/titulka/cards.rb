@@ -99,7 +99,7 @@ module Catalog
         req = type.new(uri)
         req.basic_auth(@user, @password) if auth
         yield req if block_given?
-        Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == 'https', open_timeout: 10, read_timeout: 30) { |http| http.request(req) }
+        Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == 'https', open_timeout: 10, read_timeout: 15, max_retries: 0) { |http| http.request(req) }
       end
     end
   end

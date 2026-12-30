@@ -66,6 +66,11 @@ dawn = Time.new(2026, 12, 29, 3, 0)
 check('noční taky', ['post'], kinds(run(radar([event('a', 10, dawn)]), Time.new(2026, 12, 29, 7, 47))[0]))
 check('v 21:47 ještě píše', ['post'], kinds(run(radar([event('a', 10, Time.new(2026, 12, 28, 21, 40))]), Time.new(2026, 12, 28, 21, 47))[0]))
 
+morning = Time.new(2026, 12, 29, 7, 47)
+evening = ->(hour, minute) { radar([event('a', 10, Time.new(2026, 12, 28, hour, minute))]) }
+check('po posledním večerním běhu počká do rána', [['post']] * 3, [[21, 50], [21, 59], [21, 10]].map { |t| kinds(run(evening.(*t), morning)[0]) })
+check('dřívější večerní už ne', ['skip pozdě'], kinds(run(evening.(20, 50), morning)[0]))
+
 puts '--- Podruhé ---'
 _, state = run(radar([event('a', 10, NOON)]), NOON)
 check('totéž se neohlásí znovu', [], kinds(run(radar([event('a', 10, NOON)]), NOON + HOUR, state)[0]))
@@ -78,7 +83,19 @@ follow = event('b', 10, NOON + (7 * HOUR), title: 'Starosta kvůli mostu rezigno
 found, = run(radar([event('a', 10, NOON), follow]), NOON + (7 * HOUR), state)
 check('další událost kauzy je odpověď', [['reply'], TITLE], [kinds(found), found[0]['under']])
 early = event('b', 10, NOON + (5 * HOUR), title: 'Starosta kvůli mostu rezignoval na funkci')
-check('nejdřív po 6 hodinách', ['skip krátce po předchozím'], kinds(run(radar([event('a', 10, NOON), early]), NOON + (5 * HOUR), state)[0]))
+both = radar([event('a', 10, NOON), early])
+found, waiting = run(both, NOON + (5 * HOUR), state)
+check('do 6 hodin čeká a nic se nezapíše jako hotové', [['wait krátce po předchozím'], 1], [kinds(found), waiting['done'].size])
+check('po 6 hodinách odejde', ['reply'], kinds(run(both, NOON + (6 * HOUR), waiting)[0]))
+soon = event('b', 10, NOON + (30 * 60), title: 'Starosta kvůli mostu rezignoval na funkci')
+check('i když na pauzu čekala přes 3 hodiny', ['reply'], kinds(run(radar([event('a', 10, NOON), soon]), NOON + (6 * HOUR), state)[0]))
+check('ale ne donekonečna', ['skip pozdě'], kinds(run(radar([event('a', 10, NOON), soon]), NOON + (9.5 * HOUR), state)[0]))
+newer = event('c', 10, NOON + (2 * HOUR), title: 'Počet obětí zříceného mostu stoupl na osm')
+found, = run(radar([event('a', 10, NOON), soon, newer]), NOON + (6 * HOUR), state)
+check('z čekajících vyhraje nejnovější', [['skip má novější pokračování', 'reply'], 'Počet obětí zříceného mostu stoupl na osm'], [kinds(found), found[1]['title']])
+# Událost, kterou Radar složil až po dni, se pauzou neomlazuje
+shifted = state.merge('done' => state['done'].map { |d| d.merge('at' => d['at'] + (18 * HOUR)) })
+check('pauza neomladí starou událost', ['skip pozdě'], kinds(run(radar([event('a', 10, NOON), soon]), NOON + (25 * HOUR), shifted)[0]))
 check('jiná kauza je nový příspěvek', ['post'], kinds(run(radar([event('a', 10, NOON)], [follow]), NOON + (7 * HOUR), state)[0]))
 _, late = run(radar([event('a', 10, NOON)]), NOON + (4 * HOUR))
 check('pod neohlášenou událost se neodpovídá', ['post'], kinds(run(radar([event('a', 10, NOON), follow]), NOON + (7 * HOUR), late)[0]))
@@ -171,6 +188,18 @@ sent.clear
 run(radar([event('a', 10, NOON)]), NOON + (4 * HOUR), sender: sender)
 check('přeskočené se neodesílá', [], sent)
 
+# Pád uprostřed běhu: co odešlo, je ve stavu uložené
+kept = []
+crash = ->(*) { sent.size == 1 ? raise(Interrupt) : (sent << 1; 'id1') }
+pair = [event('a', 10, NOON - 600)], [event('c', 10, NOON, title: 'Vláda schválila rozpočet na příští rok')]
+begin
+  run(radar(*pair), NOON, sender: crash, saved: ->(current) { kept << JSON.parse(JSON.generate(current)) })
+rescue Interrupt
+  nil
+end
+check('stav se uloží po každém příspěvku', [1, ['id1']], [kept.size, kept.last['done'].map { |d| d['id'] }])
+check('po pádu odejde jen ten druhý', ['post'], kinds(run(radar(*pair), NOON + HOUR, kept.last)[0]))
+
 class StubPublisher
   attr_reader :calls
 
@@ -189,6 +218,29 @@ rescue RuntimeError => e
   e.message
 end
 check('přes jiný účet neodešle', [true, []], [refused.include?('betabot'), other.calls])
+
+# Předchozí příspěvek někdo smazal
+picky = Class.new(StubPublisher) do
+  attr_accessor :code
+
+  def publish(text, **options)
+    super
+    raise Zpravobot::PublishError.new('chyba', status_code: code) if options[:in_reply_to_id]
+
+    { 'id' => '43' }
+  end
+end.new('titulka')
+picky.code = 404
+check('odpověď na smazaný příspěvek odejde samostatně', ['43', ['id1', nil]],
+      [Catalog::Radar::BetaSender.new(picky).call('text', 'id1', 'k', 'cs'), picky.calls.map { |c| c[1][:in_reply_to_id] }])
+picky.code = 422
+picky.calls.clear
+other_error = begin
+  Catalog::Radar::BetaSender.new(picky).call('text', 'id1', 'k', 'cs')
+rescue Zpravobot::PublishError => e
+  e.status_code
+end
+check('po jiné chybě se nic neposílá podruhé', [422, 1], [other_error, picky.calls.size])
 
 puts '--- Karta z Titulky ---'
 # Web, který drží nahrané soubory. $broken: :upload = odmítne nahrání, :page = stránku neukáže, :old = ukáže starou
@@ -276,6 +328,15 @@ $broken = :upload
 _, stuck = run(radar, NOON + (9 * 24 * HOUR), state, sender: sender, cards: cards)
 check('nepovedené mazání se zkusí příště', 1, stuck['cards'].size)
 $broken = nil
+aged = stuck.merge('cards' => { '00000001' => 0, '00000002' => 0, '00000003' => 0 })
+order = []
+hanging = Object.new
+hanging.define_singleton_method(:url) { |mark| "https://x.example/z/#{mark}.html" }
+hanging.define_singleton_method(:card) { |source, _| { mark: MARK.(source['url']) } }
+hanging.define_singleton_method(:publish) { |_| order << 'karta' }
+hanging.define_singleton_method(:remove) { |_| order << 'mazání'; raise 'web visí' }
+_, stuck_again = run(radar([event('a', 10, NOON)]), NOON, aged.merge('done' => []), sender: ->(*) { order << 'příspěvek'; 'id' }, cards: hanging)
+check('visící web psaní nezdrží: maže se až potom a jen jednou', [%w[karta příspěvek mazání], 4], [order, stuck_again['cards'].size])
 _, clean = run(radar, NOON + (9 * 24 * HOUR), stuck, sender: sender, cards: cards)
 check('po 8 dnech se smaže', [{}, {}], [clean['cards'], $files])
 _, gone = run(radar, NOON + (9 * 24 * HOUR), stuck, sender: sender, cards: cards)

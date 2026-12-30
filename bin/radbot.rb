@@ -68,7 +68,8 @@ sender = options[:send] ? Catalog::Radar::BetaSender.from_config : nil
 
 VARIANTS.each_with_index do |(variant, limits), i|
   announcer = Catalog::Radar::Announcer.new(radar: radar, names: names, state: state[variant] || {}, now: now,
-                                            story_url: options[:story_url], sender: i.zero? ? sender : nil, cards: cards, **limits)
+                                            story_url: options[:story_url], sender: i.zero? ? sender : nil, cards: cards,
+                                            saved: ->(current) { state[variant] = current; save.call }, **limits)
   found = announcer.call
   state[variant] = announcer.state
   save.call
