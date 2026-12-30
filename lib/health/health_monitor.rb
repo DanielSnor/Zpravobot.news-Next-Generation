@@ -14,6 +14,8 @@ require_relative 'checks/runner_health_check'
 require_relative 'checks/recurring_warnings_check'
 require_relative 'checks/source_config_check'
 require_relative 'checks/catalog_check'
+require_relative 'checks/radar_check'
+require_relative 'checks/radbot_check'
 require_relative 'source_watch'
 
 class HealthMonitor
@@ -34,7 +36,9 @@ class HealthMonitor
       HealthChecks::ProblematicSourcesCheck.new(config),
       HealthChecks::RunnerHealthCheck.new(config),
       HealthChecks::SourceConfigCheck.new(config),
-      HealthChecks::CatalogCheck.new(config)
+      HealthChecks::CatalogCheck.new(config),
+      HealthChecks::RadarCheck.new(config),
+      HealthChecks::RadbotCheck.new(config)
     ]
   end
 

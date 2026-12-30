@@ -10,6 +10,7 @@ class HealthConfig
     nitter_url: 'http://xn.zpravobot.news:8080',
     mastodon_instance: 'https://zpravobot.news',
     catalog_url: 'https://katalog.zpravobot.news',
+    radar_data_url: 'https://katalog.zpravobot.news/radar.json',
 
     # Alert bot
     alert_bot_token: ENV['ZPRAVOBOT_MONITOR_TOKEN'],
@@ -28,7 +29,9 @@ class HealthConfig
       runner_critical_minutes: 60,       # 60 min = critical
       runner_consecutive_crashes: 3,     # 3+ po sobě jdoucích crashů = warning
       catalog_accounts_hours: 26,        # úplný build běží jednou denně
-      catalog_posts_hours: 8             # příspěvky po šesti hodinách
+      catalog_posts_hours: 8,            # příspěvky po šesti hodinách
+      radar_stale_minutes: 120,          # Radar každou hodinu
+      radbot_stale_minutes: 120          # Radbot hned po Radaru
     },
 
     # Database - auto-detect Cloudron or use ENV vars
@@ -44,6 +47,7 @@ class HealthConfig
     # Paths
     log_dir: ENV['ZBNW_DIR'] ? "#{ENV['ZBNW_DIR']}/logs" : '/app/data/zbnw-ng/logs',
     health_log_dir: ENV['ZBNW_DIR'] ? "#{ENV['ZBNW_DIR']}/logs/health" : '/app/data/zbnw-ng/logs/health',
+    radbot_dir: "#{ENV['ZBNW_DIR'] || '/app/data/zbnw-ng'}/logs/radbot",
     broadcast_queue_dir: ENV['BROADCAST_QUEUE_DIR'] || "#{ENV['ZBNW_DIR'] || '/app/data/zbnw-ng'}/queue/broadcast"
   }.freeze
 

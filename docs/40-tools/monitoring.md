@@ -65,7 +65,7 @@ Podrobné thresholdy jsou v [sekci 5 — Alerting pravidla](#5-alerting-pravidla
 
 Monitoring v ZBNW‑NG je realizován nástrojem **Údržbot** (`bin/health_monitor.rb`).
 
-Údržbot provádí **13 zdravotních checků** a posílá alerty na Mastodon.
+Údržbot provádí **15 zdravotních checků** a posílá alerty na Mastodon.
 Podrobné CLI viz [`cli.md`](cli.md).
 
 ### Health checky
@@ -85,6 +85,8 @@ Podrobné CLI viz [`cli.md`](cli.md).
 | 12 | Nastavení zdrojů | Překlepy v názvech voleb, chybějící účet, dva zdroje se stejným feedem na stejný účet, bot s `profile_sync` zapnutým u víc zdrojů. Novou volbu je třeba přidat do `Config::SourceCheck::KNOWN` |
 | 13 | BroadcastQueue | Broadcast, který ve frontě čeká přes hodinu (`broadcast_stuck_minutes`): webhook server běží, ale frontu nikdo nezpracovává |
 | 14 | Katalog | Web katalogu odpovídá a má čerstvá data: účty do 26 hodin (`catalog_accounts_hours`), příspěvky do 8 hodin (`catalog_posts_hours`). Dívá se na web, ne do logu, protože úplný build skončí úspěchem i se selhaným sběrem příspěvků |
+| 15 | Radar | `radar.json` na webu není starší než 2 hodiny (`radar_stale_minutes`) |
+| 16 | Radbot | Bot v posledních 2 hodinách běžel (`radbot_stale_minutes`) a daří se mu odesílat. Že nic nenapsal, chyba není; v souhrnu je jen počet příspěvků za 24 hodin |
 
 ### Alert úrovně
 
@@ -101,7 +103,7 @@ Podrobné CLI viz [`cli.md`](cli.md).
 - **Nové problémy** → okamžitý alert
 - **Přetrvávající problémy** → opakovací interval: 30 min (7:00–23:00) / 60 min (23:00–7:00)
 - **Vyřešené problémy** → “resolved” alert po stabilizační době 10 min (2 cykly)
-- **Přechodné problémy** (chyby v logu, opakované warningy, CPU a swap, Katalog) → alert až po 2 hodinách trvání, připomínka po 6 hodinách; co odezní dřív, je jen v ranním souhrnu
+- **Přechodné problémy** (chyby v logu, opakované warningy, CPU a swap, Katalog, Radar, Radbot) → alert až po 2 hodinách trvání, připomínka po 6 hodinách; co odezní dřív, je jen v ranním souhrnu
 
 Ranní souhrn (`--heartbeat`, 8:00) odchází vždy, i když něco není v pořádku.
 

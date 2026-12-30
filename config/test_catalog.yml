@@ -344,6 +344,12 @@ tests:
     tags: [offline, health, catalog]
     description: "CatalogCheck: stáří dat na webu, nedostupný web, odložené hlášení"
 
+  test_radar_checks:
+    file: test/test_radar_checks.rb
+    category: unit
+    tags: [offline, health, catalog]
+    description: "RadarCheck a RadbotCheck: čerstvost radar.json, běh a odesílání bota"
+
   test_source_wizard_helpers:
     file: test/test_source_wizard_helpers.rb
     category: unit
