@@ -123,7 +123,8 @@ check('počet dalších', true, text.include?('a 8 dalších.'))
 check('do pěti „další“', true, run(radar([event('a', 7, NOON)]), NOON, publishers: 7)[0][0]['text'].include?('a 3 další.'))
 check('beze zbytku bez počtu', true, run(radar([event('a', 4, NOON)]), NOON, publishers: 4)[0][0]['text'].match?(/i web\d, web\d, web\d\.$|i Web Nula, web\d, web\d\.$/))
 check('jméno bez zkratek emoji', true, text.include?('Web Nula'))
-check('odkaz na Radar jde změnit', true, run(radar([event('a', 10, NOON)]), NOON, radar_url: 'https://x.example/#view=radar')[0][0]['text'].include?("\nhttps://x.example/#view=radar&story="))
+titulka = run(radar([event('a', 12, NOON)]), NOON, story_url: 'https://x.example/titulka/#zprava-')[0][0]['text']
+check('odkaz může vést na detail v Titulce', "https://x.example/titulka/#zprava-#{Catalog::Radar::Announcer.mark(article)}", titulka.lines.last)
 def chosen(*titles, **changes)
   e = event('a', 10, NOON)
   titles.each_with_index { |t, i| e['p'][i]['n'] = t }

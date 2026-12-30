@@ -29,7 +29,7 @@ module Catalog
       VARIETY      = 0.1            # srážka za každé z posledních použití téhož vydavatele
       VARIETY_LAST = 6
       TITLE_LENGTH = (25..140)
-      RADAR_URL    = 'https://katalog.zpravobot.news/#view=radar'
+      STORY_URL    = 'https://katalog.zpravobot.news/#view=radar&story='
 
       POOR_TITLE = /\A(ONLINE|ANKETA|AKTUÁLNĚ|PS:|Sledujte|ŽIVĚ|SMUTNÁ)|naživo|živý přenos|[:?…]\s*\z|\.\.\.\s*\z/i
       SOCIAL     = %r{//([\w-]+\.)*(twitter|x|facebook|bsky|instagram|threads|youtube)\.(com|app|net)/|//youtu\.be/}
@@ -49,17 +49,18 @@ module Catalog
       # @param radar [Hash] obsah radar.json (klíče jako řetězce)
       # @param names [Hash] uživatelské jméno => zobrazované jméno
       # @param state [Hash] co vrátil minulý běh ({} při prvním)
-      # @param radar_url [String] adresa pohledu Radar (s #view=radar), přidá se k ní kauza
+      # @param story_url [String] začátek odkazu na kauzu, na konec se přidá značka článku:
+      #   Radar …/#view=radar&story= nebo Titulka …/titulka/#zprava-
       # @param sender [#call, nil] (text, reply_to, key, language) → id příspěvku. Když vyhodí
       #   výjimku, událost zůstane neohlášená a zkusí se příště.
-      def initialize(radar:, names:, state:, now:, publishers: PUBLISHERS, hours: HOURS, radar_url: RADAR_URL, sender: nil)
+      def initialize(radar:, names:, state:, now:, publishers: PUBLISHERS, hours: HOURS, story_url: STORY_URL, sender: nil)
         @stories = radar['stories']
         @names = names
         @done = (state['done'] || []).select { |d| d['at'] > now.to_i - KEEP }
         @now = now
         @publishers = publishers
         @hours = hours
-        @radar_url = radar_url
+        @story_url = story_url
         @sender = sender
       end
 
@@ -197,7 +198,7 @@ module Catalog
       # První odkaz musí být článek, Mastodon z něj udělá náhledovou kartu
       def text(posts, source)
         others = posts.sort_by { |p| p['t'] }.uniq { |p| p['v'] }.reject { |p| p['v'] == source['v'] }
-        "#{title(source)}\n\nZdroj: #{name(source['u'])}\n#{source['url']}\n\n#{also(others)}\n#{@radar_url}&story=#{self.class.mark(source['url'])}"
+        "#{title(source)}\n\nZdroj: #{name(source['u'])}\n#{source['url']}\n\n#{also(others)}\n#{@story_url}#{self.class.mark(source['url'])}"
       end
 
       def also(others)

@@ -9,7 +9,7 @@
 #
 # Usage:
 #   ruby bin/radbot.rb --catalog tmp/catalog --out logs/radbot          # jen zápis
-#   ruby bin/radbot.rb --send --radar-url https://…/2905-test/#view=radar
+#   ruby bin/radbot.rb --send --story-url https://…/2905-test/titulka/#zprava-
 #     logs/radbot/stav.json          co už bylo ohlášeno
 #     logs/radbot/<varianta>.jsonl   jedno rozhodnutí na řádek
 
@@ -27,11 +27,11 @@ VARIANTS = {
 }.freeze
 MAX_AGE = 2 * 3600 # starší radar.json = build selhal, nerozhodovat z něj
 
-options = { catalog: 'tmp/catalog', out: 'logs/radbot', radar_url: Catalog::Radar::Announcer::RADAR_URL, send: false }
+options = { catalog: 'tmp/catalog', out: 'logs/radbot', story_url: Catalog::Radar::Announcer::STORY_URL, send: false }
 OptionParser.new do |o|
   o.on('--catalog DIR', 'Složka s radar.json a data.json') { |v| options[:catalog] = v }
   o.on('--out DIR', 'Kam zapisovat rozhodnutí a stav') { |v| options[:out] = v }
-  o.on('--radar-url URL', 'Odkaz na Radar v příspěvku') { |v| options[:radar_url] = v }
+  o.on('--story-url URL', 'Začátek odkazu na kauzu, přidá se značka článku') { |v| options[:story_url] = v }
   o.on('--send', 'Odesílat přes @betabot, jen pro sledující') { options[:send] = true }
 end.parse!
 
@@ -57,7 +57,7 @@ sender = options[:send] ? Catalog::Radar::BetaSender.from_config : nil
 
 VARIANTS.each_with_index do |(variant, limits), i|
   announcer = Catalog::Radar::Announcer.new(radar: radar, names: names, state: state[variant] || {}, now: now,
-                                            radar_url: options[:radar_url], sender: i.zero? ? sender : nil, **limits)
+                                            story_url: options[:story_url], sender: i.zero? ? sender : nil, **limits)
   found = announcer.call
   state[variant] = announcer.state
   save.call
