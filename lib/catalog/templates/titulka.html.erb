@@ -13,7 +13,7 @@
 </head>
 <body><div class="wrap">
 <div class="ears"><span><%= DAYS[@now.wday] %> <%= @now.day %>. <%= MONTHS[@now.month - 1] %> <%= @now.year %></span><span class="mid">Cena: zdarma · Hlas všech redakcí</span><span>Uzávěrka <%= @now.strftime('%-H.%M') %></span></div>
-<header class="plate"><h1><a href="#hlavni">Titulka</a></h1><span class="tag">…&nbsp;jen to hlavní</span><button id="th" aria-label="Světlý a tmavý vzhled">☀︎/☾</button></header>
+<header class="plate"><h1><a href="#hlavni">Titulka<b>.</b><small>online</small></a></h1><span class="tag">…&nbsp;jen to hlavní</span><button id="th" aria-label="Světlý a tmavý vzhled">☀︎/☾</button></header>
 <nav aria-label="Rubriky">
 <%- Edition::SECTIONS.each do |s| -%>
 <a href="#<%= s[:id] %>"<%= ' aria-current="page"' if main?(s) %>><%= s[:name] %></a>

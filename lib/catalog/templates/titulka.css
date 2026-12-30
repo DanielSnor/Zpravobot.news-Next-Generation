@@ -25,7 +25,9 @@ h1,h2,h3{font-family:var(--head);margin:0}
 .ears>:last-child{text-align:right}
 .ears .mid{color:var(--ink)}
 .plate{position:relative;border-top:4px solid var(--rule);padding:18px 0 34px;display:flex;justify-content:center;align-items:baseline;gap:0 20px;flex-wrap:wrap}
-.plate h1{font-weight:600;font-size:clamp(60px,13vw,150px);line-height:.98;letter-spacing:-.035em}
+.plate h1{font-weight:600;font-size:clamp(60px,13vw,150px);line-height:.98;letter-spacing:-.035em;white-space:nowrap}
+.plate h1 b{font-weight:inherit;color:var(--acc)}
+.plate h1 small{font-size:.5em;letter-spacing:-.02em}
 .plate button{position:absolute;top:8px;right:0;font:500 15px/1 var(--ui);background:none;border:0;padding:8px 0 8px 12px;color:var(--muted);cursor:pointer}
 .plate button:hover{color:var(--ink)}
 .plate .tag{font:italic 500 18px var(--head);color:var(--acc)}

@@ -272,6 +272,8 @@ if system('which node > /dev/null 2>&1')
   check('neznámá adresa ukáže hlavní stranu', 'hlavni', steps[7]&.first)
 end
 
+check('v záhlaví je adresa webu', 'Titulka.online', page.render[%r{<h1>(.*?)</h1>}, 1].gsub(/<[^>]+>/, ''))
+
 puts "\n--- Build ---"
 source = File.read(File.expand_path('../bin/build_catalog.rb', __dir__), encoding: 'UTF-8')
 eval(source[/^def write_titulka.*?^end/m]) # rubocop:disable Security/Eval
