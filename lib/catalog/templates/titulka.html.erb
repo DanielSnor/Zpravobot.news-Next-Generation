@@ -19,6 +19,7 @@
 <a href="#<%= s[:id] %>"<%= ' aria-current="page"' if main?(s) %>><%= s[:name] %></a>
 <%- end -%>
 </nav>
+<p class="notice" role="status" hidden></p>
 <%- sections = @edition.sections -%>
 <%- sections.each do |s| -%>
 <%= section_html(s) %>
@@ -31,26 +32,27 @@
 <li><%= s[:name] %>: aspoň <%= count(s[:min]) %> za <%= period(s[:hours]) %></li>
 <%- end -%>
 </ul></div>
-<div class="c"><h3>Odkazy</h3><ul><li><a href="https://zpravobot.news/">Zprávobot.news</a></li><li><a href="<%= h(@catalog_url) %>/">Katalog</a></li><li><a href="<%= h(radar_url) %>">Radar</a></li></ul></div>
+<div class="c"><h3>Odkazy</h3><ul><li><a href="https://zpravobot.news/">Zprávobot.news</a></li><li><a href="<%= h(@catalog_url) %>/">Katalog</a></li></ul></div>
 </div><div class="base"><span>Titulky a úryvky patří uvedeným vydavatelům.</span><span>Vydání z <%= @now.strftime('%-d. %-m. %Y %-H.%M') %></span></div></footer>
 </div><script>
 (function () {
-  var root = document.documentElement, radar = <%= JSON.generate(radar_url).gsub('/', '\\/') %>;
+  var root = document.documentElement, notice = document.querySelector('.notice');
+  var archive = null, missing = null; // stažený archiv a značka, která v něm není
   var pages = [].slice.call(document.querySelectorAll('.page'));
   var section = 'hlavni', shown = null, places = {};
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   document.querySelectorAll('a[data-detail]').forEach(function (a) { a.setAttribute('href', '#zprava-' + a.dataset.detail); });
 
-  // Značka článku (FNV-1a z adresy), stejná jako v odkazech na Radar
+  // Značka článku (FNV-1a z adresy)
   function mark(url) {
     var h = 0x811c9dc5;
     new TextEncoder().encode(url).forEach(function (b) { h = Math.imul(h ^ b, 0x01000193); });
     return ('0000000' + (h >>> 0).toString(16)).slice(-8);
   }
   // Detail podle hlavního článku, jinak podle kteréhokoli článku v něm (titulek se časem mění)
-  function find(id) {
-    var stories = pages.filter(function (p) { return p.dataset.story; });
-    var exact = stories.filter(function (p) { return p.dataset.story === id; })[0];
+  function find(id, list) {
+    var stories = list.filter(function (p) { return p.dataset.story; });
+    var exact = stories.filter(function (p) { return p.dataset.story === id || (p.dataset.also || '').split(' ').indexOf(id) >= 0; })[0];
     if (exact) return { page: exact };
     for (var i = 0; i < stories.length; i++) {
       var link = [].filter.call(stories[i].querySelectorAll('li a'), function (a) { return mark(a.getAttribute('href')) === id; })[0];
@@ -58,9 +60,35 @@
     }
     return null;
   }
+  // Zpráva už není ve vydání: najít ji v archivu posledních 7 dní
+  function search(id) {
+    if (shown) places[shown.dataset.page || shown.dataset.story] = scrollY;
+    shown = null;
+    pages.forEach(function (p) { p.hidden = true; });
+    say('Hledám zprávu ve starších vydáních…');
+    archive = archive || fetch('archiv.html?<%= @edition.generated_at %>').then(function (r) {
+      if (!r.ok) throw new Error(r.status);
+      return r.text();
+    }).then(function (html) { return [].slice.call(new DOMParser().parseFromString(html, 'text/html').querySelectorAll('.story')); });
+    archive.then(function (stories) {
+      var found = find(id, stories);
+      if (found && pages.indexOf(found.page) < 0) pages.push(document.querySelector('.wrap').insertBefore(found.page, document.querySelector('.tir')));
+      return found ? '' : 'Tahle zpráva už v novinách není, zůstávají v nich 7 dní. Tady je dnešní vydání.';
+    }).catch(function () {
+      archive = null;
+      return 'Starší zprávy se teď nepodařilo načíst. Tady je dnešní vydání.';
+    }).then(function (message) {
+      if (location.hash !== '#zprava-' + id) return; // čtenář mezitím odešel jinam
+      missing = id;
+      show();
+      say(message);
+    });
+  }
+  function say(message) { notice.textContent = message; notice.hidden = !message; }
   function show() {
-    var id = location.hash.slice(1), story = /^zprava-([0-9a-f]{8})$/.exec(id), found = story && find(story[1]);
-    if (story && !found) { location.replace(radar + '&story=' + story[1]); return; } // už není ve vydání
+    var id = location.hash.slice(1), story = /^zprava-([0-9a-f]{8})$/.exec(id), found = story && find(story[1], pages);
+    if (story && !found && missing !== story[1]) { search(story[1]); return; }
+    say(''); missing = null;
     if (shown) places[shown.dataset.page || shown.dataset.story] = scrollY;
     var fromStory = shown && shown.dataset.story;
     var page = found ? found.page : pages.filter(function (p) { return p.dataset.page === id; })[0] || pages[0];

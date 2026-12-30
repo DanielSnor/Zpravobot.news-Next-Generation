@@ -15,7 +15,7 @@
 #   ruby bin/build_catalog.rb --upload-test   # plný build + upload na TEST (katalog-test.zpravobot.news)
 #   ruby bin/build_catalog.rb --posts-only    # JEN posts.json + radar.json z DB (účty z data.json) + jejich upload
 #   ruby bin/build_catalog.rb --radar-only    # JEN radar.json z DB (účty z data.json) + upload radar.json
-#   (s --upload-test vzniká s Radarem i Titulka: titulka/index.html + titulka.css)
+#   (s --upload-test vzniká s Radarem i Titulka: titulka/index.html + archiv.html + titulka.css)
 #   ruby bin/build_catalog.rb --web-only      # JEN frontend (index.html + app.js/css/obrázky), bez DB/data/postů/stubů
 #   ruby bin/build_catalog.rb --no-upload     # jen build do tmp/catalog (lokální náhled)
 #   ruby bin/build_catalog.rb --upload-only   # upload existujícího tmp/catalog (přeskočí build)

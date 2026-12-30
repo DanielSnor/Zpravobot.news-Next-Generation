@@ -18,7 +18,7 @@ module Catalog
     #   Catalog::Titulka::Page.new(radar_data, records, catalog_url: url).write('tmp/catalog/titulka')
     class Page
       TEMPLATE_DIR = File.expand_path('../templates', __dir__)
-      FILES = %w[titulka.css index.html].freeze # stránka až po stylu, na který odkazuje
+      FILES = %w[titulka.css archiv.html index.html].freeze # stránka až po souborech, na které odkazuje
 
       AREA_NAMES = { 'news' => 'Zprávy', 'business' => 'Byznys', 'sport' => 'Sport', 'culture' => 'Kultura',
                      'science_tech' => 'Věda a technika', 'lifestyle' => 'Životní styl' }.freeze
@@ -26,7 +26,6 @@ module Catalog
       NAMES = { 'ceskenoviny_cz' => 'ČeskéNoviny.cz', 'novinkycz' => 'Novinky.cz', 'e15news' => 'e15' }.freeze
       DAYS = %w[Neděle Pondělí Úterý Středa Čtvrtek Pátek Sobota].freeze
       MONTHS = %w[ledna února března dubna května června července srpna září října listopadu prosince].freeze
-      RADAR_POSITION = 5
 
       # @param radar [Hash] data Radaru
       # @param records [Array<Hash>] účty katalogu (username, display_name)
@@ -42,9 +41,11 @@ module Catalog
 
       # @return [Array<String>] jména zapsaných souborů v pořadí pro nahrání
       def write(dir)
-        html = render # nejdřív celá stránka; když selže, zůstane předchozí
+        html = render # nejdřív všechno vyrobit; když něco selže, zůstane předchozí vydání
+        old = archive_html
         FileUtils.mkdir_p(dir)
         File.write(File.join(dir, 'titulka.css'), css)
+        File.write(File.join(dir, 'archiv.html'), old)
         File.write(File.join(dir, 'index.html'), html)
         FILES
       end
@@ -59,12 +60,21 @@ module Catalog
       def css = @css ||= File.read(File.join(TEMPLATE_DIR, 'titulka.css'), encoding: 'UTF-8')
       # Prohlížeč si styl pamatuje hodinu; nový obsah má novou adresu
       def css_version = Digest::SHA256.hexdigest(css)[0, 8]
-      def radar_url = "#{@catalog_url}/#view=radar"
+
+      # Detaily všech kauz za 7 dní. Stránka si je stáhne, až když čtenář přijde odkazem na zprávu,
+      # která ve vydání není. Do vyhledávačů nepatří.
+      def archive_html
+        <<~HTML
+          <!doctype html>
+          <html lang="cs"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Titulka: posledních 7 dní</title></head><body>
+          #{@edition.archive.map { |s| detail_html(s) }.join("\n")}
+          </body></html>
+        HTML
+      end
 
       def section_html(section)
         parts = [section[:lead] ? lead_html(section[:lead], section) : empty_html]
         cells = section[:grid].map { |s| article_html(s, section) }
-        cells.insert([RADAR_POSITION, cells.size].min, radar_html) if main?(section) && cells.any?
         parts << %(<div class="paper">#{cells.join}</div>) if cells.any?
         parts << brief_html(section) if section[:brief].any?
         %(<main data-page="#{section[:id]}" class="page"#{' hidden' unless main?(section)}>\n#{parts.join("\n")}\n</main>)
@@ -124,11 +134,10 @@ module Catalog
 
       def event_label(event) = "#{count(event[:publishers])} · #{at(last(event))}"
 
-      # Detaily všech zpráv vydání. Tatáž zpráva bývá ve víc rubrikách, bere se ta s nejvíc články.
+      # Detaily všech zpráv vydání. Tatáž zpráva bývá ve víc rubrikách, detail má jeden.
       def details_html(sections)
         stories = sections.flat_map { |s| [s[:lead], *s[:grid], *s[:brief]].compact }
-        stories.group_by { |s| s[:head]['url'] }.values
-               .map { |same| detail_html(same.max_by { |s| s[:events].sum { |e| e[:posts].size } }) }.join("\n")
+        stories.uniq { |s| s[:head]['url'] }.map { |s| detail_html(@edition.whole(s)) }.join("\n")
       end
 
       # Vnitřní strana: kdo všechno o události píše a co dalšího se v kauze stalo
@@ -136,7 +145,7 @@ module Catalog
         head = story[:head]
         main, *more = story[:events]
         <<~HTML
-          <main class="page story" data-story="#{mark(head)}" hidden>
+          <main class="page story" data-story="#{mark(head)}"#{also(story)} hidden>
           <a class="back small" href="#hlavni">← Zpět</a>
           <article class="edit">
           <div class="k">#{AREA_NAMES[story[:area]]}#{' · slovensky' if head['l'] == 'sk'}</div>
@@ -146,7 +155,6 @@ module Catalog
           <div class="who"><h3>Kdo o tom píše</h3><ul>#{articles(main)}</ul></div></div>
           </article>
           #{more_events(more)}
-          <p class="more-radar small">Všechno za posledních 7 dní: <a href="#{h("#{radar_url}&story=#{mark(head)}")}">celá kauza v Radaru</a></p>
           </main>
         HTML
       end
@@ -160,7 +168,14 @@ module Catalog
         %(<p class="x" lang="#{h(post['l'])}">#{text(post['x'])}#{source}</p>#{read})
       end
 
-      def articles(event) = event[:posts].reverse.uniq { |p| p.values_at('u', 'n') }.map { |p| post_item(p) }.join
+      def articles(event) = listed(event).map { |p| post_item(p) }.join
+      def listed(event) = event[:posts].reverse.uniq { |p| p.values_at('u', 'n') }
+
+      # Tentýž titulek téhož účtu je vypsaný jednou, odkaz na druhý článek ale musí detail najít také
+      def also(story)
+        marks = story[:events].flat_map { |e| (e[:posts].map { |p| mark(p) } - listed(e).map { |p| mark(p) }) }.uniq
+        %( data-also="#{marks.join(' ')}") if marks.any?
+      end
 
       def more_events(events)
         return if events.empty?
@@ -192,13 +207,6 @@ module Catalog
           <h2>#{detail_link(head)}</h2>
           #{%(<p lang="#{h(excerpt['l'])}">#{text(excerpt['x'])}</p>) if excerpt}
           <div class="foot">#{link(head, name(head['u']), 'more') if head['u']}<span class="small">#{foot}</span></div></article>
-        HTML
-      end
-
-      def radar_html
-        <<~HTML
-          <article class="art"><a class="quotebox" href="#{h(radar_url)}"><span class="tab">Inzerce</span><span class="num">#{@edition.radar_count}</span>
-          <p>kauz má dnes Radar. Tady jsou jen ty největší.</p><span class="bar"></span><span class="more">Otevřít Radar</span></a></article>
         HTML
       end
 

@@ -94,15 +94,14 @@ check('co citát není', [false] * 3, ['Srbské prezidentské volby: Vítězem j
 puts "\n--- Mřížka a Krátce ---"
 many = (1..24).map { |i| story(same("Událost číslo #{i} se stala dnes", 30 - i)) }
 main = section('hlavni', *many.first(20))
-check('hlavní: 8 zpráv + Radar', 8, main[:grid].size)
-check('zbytek jde do Krátce', 11, main[:brief].size)
+check('hlavní: 9 zpráv v mřížce', 9, main[:grid].size)
+check('zbytek jde do Krátce', 10, main[:brief].size)
 check('Krátce má nejvýš 12', 12, section('zpravy', *many)[:brief].size)
 check('nic se neopakuje', 20, titles([main[:lead], *main[:grid], *main[:brief]]).uniq.size)
-check('jen plné řady', [2, 2, 5, 3], [section('hlavni', *many.first(4)), section('hlavni', *many.first(5)), section('hlavni', *many.first(6)), section('zpravy', *many.first(5))].map { |s| s[:grid].size })
+check('jen plné řady', [0, 3, 3, 6], [3, 4, 6, 7].map { |n| section('hlavni', *many.first(n))[:grid].size })
 poor = story(event(['Vláda schválila rozpočet na příští rok'] * 7 + ['ONLINE: Sledujte jednání vlády']))
 check('přenos nahradí jiný titulek', ['Vláda schválila rozpočet na příští rok'], titles(section('zpravy', *many.first(3), poor)[:grid].last(1)))
 check('přenos nejde do Krátce', [], section('hlavni', story(same('ONLINE: Sledujte jednání vlády', 7)))[:brief])
-check('Radar počítá kauzy od 4 vydavatelů za 24 h', 2, edition(story(same('První událost dneška', 4)), story(same('Druhá událost dneška', 9)), story(same('Třetí událost dneška', 3)), story(same('Čtvrtá událost minulosti', 9, age: 30))).radar_count)
 
 puts "\n--- Stránka ---"
 RECORDS = [{ username: 'V0', display_name: 'Deník <X> :verified:' }].freeze
@@ -123,15 +122,15 @@ bad[:url] = 'javascript:alert(1)'
 bad[:p].each { |p| p[:url] = 'javascript:alert(1)' }
 check('odkaz jen na web', false, page(story(bad)).render.include?('javascript:'))
 check('zkušební web se neukládá do vyhledávačů', [true, false], [html, page.render].map { |t| t.include?('noindex') })
-order = html[/Odkazy<.*/m].scan(/href="([^"]+)"/).flatten.first(3)
-check('odkazy v tiráži', ['https://zpravobot.news/', 'https://katalog.example/zkouska/', 'https://katalog.example/zkouska/#view=radar'], order)
+order = html[/Odkazy<.*/m].scan(/href="([^"]+)"/).flatten
+check('odkazy v tiráži', ['https://zpravobot.news/', 'https://katalog.example/zkouska/'], order)
 check('období v tiráži', true, html.include?("Věda a technika: aspoň 4\u00A0vydavatelé za 4 dny") && html.include?("Kultura: aspoň 4\u00A0vydavatelé za 72 hodin"))
 check('prázdná rubrika to řekne', 6, page.render.scan('se teď na ničem neshodl').size)
 check('pořadí rubrik v menu', ['Hlavní', 'Zprávy', 'Byznys', 'Věda a technika', 'Kultura', 'Sport'], html[/<nav.*?<\/nav>/m].scan(/>([^<>\n]+)<\/a>/).flatten)
 check('jen hlavní rubrika je vidět', %w[hlavni], html.scan(/<main data-page="(\w+)" class="page">/).flatten)
 Dir.mktmpdir do |dir|
   files = page.write("#{dir}/titulka")
-  check('stránka se nahrává až po stylu', %w[titulka.css index.html], files)
+  check('stránka se nahrává až po stylu a archivu', %w[titulka.css archiv.html index.html], files)
   written = File.read("#{dir}/titulka/index.html", encoding: 'UTF-8')
   version = Digest::SHA256.file("#{dir}/titulka/titulka.css").hexdigest[0, 8]
   check('styl má v adrese otisk obsahu', true, written.include?("titulka.css?#{version}"))
@@ -169,13 +168,35 @@ check('počty za událost i za kauzu', true, kuba.include?("Píše o tom 9\u00A0
 check('naposledy patří k události', true, kuba.include?('naposledy 12.00'))
 check('jediná událost má jen jeden počet', false, details.any? { |d| d != kuba && d.include?('o celé kauze') })
 check('kde číst', true, kuba.include?('>Číst na a8</a>'))
-check('odkaz na kauzu v Radaru', true, kuba.include?("https://katalog.example/zkouska/#view=radar&amp;story=#{mark.(big)}"))
 foreign = same('Kuba žádá zasedání OSN', 9)
 foreign[:p][0][:x] = 'Perex odjinud'
 check('perex z jiného článku má svůj zdroj', true, page(story(foreign)).render.include?('Perex odjinud <span class="small">(Deník &lt;X&gt;)</span>'))
 wide = story(same('Sonda přistála na Měsíci', 5, age: 60), same('Sonda poslala první snímky', 9, age: 1), area: 'science_tech')
 wide_details = page(wide).render.scan(/<main class="page story".*?<\/main>/m)
-check('ze dvou rubrik se bere detail s víc články', true, wide_details.map { |d| d.scan('<li>').size } == [14])
+check('detail má celou kauzu, i starší události', [14], wide_details.map { |d| d.scan('<li>').size })
+aged = event([['Vláda jedná o rozpočtu', 90]] * 6 + [['Vláda schválila rozpočet', 1]] * 9)
+renewed = page(story(aged), story(same('Vláda padla', 12, age: 100), same('Prezident jmenoval premiéra', 8)))
+check('počet a články za celých 7 dní', [true, 15], renewed.render.scan(/<main class="page story".*?<\/main>/m).find { |d| d.include?('Vláda schválila') }.then { |d| [d.include?("Píše o tom 15\u00A0vydavatelů"), d.scan('<li>').size] })
+check('titulek detailu je ten z vydání, ne z větší starší události', true, renewed.render.match?(/<main class="page story"[^>]*>(?:(?!<\/main>).)*<h2><a[^>]*>Prezident jmenoval/m))
+
+check('a vypisuje články téže události', true, renewed.render.match?(/Kdo o tom píše<\/h3><ul><li>(?:(?!<\/li>).)*Prezident jmenoval/m))
+
+puts "\n--- Archiv ---"
+gone = story(same('Zemětřesení zasáhlo ostrov', 9, age: 160))
+small = story(same('V zoo se narodilo mládě', 4, age: 30))
+lost = story(same('Zpráva z minulého týdne', 9, age: 200))
+paper = page(saga, gone, small, lost)
+archive = paper.send(:archive_html)
+check('archiv má i to, co z vydání vypadlo nebo se nevešlo', [true, true], ['Zemětřesení', 'narodilo mládě'].map { |t| archive.include?(t) })
+check('ve vydání to není', [false, false], ['Zemětřesení', 'narodilo mládě'].map { |t| paper.render.include?(t) })
+check('starší než 7 dní v archivu není', false, archive.include?('minulého týdne'))
+check('archiv nepatří do vyhledávačů', true, archive.include?('noindex'))
+check('stránka archiv čte s časem vydání', true, html.include?("fetch('archiv.html?#{NOW}')"))
+check('čtenář se o Radaru nedozví', [false] * 3, [html, archive, paper.send(:css)].map { |t| t.match?(/radar/i) })
+twice = same('Kuba žádá zasedání OSN', 9)
+twice[:p] << twice[:p][0].merge(url: 'https://example.org/podruhe')
+check('druhý článek s týmž titulkem je vypsaný jednou, ale detail ho zná', [9, twice[:p][0][:url]],
+      page(story(twice)).render[/<main class="page story".*?<\/main>/m].then { |d| [d.scan('<li>').size, twice[:p].find { |p| mark.(p) == d[/data-also="(\h+)"/, 1] }&.fetch(:url)] })
 
 if system('which node > /dev/null 2>&1')
   # Skript stránky nad náhradním prohlížečem: přepínání, návrat na místo a staré odkazy
@@ -184,29 +205,42 @@ if system('which node > /dev/null 2>&1')
     const fs = require('fs'), vm = require('vm'), [script, spec] = JSON.parse(fs.readFileSync(0, 'utf8'));
     const link = (href, box) => ({ href, getAttribute: () => href, closest: () => box });
     const pages = spec.pages.map(id => ({ dataset: { page: id }, hidden: id !== 'hlavni' }));
-    const stories = spec.stories.map(s => {
+    const makeStory = s => {
       const boxes = s.events.map(urls => { const b = { open: false, scrollIntoView: () => log.push('na událost') }; b.links = urls.map(u => link(u, b)); b.contains = l => b.links.includes(l); return b; });
       const all = s.main.map(u => link(u, null)).concat(...boxes.map(b => b.links)), back = {};
-      return { boxes, back, dataset: { story: s.id }, hidden: true, querySelector: q => q === '.back' ? back : { textContent: s.title }, querySelectorAll: q => q === 'details' ? boxes : all };
-    });
+      return { boxes, back, dataset: { story: s.id, also: s.also }, hidden: true, querySelector: q => q === '.back' ? back : { textContent: s.title }, querySelectorAll: q => q === 'details' ? boxes : all };
+    };
+    const stories = spec.stories.map(makeStory);
     const log = [], every = pages.concat(stories), nav = spec.pages.map(id => ({ hash: '#' + id, on: false, setAttribute() { this.on = true; }, removeAttribute() { this.on = false; } }));
     const titles = [{ dataset: { detail: 'abc' }, setAttribute(k, v) { this[k] = v; } }];
-    const document = { title: '', documentElement: { dataset: {} }, getElementById: () => ({}), querySelectorAll: q => q === '.page' ? every : q === 'nav a' ? nav : titles };
-    const location = { hash: '', replace: u => log.push(u) };
-    let change; const box = { document, location, history: { scrollRestoration: 'auto' }, scrollY: 0, TextEncoder, matchMedia: () => ({}), addEventListener: (_, f) => { change = f; } };
+    const notice = { hidden: true, textContent: '' }, wrap = { insertBefore: p => { every.push(p); return p; } };
+    let fetched = 0, online = false;
+    const document = { title: '', querySelector: q => q === '.notice' ? notice : wrap, documentElement: { dataset: {} }, getElementById: () => ({}), querySelectorAll: q => q === '.page' ? every : q === 'nav a' ? nav : titles };
+    const location = { hash: '' };
+    let change; const box = { document, location, history: { scrollRestoration: 'auto' }, scrollY: 0, TextEncoder, Error, fetch: async () => { fetched++; return { ok: online, status: 404, text: async () => '' }; }, DOMParser: function () { this.parseFromString = () => ({ querySelectorAll: () => spec.archive.map(makeStory) }); }, matchMedia: () => ({}), addEventListener: (_, f) => { change = f; } };
     box.scrollTo = (x, y) => { box.scrollY = y; }; vm.createContext(box); vm.runInContext(script, box);
-    const out = spec.steps.map(([hash, scroll]) => {
+    (async () => {
+    const out = [];
+    for (const [hash, scroll, net, leave] of spec.steps) {
+      if (net !== undefined) online = net;
       if (scroll !== undefined) box.scrollY = scroll;
       log.length = 0; location.hash = hash; change();
+      const during = every.filter(p => !p.hidden).length + notice.textContent;
+      if (leave) { location.hash = leave; change(); }
+      await new Promise(setImmediate);
       const v = every.filter(p => !p.hidden);
-      return [v.map(p => p.dataset.page || p.dataset.story).join(), box.scrollY, nav.filter(n => n.on).map(n => n.hash).join(), v[0].back ? v[0].back.hash : '', v[0].boxes ? v[0].boxes.map(b => +b.open).join('') : '', log.join()];
-    });
+      out.push([v.map(p => p.dataset.page || p.dataset.story).join(), box.scrollY, nav.filter(n => n.on).map(n => n.hash).join(), v[0].back ? v[0].back.hash : '', v[0].boxes ? v[0].boxes.map(b => +b.open).join('') : '', log.join(), notice.hidden ? '' : notice.textContent, during, fetched]);
+    }
     console.log(JSON.stringify({ out, titul: titles[0].href, historie: box.history.scrollRestoration }));
+    })();
   JS
   spec = { pages: %w[hlavni zpravy sport],
-           stories: [{ id: mark.(big), title: 'Kuba', main: big[:p].map { |p| p[:url] }, events: [newer, older].map { |e| e[:p].map { |p| p[:url] } } }] }
+           stories: [{ id: mark.(big), title: 'Kuba', main: big[:p].map { |p| p[:url] }, events: [newer, older].map { |e| e[:p].map { |p| p[:url] } }, also: 'aaaaaaaa bbbbbbbb' }],
+           archive: [{ id: '0000cafe', title: 'Zemětřesení', main: ['https://example.org/stary'], events: [] }] }
   spec[:steps] = [['#sport', 0], ["#zprava-#{mark.(big)}", 640], ['#sport', 50], ['#zpravy', 300],
-                  ["#zprava-#{mark.(older[:p][1])}", 10], ["#zprava-#{mark.(big[:p][2])}", 0], ['#zprava-deadbeef', 5], ['#nesmysl', 0], ['#sport', 0]]
+                  ["#zprava-#{mark.(older[:p][1])}", 10], ["#zprava-#{mark.(big[:p][2])}", 0], ['#zprava-deadbeef', 5], ['#nesmysl', 0], ['#sport', 0],
+                  ['#zprava-bbbbbbbb', 0], ['#sport', 70], ['#zprava-0000cafe', 70, true], ['#sport', 0], ['#zprava-0000cafe', 0], ['#zprava-deadbeef', 0], ['#zpravy', 0],
+                  ['#zprava-deadbee2', 0, true, '#sport']]
   out, = Open3.capture2e('node', '-e', fake, stdin_data: JSON.generate([script, spec]))
   begin
     result = JSON.parse(out)
@@ -218,13 +252,21 @@ if system('which node > /dev/null 2>&1')
   id = mark.(big)
   check('titulek vede na detail', '#zprava-abc', result['titul'])
   check('návrat neřídí prohlížeč', 'manual', result['historie'])
-  check('rubrika', ['sport', 0, '#sport', '', '', ''], steps[0])
-  check('detail začíná nahoře a pamatuje si rubriku', [id, 0, '#sport', 'sport', '00', ''], steps[1])
-  check('zpět na totéž místo', ['sport', 640, '#sport', '', '', ''], steps[2])
-  check('jiná rubrika začíná nahoře', ['zpravy', 0, '#zpravy', '', '', ''], steps[3])
-  check('článek jiné události ji rozbalí', [id, 10, '#zpravy', 'zpravy', '01', 'na událost'], steps[4])
-  check('kterýkoli článek hlavní události', [id, 0, '#zpravy', 'zpravy', '00', ''], steps[5])
-  check('co už není ve vydání, jde na Radar', 'https://katalog.example/zkouska/#view=radar&story=deadbeef', steps[6]&.last)
+  check('rubrika', ['sport', 0, '#sport', '', '', ''], steps[0].first(6))
+  check('detail začíná nahoře a pamatuje si rubriku', [id, 0, '#sport', 'sport', '00', ''], steps[1].first(6))
+  check('zpět na totéž místo', ['sport', 640, '#sport', '', '', ''], steps[2].first(6))
+  check('jiná rubrika začíná nahoře', ['zpravy', 0, '#zpravy', '', '', ''], steps[3].first(6))
+  check('článek jiné události ji rozbalí', [id, 10, '#zpravy', 'zpravy', '01', 'na událost'], steps[4].first(6))
+  check('kterýkoli článek hlavní události', [id, 0, '#zpravy', 'zpravy', '00', ''], steps[5].first(6))
+  check('bez spojení ukáže dnešní vydání a řekne to', ['hlavni', true], [steps[6][0], steps[6][6].include?('nepodařilo načíst')])
+  check('během hledání nesvítí dnešní vydání', '0Hledám zprávu ve starších vydáních…', steps[6][7])
+  check('druhý článek s týmž titulkem', [id, ''], steps[9].values_at(0, 6))
+  check('starší zpráva se najde v archivu', ['0000cafe', 0, '', 2], steps[11].values_at(0, 1, 6, 8))
+  check('a zpět na totéž místo', ['sport', 70], steps[12].first(2))
+  check('podruhé se archiv nestahuje', ['0000cafe', 2], steps[13].values_at(0, 8))
+  check('co není ani v archivu, v novinách už není', ['hlavni', true, 2], [steps[14][0], steps[14][6].include?('už v novinách není'), steps[14][8]])
+  check('kdo mezitím odejde jinam, hlášku nedostane', ['sport', ''], steps[16].values_at(0, 6))
+  check('hláška s další stránkou zmizí', ['zpravy', ''], steps[15].values_at(0, 6))
   check('návrat na místo platí jen z detailu', ['sport', 0], steps[8]&.first(2))
   check('neznámá adresa ukáže hlavní stranu', 'hlavni', steps[7]&.first)
 end
@@ -237,7 +279,7 @@ Dir.mktmpdir do |dir|
   data = { generated_at: NOW, stories: [] }
   run = ->(radar, target) { write_titulka(radar, RECORDS, { output: dir, target: target }, 'https://k.example') }
   check('na ostrý web nejde', [[], false], [run.(data, 'prod'), Dir.exist?("#{dir}/titulka")])
-  check('na test ano', %w[titulka/titulka.css titulka/index.html], run.(data, 'test'))
+  check('na test ano', %w[titulka/titulka.css titulka/archiv.html titulka/index.html], run.(data, 'test'))
   check('bez Radaru nic', [], run.(nil, 'test'))
   check('chyba nezastaví build', [[], true], [run.({ generated_at: NOW }, 'test'), $log.include?('Titulka selhala')])
 end

@@ -175,7 +175,7 @@ Prahy jsou naladěné na týdnu 22.–29. 12. 2026. Při změně pravidel spusti
 
 ### Titulka (zkušební provoz)
 
-Titulní strana novin z týchž dat, hotové HTML v `titulka/index.html` + `titulka.css`. Vzniká v každém běhu, který obnoví Radar, ale **jen s `--upload-test`**. Když selže, Radar i katalog se nahrají dál a na webu zůstane předchozí vydání (v logu `Titulka selhala`). Stránka vychází v pražském čase bez ohledu na čas serveru.
+Titulní strana novin z týchž dat, hotové HTML v `titulka/index.html` + `archiv.html` + `titulka.css`. Vzniká v každém běhu, který obnoví Radar, ale **jen s `--upload-test`**. Když selže, Radar i katalog se nahrají dál a na webu zůstane předchozí vydání (v logu `Titulka selhala`). Stránka vychází v pražském čase bez ohledu na čas serveru.
 
 | Rubrika | Oblasti | Vydavatelů | Za | Krátce od |
 |---|---|---|---|---|
@@ -188,7 +188,7 @@ Titulní strana novin z týchž dat, hotové HTML v `titulka/index.html` + `titu
 
 Výběr dělá `Titulka::Edition`, stránku `Titulka::Page`. Pořadí je jako v Radaru, hlas vydavatele slábne na polovinu za třetinu období rubriky. **Otvírák** je největší jedna událost, ne nejdelší kauza; událost, o které redakce píšou aspoň z poloviny citáty nebo „údajně“, má váhu 0,6. Citát v titulku otvíráku se vymění za jiný titulek téže události, když je skoro stejně typický a není o víc než 2 hodiny starší. Titulek s „údajně“ nebo „prý“ se nemění.
 
-Titulek vede na **detail** v téže stránce (`#zprava-<značka článku>`, stejná značka jako v odkazech na Radar), jméno redakce rovnou na článek. Detail má všechny články o události a sbalené další události kauzy, bez grafu. Značka platí pro kterýkoli článek v detailu; když zpráva už ve vydání není, odkaz přejde na kauzu v Radaru. Bez JavaScriptu vedou titulky na články.
+Titulek vede na **detail** v téže stránce (`#zprava-<značka článku>`, stejná značka jako v odkazech na Radar), jméno redakce rovnou na článek. Detail má za celých 7 dní všechny články o události a sbalené další události kauzy, bez grafu. Značka platí pro kterýkoli článek v detailu. Když zpráva ve vydání není, stránka ji najde v `archiv.html` (detaily všech kauz za 7 dní, asi 220 kB po kompresi, stahuje se jen v tomto případě); starší než 7 dní už nemá a řekne to nad dnešním vydáním. Čtenáři Titulka o Radaru nic neříká a neodkazuje na něj. Bez JavaScriptu vedou titulky na články.
 
 Údržbot ji hlídá, až když je v `health_monitor.yml` klíč `titulka_url`; vydání starší než 2 hodiny hlásí.
 
@@ -196,7 +196,7 @@ Titulek vede na **detail** v téže stránce (`#zprava-<značka článku>`, stej
 
 `bin/radbot.rb` ohlašuje velké události z hotového `radar.json`. Rozhoduje `Radar::Announcer`: jakmile o jedné události během 6 hodin píše 10 vydavatelů, vznikne příspěvek s titulkem, odkazem na článek a jmény dalších vydavatelů, bez obrázku. Článek vybírá podle toho, jak je pro událost typický, s předností pro jazyk události a srážkou pro weby, ze kterých Mastodon neudělá náhledovou kartu (`NO_CARD`). Další velká událost téže kauzy je odpověď pod předchozím příspěvkem, nejdřív po 6 hodinách. Stejně se ohlásí druhá vlna téže události, když hranici po víc než šestihodinové pauze překročí znovu; titulek i odkaz se pak berou jen z nových článků. Mezi 22. a 7. hodinou nepíše, a co nestihne do 3 hodin, už neohlásí.
 
-S `--send` píše přes `@betabot` jen pro jeho sledující (`Radar::BetaSender`, účet i viditelnost jsou natvrdo), bez něj jen zapisuje. Rozhodnutí jsou v `logs/radbot/10-za-6h.jsonl`; vedle se pro srovnání zapisuje mírnější hranice `8-za-24h.jsonl`, ta se nikdy neodesílá. Druhý odkaz příspěvku vede na kauzu: začátek adresy dává `--story-url`, za něj se připíše značka článku. Bez něj je to Radar, ve zkušebním provozu detail v Titulce (`…/titulka/#zprava-`). Když kauza z vydání vypadne, Titulka čtenáře pošle do Radaru. Co už bylo ohlášeno, drží `logs/radbot/stav.json`; bez něj by bot událost z posledních 3 hodin ohlásil znovu.
+S `--send` píše přes `@betabot` jen pro jeho sledující (`Radar::BetaSender`, účet i viditelnost jsou natvrdo), bez něj jen zapisuje. Rozhodnutí jsou v `logs/radbot/10-za-6h.jsonl`; vedle se pro srovnání zapisuje mírnější hranice `8-za-24h.jsonl`, ta se nikdy neodesílá. Druhý odkaz příspěvku vede na kauzu: začátek adresy dává `--story-url`, za něj se připíše značka článku. Bez něj je to Radar, ve zkušebním provozu detail v Titulce (`…/titulka/#zprava-`). Když kauza z vydání vypadne, Titulka ji ukáže z archivu. Co už bylo ohlášeno, drží `logs/radbot/stav.json`; bez něj by bot událost z posledních 3 hodin ohlásil znovu.
 
 ---
 

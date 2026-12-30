@@ -25,7 +25,7 @@ module Catalog
 
       GRID_SIZE  = 9
       SHORT_SIZE = 12
-      RADAR_MIN  = 4 # kolik vydavatelů musí mít kauza v Radaru
+      ARCHIVE_HOURS = 7 * 24 # starší zprávy Radar nedrží
 
       # Titulky, které se do novin nehodí: přenosy, ankety, otázky a useknuté věty
       POOR = /\A(ŽIVĚ|ONLINE|ANKETA|AKTUÁLNĚ|SMUTNÁ|Sledujte)|\bOnline:|naživo|živý přenos|[:?…]\s*\z/i
@@ -59,9 +59,18 @@ module Catalog
         SECTIONS.map { |section| section.merge(contents(section)) }
       end
 
-      # Kolik kauz má Radar za 24 hodin
-      def radar_count
-        ranked(SECTIONS.first).count { |s| s[:publishers] >= RADAR_MIN }
+      # @return [Array<Hash>] všechny kauzy za 7 dní, i ty, které se do vydání nevešly nebo z něj vypadly
+      def archive
+        @stories.filter_map { |s| story(s, { hours: ARCHIVE_HOURS }) }
+      end
+
+      # Zpráva z vydání s celou kauzou za 7 dní. Titulek a hlavní událost zůstanou z vydání,
+      # aby detail odpovídal tomu, na co čtenář klikl.
+      def whole(story)
+        chosen = story[:events].first[:data]
+        full = story(story[:data], { hours: ARCHIVE_HOURS })
+        main, more = full[:events].partition { |e| e[:data].equal?(chosen) }
+        story.merge(full.slice(:publishers, :last), events: main + more)
       end
 
       private
@@ -71,19 +80,10 @@ module Catalog
         big, small = all.partition { |s| s[:publishers] >= section[:min] }
         lead = big.max_by { |s| lead_score(s, section) }
         rest = big.reject { |s| s.equal?(lead) }
-        grid = rest.first(grid_size(rest.size, main?(section)))
+        grid = rest.first([rest.size, GRID_SIZE].min / 3 * 3) # jen plné řady po třech
         brief = rest.drop(grid.size) + small.select { |s| s[:publishers] >= section[:short] }
         { lead: lead && lead.merge(head: lead_head(lead)), grid: grid,
           brief: brief.reject { |s| s[:head]['n'].match?(POOR) }.first(SHORT_SIZE) }
-      end
-
-      def main?(section) = section[:id] == 'hlavni'
-
-      # Mřížka má jen plné řady po třech; na hlavní straně patří jedno místo Radaru
-      def grid_size(count, radar_box)
-        extra = radar_box ? 1 : 0
-        full = [count + extra, GRID_SIZE].min / 3 * 3
-        [full - extra, 0].max
       end
 
       # Kauzy rubriky v jejím období. Pořadí jako Radar: hlas vydavatele slábne na polovinu
@@ -104,7 +104,7 @@ module Catalog
         events = events.sort_by { |e| [-e[:publishers], -e[:posts].size] }
         posts = events.flat_map { |e| e[:posts] }
         main = events.first
-        { area: data['f'], events: events, head: head(main), excerpt: main[:data]['p'].find { |p| p['x'] },
+        { data: data, area: data['f'], events: events, head: head(main), excerpt: main[:data]['p'].find { |p| p['x'] },
           publishers: publishers(posts), first: main[:data]['p'].map { |p| p['t'] }.min,
           last: posts.map { |p| p['t'] }.max, score: weight(posts, section) }
       end
