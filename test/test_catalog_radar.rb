@@ -247,6 +247,19 @@ end
   check("„#{title}“ zůstane celé", title, shown.(title))
 end
 
+page = ->(title) { Catalog::Radar::Collector.new(conn: nil, records: []).send(:match_page?, title) }
+['Česko - Švýcarsko 0:0. Soupeř měl hned velkou šanci', 'Česko - Norsko. Obhájci vstoupí do MS v roli favoritů', '🏒 Česko – Lotyšsko, druhý zápas juniorů na MS',
+ 'Mladá Boleslav – České Budějovice v TV: kurzy', 'ONLINE: Česko - Norsko. Junioři hrají první zápas', 'NHL ONLINE: Minnesota - Vegas. Prosadí se Hertl?',
+ 'Tour de Ski 2027: Program etap a kde sledovat živě'].each { |title| check("stránka zápasu: #{title}", true, page.(title)) }
+['Čeští hokejisté vyhráli i třetí zápas. Porazili Švýcarsko 4:1', 'Praha - Koruna před svátky oslabila k oběma měnám, k euru mírněji',
+ "Londýn - Jmelí, pod kterým si lidé vyměňují polibky, #{'se může pochlubit prvenstvím ' * 4}", 'Kuba - ostrov, který Trump nezlomil',
+ 'Kometa vyhrála v Olomouci 2:1 po nájezdech', 'Rusko-ukrajinské příměří skončilo, Kyjev hlásí oběti', 'ON-LINE: USA udeřily na Kubu'].each do |title|
+  check("zpráva: #{title[0, 70]}", false, page.(title))
+end
+check('stránka zápasu se nepočítá mezi zprávy', [1, 0], ['', 'Zeleňák - Bystřička 0:0. '].map { |head| collect(bridge.('forum24', "#{head}#{BRIDGE}"))[0]['stories'].size })
+live = ['ŽIVĚ: ', 'ON-LINE: ', 'Kuba USA Online: '].map { |head| "#{head}#{BRIDGE}" } + ["#{BRIDGE}, sledujte přímý přenos"]
+check('přenos se nehodí jako název', [true] * 4, live.map { |title| title.match?(Catalog::Radar::Collector::POOR_TITLE) })
+
 puts '--- Titulek, který předběhly události ---'
 missing = 'Po nehodě lodí na Bystřičce se pohřešuje kapitán Zeleňák'
 dead = 'Kapitán Zeleňák po nehodě lodí na Bystřičce zemřel'

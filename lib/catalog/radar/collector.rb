@@ -63,8 +63,15 @@ module Catalog
       # Katalog má u účtu s víc zdroji v různých jazycích výchozí češtinu
       LANGUAGE_OVERRIDES = { 'dennikn' => 'sk' }.freeze
 
+      # Stránka zápasu není zpráva: přenos, pozvánka nebo kurzy („Česko - Lotyšsko 0:0. Také ve druhém…“,
+      # „ONLINE: Česko - Norsko, dvacítka zahájí…“, „Kde sledovat extraligu živě“). O výsledku píšou jiné články.
+      # Delší text bývá ČTK s místem na začátku („Londýn - Jmelí, pod kterým…“).
+      TEAM         = /\p{Lu}[\p{L}.]*(?: [\p{L}.]+){0,2}/
+      MATCH        = /\A(?:[\p{L} ]*ON-?LINE:? )?#{TEAM} [-–—] #{TEAM}(?: \d+ ?: ?\d+(?!\d)|[.,:] | v TV)/
+      MATCH_LENGTH = 130
+      WHERE        = /kde sledovat/i
       # Titulky, které se nehodí jako název kauzy: přenosy, ankety, citace useknutá dvojtečkou
-      POOR_TITLE = /\A(ONLINE|ANKETA|AKTUÁLNĚ|PS:|Sledujte)|naživo|živý přenos|:\s*\z/i
+      POOR_TITLE = /\A(ON-?LINE|ŽIVĚ|ANKETA|AKTUÁLNĚ|PS:|Sledujte)|\bONLINE:|naživo|(?:živý|přímý) přenos|:\s*\z/i
 
       # @param conn [PG::Connection]
       # @param records [Array<Hash>] záznamy katalogu (username, type, family, language)
@@ -138,11 +145,15 @@ module Catalog
         account = @accounts[row['username']] or return
         lines = row['text'].to_s.gsub(%r{https?://\S+}, ' ').gsub(/@[\w@.]+/, ' ').strip.lines
         title = lines.first.to_s.strip
-        return if title.length < MIN_TITLE || title.match?(SHARED)
+        return if title.length < MIN_TITLE || title.match?(SHARED) || match_page?(title)
 
         { id: row['id'], user: row['username'], t: row['published'].to_i, url: clean_url(row['url']),
           title: title, rest: lines.drop(1).join(' ')[0, REST_LENGTH],
           publisher: PUBLISHERS[row['username']] || row['username'], **account }
+      end
+
+      def match_page?(title)
+        title.match?(WHERE) || (title.length <= MATCH_LENGTH && title.sub(/\A[^\p{L}]+/, '').match?(MATCH))
       end
 
       # Klíče jsou krátké, soubor se stahuje do prohlížeče: n = titulek, l = jazyk,
