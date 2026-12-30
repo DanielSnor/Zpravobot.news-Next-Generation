@@ -122,6 +122,8 @@ bad[:url] = 'javascript:alert(1)'
 bad[:p].each { |p| p[:url] = 'javascript:alert(1)' }
 check('odkaz jen na web', false, page(story(bad)).render.include?('javascript:'))
 check('odkaz, kterým Mastodon ověří web v profilu', true, html[/<head>.*<\/head>/m].include?('<link rel="me" href="https://zpravobot.news/@titulka">'))
+check('návštěvnost se měří jen na titulka.online a tiráž to říká', [true, true],
+      [html.match?(/<script defer src="[^"]+" data-website-id="[^"]+" data-domains="titulka\.online">/), html.include?('Návštěvy počítá')])
 check('zkušební web se neukládá do vyhledávačů', [true, false], [html, page.render].map { |t| t.include?('noindex') })
 order = html[/Odkazy<.*/m].scan(/href="([^"]+)"/).flatten
 check('odkazy v tiráži', ['https://zpravobot.news/', 'https://katalog.example/zkouska/', 'https://zpravobot.news/@titulka'], order)

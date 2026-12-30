@@ -13,6 +13,7 @@
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="apple-touch-icon" href="ikona.png">
 <link rel="stylesheet" href="titulka.css?<%= css_version %>">
+<script defer src="https://analytics.oscloud.cz/script.js" data-website-id="09d1e1ad-191b-4b4f-9f47-e1a3d84a20c7" data-domains="titulka.online"></script>
 </head>
 <body><div class="wrap">
 <div class="ears"><span><%= DAYS[@now.wday] %> <%= @now.day %>. <%= MONTHS[@now.month - 1] %> <%= @now.year %></span><span class="mid">Cena: zdarma · Hlas všech redakcí</span><span>Uzávěrka <%= @now.strftime('%-H.%M') %></span></div>
@@ -29,7 +30,7 @@
 <%- end -%>
 <%= details_html(sections) %>
 <footer class="tir"><div class="g">
-<div class="c"><h3>Tiráž</h3><p class="about">Titulku neskládá redaktor. O tom, co je velké, rozhoduje jen to, kolik českých a slovenských vydavatelů o tom píše.</p><p>Weby jednoho vydavatele se počítají jednou. Shoda neznamená, že je zpráva ověřená, často jde o tutéž agenturní zprávu.</p></div>
+<div class="c"><h3>Tiráž</h3><p class="about">Titulku neskládá redaktor. O tom, co je velké, rozhoduje jen to, kolik českých a slovenských vydavatelů o tom píše.</p><p>Weby jednoho vydavatele se počítají jednou. Shoda neznamená, že je zpráva ověřená, často jde o tutéž agenturní zprávu.</p><p>Návštěvy počítá <a href="https://umami.is/">Umami</a> na vlastním serveru, bez cookies a&nbsp;bez osobních údajů.</p></div>
 <div class="c"><h3>Kdy se zpráva vejde</h3><ul>
 <%- Edition::SECTIONS.each do |s| -%>
 <li><%= s[:name] %>: aspoň <%= count(s[:min]) %> za <%= period(s[:hours]) %></li>

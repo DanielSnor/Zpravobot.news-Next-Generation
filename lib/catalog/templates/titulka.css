@@ -99,7 +99,7 @@ nav a[aria-current]{color:var(--acc)}
 .tir .c:first-child{padding-left:0;border-left:0}
 .tir .c:last-child{padding-right:0}
 .tir p{margin:0 0 8px}.tir .about{font-style:italic}
-.tir ul{list-style:none;margin:0;padding:0}.tir li{margin:0 0 4px}.tir li a{border-bottom:1px solid var(--line)}.tir li a:hover{text-decoration:none;border-color:var(--acc)}
+.tir ul{list-style:none;margin:0;padding:0}.tir li{margin:0 0 4px}.tir li a,.tir p a{border-bottom:1px solid var(--line)}.tir li a:hover,.tir p a:hover{text-decoration:none;border-color:var(--acc)}
 .acct{display:flex;align-items:center;gap:12px;margin-top:14px}.acct:hover{text-decoration:none}
 .acct img{flex:none;border-radius:10px;outline:1px solid var(--line)}
 .acct b{display:block;font-weight:600}.acct:hover b{text-decoration:underline;text-decoration-color:var(--acc);text-underline-offset:4px;text-decoration-thickness:2px}
