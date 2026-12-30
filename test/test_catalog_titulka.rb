@@ -206,7 +206,7 @@ if system('which node > /dev/null 2>&1')
     const link = (href, box) => ({ href, getAttribute: () => href, closest: () => box });
     const pages = spec.pages.map(id => ({ dataset: { page: id }, hidden: id !== 'hlavni' }));
     const makeStory = s => {
-      const boxes = s.events.map(urls => { const b = { open: false, scrollIntoView: () => log.push('na událost') }; b.links = urls.map(u => link(u, b)); b.contains = l => b.links.includes(l); return b; });
+      const boxes = s.events.map(urls => { const b = { open: false, scrollIntoView: () => log.push('doprostřed seznamu'), querySelector: q => q === 'summary' && { scrollIntoView: () => log.push('na událost') } }; b.links = urls.map(u => link(u, b)); b.contains = l => b.links.includes(l); return b; });
       const all = s.main.map(u => link(u, null)).concat(...boxes.map(b => b.links)), back = {};
       return { boxes, back, dataset: { story: s.id, also: s.also }, hidden: true, querySelector: q => q === '.back' ? back : { textContent: s.title }, querySelectorAll: q => q === 'details' ? boxes : all };
     };

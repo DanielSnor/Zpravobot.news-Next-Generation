@@ -104,7 +104,7 @@
       document.title = page.querySelector('h2').textContent + ' · Titulka';
     } else document.title = 'Titulka';
     var opened = found && found.link && found.link.closest('details');
-    if (opened) opened.scrollIntoView({ block: 'center' });
+    if (opened) opened.querySelector('summary').scrollIntoView({ block: 'center' });
     else scrollTo(0, !found && fromStory ? places[section] || 0 : 0); // zpět na totéž místo strany
   }
   addEventListener('hashchange', show);
