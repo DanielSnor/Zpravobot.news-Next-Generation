@@ -127,14 +127,19 @@ check('návštěvnost se měří jen na titulka.online a tiráž to říká', [t
 check('hlásí se i otevření rubriky a zprávy', [true, true], [html.include?("count('Rubrika'"), html.include?("count('Zpráva'")])
 check('zkušební web se neukládá do vyhledávačů', [true, false], [html, page.render].map { |t| t.include?('noindex') })
 order = html[/Odkazy<.*/m].scan(/href="([^"]+)"/).flatten
-check('odkazy v tiráži', ['https://zpravobot.news/', 'https://katalog.example/zkouska/', 'https://zpravobot.news/@titulka'], order)
+check('odkazy v tiráži', ['https://zpravobot.news/', 'https://katalog.example/zkouska/', 'https://zpravobot.news/@titulka', 'https://oscloud.cz'], order)
 check('období v tiráži', true, html.include?("Věda a technika: aspoň 4\u00A0vydavatelé za 4 dny") && html.include?("Kultura: aspoň 4\u00A0vydavatelé za 72 hodin"))
 check('prázdná rubrika to řekne', 6, page.render.scan('se teď na ničem neshodl').size)
 check('pořadí rubrik v menu', ['Hlavní', 'Zprávy', 'Byznys', 'Věda a technika', 'Kultura', 'Sport'], html[/<nav.*?<\/nav>/m].scan(/>([^<>\n]+)<\/a>/).flatten)
 check('jen hlavní rubrika je vidět', %w[hlavni], html.scan(/<main data-page="(\w+)" class="page">/).flatten)
 Dir.mktmpdir do |dir|
   files = page(story(same('Vláda schválila rozpočet', 9))).write("#{dir}/titulka")
-  check('stránka se nahrává až po stylu a archivu', %w[titulka.css karta.png favicon.png ikona.png archiv.html index.html], files)
+  check('stránka se nahrává až po stylu a archivu', %w[titulka.css karta.png favicon.png ikona.png oscloud.png archiv.html index.html], files)
+  base = File.read("#{dir}/titulka/index.html", encoding: 'UTF-8')[%r{<div class="base">.*?</div>}m]
+  check('dole je datum vydání a vedle podpora OSCLOUD', true,
+        base.match?(%r{vydavatelům\.<br>Vydání z [^<]+</span>\s*<a class="osc" href="https://oscloud\.cz">.*podpoře.*<img src="oscloud\.png"}m))
+  check('logo OSCLOUD je stejné jako v katalogu', true,
+        FileUtils.identical?("#{dir}/titulka/oscloud.png", File.expand_path('../lib/catalog/templates/oscloud.png', __dir__)))
   linked = File.read("#{dir}/titulka/index.html", encoding: 'UTF-8').scan(/<link rel="(?:icon|apple-touch-icon)"[^>]*href="([^"]+)"/).flatten
   check('ikony ze stránky existují', [%w[favicon.png ikona.png], true], [linked, linked.all? { |f| File.size?("#{dir}/titulka/#{f}") }])
   check('obrázek karty je čtvercový, jinak by ji Mastodon ukázal velkou', [400, 400], File.binread("#{dir}/titulka/karta.png")[16, 8].unpack('N2'))
@@ -378,7 +383,7 @@ Dir.mktmpdir do |dir|
     FileUtils.rm_rf(out)
     write_titulka(radar, RECORDS, { output: dir, target: target }, 'https://k.example', url)
   end
-  all = %w[titulka/titulka.css titulka/karta.png titulka/favicon.png titulka/ikona.png titulka/archiv.html titulka/index.html]
+  all = %w[titulka/titulka.css titulka/karta.png titulka/favicon.png titulka/ikona.png titulka/oscloud.png titulka/archiv.html titulka/index.html]
   hidden = -> { File.read("#{out}/index.html", encoding: 'UTF-8').include?('content="noindex"') }
   check('ostrý katalog ji bez vlastního webu nevydá', [[], false], [run.(data, 'prod'), Dir.exist?(out)])
   check('s vlastním webem ano, vyhledávače zatím ne', [all, true], [run.(data, 'prod', 'https://t.example'), hidden.call])
