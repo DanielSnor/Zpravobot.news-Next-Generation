@@ -3,6 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+<% if noindex -%>
+  <meta name="robots" content="noindex, nofollow">
+<% end -%>
   <title><%= page_title %></title>
   <meta name="description" content="<%= page_description %>">
 <% unless page_url.empty? -%>
@@ -66,6 +69,7 @@
       <div class="navbar-views" id="view-switch" aria-label="Pohled / View">
         <button type="button" class="navbar-link" data-view="ucty" data-i18n="view_accounts">Účty</button>
         <button type="button" class="navbar-link" data-view="posty" data-i18n="view_posts">Posty</button>
+        <button type="button" class="navbar-link" data-view="radar" data-i18n="view_radar">Radar</button>
         <button type="button" class="navbar-link" data-view="search" data-i18n="view_search">Vyhledávání</button>
         <button type="button" class="navbar-link" data-view="about" data-i18n="view_about">O katalogu</button>
       </div>
@@ -122,6 +126,13 @@
     <p class="tabs-count" id="search-meta"></p>
   </nav>
 
+  <nav class="tabs" id="radar-tabs" aria-label="Období Radaru" hidden>
+    <button class="tab" type="button" data-days="1">24 hodin</button>
+    <button class="tab" type="button" data-days="3">3 dny</button>
+    <button class="tab" type="button" data-days="7">7 dní</button>
+    <p class="tabs-count" id="radar-count"></p>
+  </nav>
+
   <main class="layout">
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-body" id="sidebar-body">
@@ -130,6 +141,7 @@
           <div class="filter-buttons">
             <button type="button" class="filter-chip view-link" data-view="ucty" data-i18n="view_accounts">Účty</button>
             <button type="button" class="filter-chip view-link" data-view="posty" data-i18n="view_posts">Posty</button>
+            <button type="button" class="filter-chip view-link" data-view="radar" data-i18n="view_radar">Radar</button>
             <button type="button" class="filter-chip view-link" data-view="search" data-i18n="view_search">Vyhledávání</button>
             <button type="button" class="filter-chip view-link" data-view="about" data-i18n="view_about">O katalogu</button>
           </div>
@@ -142,6 +154,11 @@
         <section class="filter-group search-nav" id="accounts-nav" hidden aria-label="Účty">
           <h2 data-i18n="accounts_nav_title">Účty</h2>
           <p class="search-nav-desc" data-i18n="accounts_nav_desc">Katalog botů běžících na zpravobot.news. Filtruj podle oblasti, typu, jazyka a tagů, vyhledávej podle jména nebo handle a řaď podle počtu sledujících či aktivity. Kliknutím na účet zobrazíš detail.</p>
+        </section>
+
+        <section class="filter-group search-nav" id="radar-nav" hidden aria-label="Radar">
+          <h2 data-i18n="view_radar">Radar</h2>
+          <p class="search-nav-desc" data-i18n="radar_nav_desc"></p>
         </section>
 
         <section class="filter-group search-nav" id="posts-nav" hidden aria-label="Posty">
@@ -203,6 +220,7 @@
             <button class="filter-btn fam-news" data-value="news" data-i18n="fam_news">Zprávy</button>
             <button class="filter-btn fam-lifestyle" data-value="lifestyle" data-i18n="fam_lifestyle">Životní styl</button>
           </div>
+          <button type="button" class="family-invert" id="family-invert" data-i18n="fam_invert" hidden>Vše kromě vybraných</button>
         </section>
 
         <section class="filter-group filter-hashtags" id="post-hashtags-group" data-filter="hashtag" hidden>
@@ -305,6 +323,12 @@
       </div>
     </section>
 
+    <!-- ===================== POHLED: RADAR ===================== -->
+    <section class="radar-view" id="radar-view" hidden>
+      <div id="radar-list" class="radar-list"></div>
+      <p id="radar-msg" class="empty-state" role="status" hidden></p>
+    </section>
+
     <!-- ===================== POHLED: VYHLEDÁVÁNÍ ===================== -->
     <section class="search-view" id="search-view" hidden>
       <div class="search-hero">
@@ -332,11 +356,13 @@
           <p><strong>Katalog</strong> je koncipovaný jako katalog zprávobotů z instance
             <a href="https://zpravobot.news" target="_blank" rel="noopener">Zprávobot.news</a>.
             Pomáhá lidem najít zajímavé zdroje informací poskytované na této instanci.</p>
-          <p>Katalog nabízí tři pohledy:</p>
+          <p>Katalog nabízí čtyři pohledy:</p>
           <ul>
             <li><strong>Účty</strong> — prohledávatelný katalog profilů roztříděný podle
               oblastí, typu a jazyka.</li>
             <li><strong>Posty</strong> — týdenní žebříčky nejúspěšnějších příspěvků.</li>
+            <li><strong>Radar</strong> — o čem píše víc českých a slovenských redakcí
+              najednou, za posledních 24 hodin, 3 dny nebo 7 dní.</li>
             <li><strong>Vyhledávání</strong> — fulltext napříč účty i příspěvky; nezáleží
               na diakritice a není potřeba přihlášení.</li>
           </ul>
@@ -358,11 +384,13 @@
             <a href="https://zpravobot.news" target="_blank" rel="noopener">Zprávobot.news</a>
             instance. It helps people find interesting sources of information provided on
             this instance.</p>
-          <p>The catalog offers three views:</p>
+          <p>The catalog offers four views:</p>
           <ul>
             <li><strong>Accounts</strong> — a searchable catalog of profiles sorted by
               topic, type and language.</li>
             <li><strong>Posts</strong> — weekly charts of the best-performing posts.</li>
+            <li><strong>Radar</strong> — what several Czech and Slovak newsrooms are writing
+              about at the same time, over the last 24 hours, 3 days or 7 days.</li>
             <li><strong>Search</strong> — full text across accounts and posts;
               diacritics-insensitive, no login needed.</li>
           </ul>
@@ -810,6 +838,7 @@ díky podpoře</span>
   <dialog id="detail-modal" class="detail-modal" aria-label="Detail zdroje"></dialog>
   <dialog id="embed-modal" class="embed-modal" aria-label="Náhled příspěvku"></dialog>
 
+  <script src="radar.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -6,6 +6,7 @@ require 'cgi'
 require 'date'
 require 'fileutils'
 require_relative '../support/loggable'
+require_relative 'whole_file'
 
 module Catalog
   # Vyrobí statické soubory katalogu z agregovaných záznamů:
@@ -25,7 +26,7 @@ module Catalog
     include Support::Loggable
 
     TEMPLATE_DIR = File.expand_path('templates', __dir__)
-    STATIC_ASSETS = %w[app.js app.css].freeze
+    STATIC_ASSETS = %w[radar.js app.js app.css].freeze
     # Binární assety — kopírují se beze změny. Kromě hlavičky a sponzorského loga
     # i ilustrace pro pohled „O katalogu" (screenshoty UI, autor, QR).
     IMAGE_ASSETS  = %w[
@@ -47,8 +48,9 @@ module Catalog
     #   OG/canonical odkazy + sitemap). Bez ní se SEO meta degradují na relativní.
     # @param account_stubs [Boolean] generovat per-účet sdílecí HTML stuby
     #   (zdroj/<id>.html) s vlastním OG — vyžaduje site_url.
+    # @param noindex [Boolean] zkušební web: vyhledávače ho nemají ukládat
     # @return [Array<String>] absolutní cesty zapsaných souborů
-    def render(records, output_dir:, updated_at: Time.now, site_url: nil, account_stubs: true, posts: nil)
+    def render(records, output_dir:, updated_at: Time.now, site_url: nil, account_stubs: true, posts: nil, noindex: false)
       FileUtils.mkdir_p(output_dir)
       site = site_url.to_s.chomp('/')
 
@@ -56,7 +58,7 @@ module Catalog
       written << write_file(output_dir, 'data.json', JSON.generate(records))
       # posts.json — top příspěvky pro Posty/Search view (volitelné; lazy-fetch v JS)
       written << write_file(output_dir, 'posts.json', JSON.generate(posts)) if posts
-      written << write_file(output_dir, 'index.html', render_index(records, updated_at, site))
+      written << write_file(output_dir, 'index.html', render_index(records, updated_at, site, noindex: noindex))
       unless site.empty?
         written << write_file(output_dir, 'sitemap.xml', render_sitemap(updated_at, site))
         written << write_file(output_dir, 'robots.txt', render_robots(site))
@@ -98,7 +100,7 @@ module Catalog
       written
     end
 
-    def render_index(records, updated_at, site_url = '')
+    def render_index(records, updated_at, site_url = '', noindex: false)
       account_count    = records.size
       updated_label    = format_updated(updated_at)
       updated_iso      = to_iso(updated_at)
@@ -210,9 +212,7 @@ module Catalog
     end
 
     def write_file(dir, name, content)
-      path = File.join(dir, name)
-      File.write(path, content)
-      path
+      Catalog.write_whole(File.join(dir, name), content)
     end
 
     def template_path(name)

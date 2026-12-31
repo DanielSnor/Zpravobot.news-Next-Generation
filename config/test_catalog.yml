@@ -50,6 +50,18 @@ tests:
     tags: [offline, config]
     description: "Catalog PostsCollector: row→záznam mapping, sekce, skokani"
 
+  test_catalog_radar:
+    file: test/test_catalog_radar.rb
+    category: unit
+    tags: [offline, config]
+    description: "Catalog Radar: události, kauzy, oblasti, radar.json, soubory pohledu"
+
+  test_catalog_radbot:
+    file: test/test_catalog_radbot.rb
+    category: unit
+    tags: [offline, config]
+    description: "Radbot: co a kdy ohlásí, text, zkušební odesílání jen přes betabota"
+
   test_url_processor:
     file: test/test_url_processor.rb
     category: unit
@@ -331,6 +343,24 @@ tests:
     category: unit
     tags: [offline, health, catalog]
     description: "CatalogCheck: stáří dat na webu, nedostupný web, odložené hlášení"
+
+  test_radar_checks:
+    file: test/test_radar_checks.rb
+    category: unit
+    tags: [offline, health, catalog]
+    description: "RadarCheck a RadbotCheck: čerstvost radar.json, běh a odesílání bota"
+
+  test_catalog_cron:
+    file: test/test_catalog_cron.rb
+    category: unit
+    tags: [offline, catalog]
+    description: "cron_catalog.sh: zámek, časový limit a kdy po buildu píše Radbot"
+
+  test_catalog_titulka:
+    file: test/test_catalog_titulka.rb
+    category: unit
+    tags: [offline, catalog, health]
+    description: "Titulka: kritéria rubrik, otvírák, stránka, detail zprávy, pražský čas, hlídání"
 
   test_source_wizard_helpers:
     file: test/test_source_wizard_helpers.rb

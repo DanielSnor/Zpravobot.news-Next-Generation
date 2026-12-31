@@ -26,6 +26,10 @@ Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje)
 - Přepínač `nitter_polling.sources` v `global.yml`: runner bere všechny twitterové zdroje
 - **Syndication API** (`SyndicationMediaFetcher`, Tiery 1.5 a 3.5, doplňování videa) a přepínač `nitter_processing`. Od 18. 12. vrací na vše 403, videa ve všech kvalitách dává vlastní Nitter. Každý tweet teď jde stejnou cestou: stránka tweetu z Nitteru, a když se nenačte, položka z Nitter RSS. Mění se jen `phonearena`, `pocketlint` a `rainmaker1973`, které měly Nitter vypnutý. Klíč `nitter_processing` ve starších konfiguracích se ignoruje. Viz ADR-057
 
+### Přidáno (Radar v katalogu)
+- Pohled **Radar**: o čem píše víc českých a slovenských redakcí najednou, za 24 hodin, 3 dny nebo 7 dní. Bez AI a bez ukládání, viz [`40-tools/catalog.md`](40-tools/catalog.md#radar). `build_catalog.rb --radar-only` obnoví jen `radar.json`
+- **Titulka** (zatím jen na zkušebním webu): titulní strana novin z dat Radaru, šest rubrik s vlastními kritérii a detail zprávy se všemi redakcemi. Vychází s každým obnovením Radaru, viz [`40-tools/catalog.md`](40-tools/catalog.md#titulka-zkušební-provoz)
+
 ### Přidáno (most na Bluesky)
 - `scripts/bluesky_bridge.rb`: zapne botům most Bridgy Fed (bot sleduje `@bsky.brid.gy`) a vzniklý účet zařadí na účtu zpravobot.news do kompletního seznamu, kompletního mute seznamu, mute seznamu a balíčku podle tématu a mezi sledované. Výchozí běh je nanečisto, opakovaný běh nic nezdvojí, účty mladší než 7 dní odmítne. Zápisy na Bluesky mají rozestup 30 s a strop 50 za 24 hodin
 

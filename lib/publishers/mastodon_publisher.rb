@@ -90,7 +90,7 @@ module Publishers
       else
         error = parse_error(response)
         log "Failed: #{error}", level: :error
-        raise Zpravobot::PublishError, "Mastodon API error: #{error}"
+        raise Zpravobot::PublishError.new("Mastodon API error: #{error}", status_code: code)
       end
     end
 
