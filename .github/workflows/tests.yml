@@ -4,7 +4,7 @@ name: Tests
 # public, and so are the logs.
 on:
   push:
-    branches: [master, main]
+    branches: [main]
   pull_request:
 
 permissions:
