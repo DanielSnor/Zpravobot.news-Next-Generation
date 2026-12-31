@@ -239,7 +239,8 @@ test('nový retweet starého cizího tweetu mezi čerstvými', [fresh[1], long_a
      poll_pages([long_ago[1], known_old, fresh[0], long_ago[0], fresh[1]], seen: [long_ago[1], known_old], reposts: [long_ago[0]]))
 test('staré tweety pod čerstvými se dál nevydají', fresh.first(2).reverse,
      poll_pages([fresh[0], known_old, fresh[1], *long_ago], seen: [known_old]))
-test('po dvoudenním výpadku vyjdou i dva dny staré', [ago(47)], poll_pages([known_old, ago(100), ago(47)], seen: [known_old, ago(100)], last_success: Time.now - 48 * 3600))
+two_days, four_days = [47, 100].map { |hours| ago(hours) } # jednou: o milisekundu později by to bylo jiné id
+test('po dvoudenním výpadku vyjdou i dva dny staré', [two_days], poll_pages([known_old, four_days, two_days], seen: [known_old, four_days], last_success: Time.now - 48 * 3600))
 
 section('X: obnovený zdroj nevydá tweety z doby pauzy')
 resumed = lambda do |*pages, reposts: [], runs: 1|
