@@ -200,7 +200,7 @@ end
 UPLOAD_FILES = %w[
   data.json app.css radar.js app.js
   header.jpg oscloud.png maskot.png favicon.png
-  card-account.png card-account-detail.png card-post.png daniel.jpg qr.jpg search-results.png
+  card-account.png card-account-detail.png card-post.png card-radar.png daniel.jpg qr.jpg search-results.png
   sitemap.xml robots.txt index.html
 ].freeze
 

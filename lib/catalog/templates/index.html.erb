@@ -272,6 +272,7 @@
           <div class="filter-buttons">
             <button class="filter-chip about-link" data-about="accounts" data-i18n="about_nav_accounts">Účty</button>
             <button class="filter-chip about-link" data-about="posts" data-i18n="about_nav_posts">Posty</button>
+            <button class="filter-chip about-link" data-about="radar" data-i18n="about_nav_radar">Radarem</button>
             <button class="filter-chip about-link" data-about="search" data-i18n="about_nav_search">Vyhledáváním</button>
           </div>
 
@@ -610,6 +611,81 @@
       </article>
 
       <!-- FAQ -->
+      <article class="about-content" data-about-section="radar" hidden>
+        <div data-lang-block="cs">
+          <h2>Jak pracovat s Radarem</h2>
+          <p>Pohled <strong>Radar</strong> ukazuje, <strong>o čem píše víc českých a slovenských
+            redakcí najednou</strong>. Zprávy o téže věci spojuje do jedné kauzy. Data se
+            aktualizují každou hodinu a sahají nejvýš 7 dní zpět.</p>
+          <h3>Období a pořadí</h3>
+          <ul>
+            <li><strong>24 hodin</strong>: nahoře je to, o čem se píše právě teď. Starší
+              zprávy postupně klesají.</li>
+            <li><strong>3 dny / 7 dní</strong>: rozhoduje jen to, kolik vydavatelů o kauze
+              za tu dobu psalo.</li>
+          </ul>
+          <p>Kauza se objeví, když o ní píšou aspoň 4 vydavatelé. Ty největší mají velkou kartu,
+            ostatní úsporný řádek, který rozbalíš tlačítkem <em>Podrobnosti</em>.</p>
+          <h3>Karta kauzy</h3>
+          <p>Titulek patří hlavní události a vede na článek. Pod ním najdeš počet vydavatelů
+            a zpráv, loga redakcí a sloupečky, které ukazují, kdy se o kauze psalo nejvíc.
+            Níž jsou další události kauzy. Po kliknutí na počet vydavatelů se ukáže, kdo o události
+            píše, i s titulky a odkazy na články.</p>
+          <figure class="about-figure">
+            <img src="card-radar.png" alt="Náhled karty kauzy v Radaru" loading="lazy" onerror="this.closest('figure').remove()">
+          </figure>
+          <h3>Filtrování</h3>
+          <p>V levém panelu vybereš jednu nebo víc <strong>oblastí</strong>. Tlačítko
+            <em>Vše kromě vybraných</em> výběr obrátí, takže se snadno zbavíš třeba sportu.</p>
+          <h3>Jak číst čísla</h3>
+          <ul>
+            <li>Weby jednoho vydavatele se počítají jednou.</li>
+            <li>Vysoký počet neznamená, že redakce zprávu ověřily. Často přebírají tutéž
+              agenturní zprávu.</li>
+            <li>Časy jsou z vydání na Zprávobotu, ne z webu redakce.</li>
+            <li>Zprávy spojuje program podle podobných slov, bez umělé inteligence. Občas proto
+              něco spojí špatně nebo přehlédne.</li>
+          </ul>
+        </div>
+        <div data-lang-block="en" hidden>
+          <h2>Working with Radar</h2>
+          <p>The <strong>Radar</strong> view shows <strong>what several Czech and Slovak newsrooms
+            are writing about at the same time</strong>. Articles about the same thing are grouped
+            into one story. Data is refreshed every hour and goes back 7 days at most.</p>
+          <h3>Period and order</h3>
+          <ul>
+            <li><strong>24 hours</strong>: what is being covered right now comes first. Older
+              stories gradually sink.</li>
+            <li><strong>3 days / 7 days</strong>: only the number of publishers covering the story
+              in that period matters.</li>
+          </ul>
+          <p>A story appears once at least 4 publishers cover it. The biggest ones get a large card,
+            the rest a compact row that you can expand with <em>Details</em>.</p>
+          <h3>Story card</h3>
+          <p>The headline belongs to the main event and links to the article. Below it you'll find
+            the number of publishers and articles, newsroom logos and small bars showing when the
+            story got the most coverage. Further down are the other events of the story. Click
+            the number of publishers to see who covers an event, with headlines and links to the
+            articles.</p>
+          <figure class="about-figure">
+            <img src="card-radar.png" alt="Radar story card preview" loading="lazy" onerror="this.closest('figure').remove()">
+          </figure>
+          <h3>Filtering</h3>
+          <p>Pick one or more <strong>topics</strong> in the left panel. The <em>All except
+            selected</em> button inverts your choice, so you can easily get rid of sports, for
+            example.</p>
+          <h3>Reading the numbers</h3>
+          <ul>
+            <li>Sites of one publisher count once.</li>
+            <li>A high count does not mean the newsrooms verified the story. They often carry the
+              same agency report.</li>
+            <li>Times are when Zprávobot published the article, not the newsroom's site.</li>
+            <li>Articles are grouped by a program that compares similar words, without AI. It
+              sometimes groups things wrongly or misses some.</li>
+          </ul>
+        </div>
+      </article>
+
       <article class="about-content" data-about-section="faq" hidden>
         <div data-lang-block="cs">
           <h2>FAQ — časté otázky</h2>
@@ -693,10 +769,11 @@
     Návštěvnost měříme jen <strong>anonymně a agregovaně</strong> (self-hosted
     <a href="https://umami.is" target="_blank" rel="noopener">Umami</a> na OSCLOUD), bez
     osobních údajů. Veškerá logika se odehrává předem v dávkových skriptech (Ruby) — web
-    jen zobrazuje hotová data (<code>data.json</code>, <code>posts.json</code>).</p>
+    jen zobrazuje hotová data (<code>data.json</code>, <code>posts.json</code>,
+    <code>radar.json</code>).</p>
   <h3>Sběr dat</h3>
   <p>Katalog běží na stejném serveru jako instance Zprávobot.news, takže sahá rovnou na
-    její data. Dvě dávky:</p>
+    její data. Tři dávky:</p>
   <ul>
     <li><strong>Účty</strong> (<code>data.json</code>, týdně) — spojí konfiguraci botů
       (oblast, typ, tagy), jejich zdroje (platforma, jazyk) a profilová data z Mastodon
@@ -705,6 +782,9 @@
     <li><strong>Posty</strong> (<code>posts.json</code>, několikrát denně) — jeden SQL
       dotaz přímo do Postgres databáze instance: veřejné příspěvky botů za posledních
       7 dní i s ohlasem (boosty, oblíbené). Z nich se spočítají žebříčky a skokani.</li>
+    <li><strong>Radar</strong> (<code>radar.json</code>, každou hodinu) — příspěvky českých
+      a slovenských redakcí za posledních 7 dní. Program je spojí do událostí a kauz podle
+      podobných slov, bez umělé inteligence.</li>
   </ul>
   <h3>Kategorizace</h3>
   <p>Oblast, typ a tagy má každý účet zařazené <strong>ručně</strong> v konfiguraci —
@@ -737,10 +817,11 @@
     Traffic is measured only <strong>anonymously and in aggregate</strong> (self-hosted
     <a href="https://umami.is" target="_blank" rel="noopener">Umami</a> on OSCLOUD), with no
     personal data. All the logic happens beforehand in batch scripts (Ruby) — the site
-    just displays ready-made data (<code>data.json</code>, <code>posts.json</code>).</p>
+    just displays ready-made data (<code>data.json</code>, <code>posts.json</code>,
+    <code>radar.json</code>).</p>
   <h3>Data collection</h3>
   <p>The catalog runs on the same server as the Zprávobot.news instance, so it reaches its
-    data directly. Two batches:</p>
+    data directly. Three batches:</p>
   <ul>
     <li><strong>Accounts</strong> (<code>data.json</code>, weekly) — combines the bot
       configuration (topic, type, tags), their sources (platform, language) and profile
@@ -750,6 +831,9 @@
       SQL query straight into the instance's Postgres database: public bot posts from the
       last 7 days with their engagement (boosts, favourites). Charts and risers are
       computed from them.</li>
+    <li><strong>Radar</strong> (<code>radar.json</code>, every hour) — posts from Czech and
+      Slovak newsrooms over the last 7 days, grouped into events and stories by similar
+      words, without AI.</li>
   </ul>
   <h3>Categorization</h3>
   <p>Topic, type and tags are assigned to each account <strong>manually</strong> in the

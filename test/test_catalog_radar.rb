@@ -427,7 +427,15 @@ Dir.mktmpdir do |dir|
     check("#{s} se nahrává", true, uploaded.include?(s))
   end
   check('přepínač Radar v liště i v menu', 2, html.scan('data-view="radar"').size)
+  # O katalogu: každé tlačítko má svou stránku a každý obrázek na ní vznikne a nahraje se
+  buttons = html.scan(/data-about="([^"]+)"/).flatten.sort
+  check('O katalogu má stránku o Radaru', true, buttons.include?('radar'))
+  check('O katalogu: tlačítka a stránky sedí', buttons, html.scan(/data-about-section="([^"]+)"/).flatten.sort)
+  images = html[/id="about-view".*?<footer/m].scan(/<img [^>]*src="([^"]+)"/).flatten.uniq
+  check('O katalogu: chybějící obrázky', [], images.reject { |i| uploaded.include?(i) && File.exist?(File.join(dir, i)) })
   js = File.read(File.join(dir, 'app.js'), encoding: 'UTF-8') + File.read(File.join(dir, 'radar.js'), encoding: 'UTF-8')
+  linkable = js[/case 'asec': if \(\S\^\(([a-z|]+)\)/, 1].to_s.split('|')
+  check('O katalogu: na každou stránku vede odkaz', [], buttons - linkable)
   %w[radar-view radar-tabs radar-nav radar-list radar-msg radar-count family-invert].each do |id|
     check("prvek ##{id} je ve stránce i ve skriptu", [1, true], [html.scan(%(id="#{id}")).size, js.include?("'#{id}'")])
   end
