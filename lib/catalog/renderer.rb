@@ -31,7 +31,7 @@ module Catalog
     # i ilustrace pro pohled „O katalogu" (screenshoty UI, autor, QR).
     IMAGE_ASSETS  = %w[
       header.jpg oscloud.png maskot.png favicon.png
-      card-account.png card-account-detail.png card-post.png
+      card-account.png card-account-detail.png card-post.png card-radar.png
       daniel.jpg qr.jpg search-results.png
     ].freeze
     MAIN_ACCOUNT = '@zpravobot@zpravobot.news'
