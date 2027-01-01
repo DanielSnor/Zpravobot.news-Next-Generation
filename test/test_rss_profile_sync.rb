@@ -74,6 +74,7 @@ end
 # Fake syncer that records calls instead of making network requests
 class FakeSyncer
   attr_reader :preview_called, :sync_called, :sync_opts, :handle
+  attr_accessor :feed_website
 
   def initialize(handle:)
     @handle        = handle
@@ -305,6 +306,25 @@ src = FakeRssSource.new(data: {
 runner.send(:sync_rss, src)
 test 'explicit language sk forwarded',   'sk', syncer_init_args[:language]
 test 'explicit retention_days 30 forwarded', 30, syncer_init_args[:retention_days]
+
+# ============================================================
+# Section 6: website from the feed address
+# ============================================================
+puts "\n--- Section 6: website from the feed address ---"
+
+{
+  'https://dopravnidenik.cz/feed/'         => 'https://dopravnidenik.cz',
+  'https://rss.app/feeds/abc.xml'          => nil,
+  'https://servis.idnes.cz/rss.aspx?c=zpr' => nil
+}.each do |feed, website|
+  runner = TestableSyncRunner.new
+  src = FakeRssSource.new(data: {
+    source: { feed_url: feed },
+    profile_sync: { enabled: true, social_profile: { platform: 'twitter', handle: 'X' } }
+  })
+  runner.send(:sync_rss, src)
+  test "#{feed} → #{website.inspect}", website, runner.last_syncer.feed_website
+end
 
 # ============================================================
 # Summary

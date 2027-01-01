@@ -194,7 +194,9 @@ RSS boti nemají vlastní profily na zdrojové platformě. Profile sync proto **
 
 - `rss_source_type: facebook` → `FacebookProfileSyncer`
 - `rss_source_type: instagram` → `InstagramProfileSyncer`
-- ostatní RSS zdroje → profile sync obvykle deaktivován
+- ostatní RSS zdroje → podle `profile_sync.social_profile`; bez něj se profil nesynchronizuje
+
+Pole `web:` se u RSS zdrojů doplní z domény feedu, pokud ho nemá profil na síti ani bot (`ProfileFieldsBuilder.website_from_feed`).
 
 Frekvence: 1× týdně v neděli — viz [`../40-tools/runtime.md`](../40-tools/runtime.md).
 

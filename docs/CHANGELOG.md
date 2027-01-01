@@ -16,6 +16,12 @@ Tento changelog je psaný **chronologicky po měsících** (projekt nepoužívá
 ---
 
 ---
+## 2027-01 — Web v profilu botů z RSS
+
+### Opraveno
+- Synchronizace profilu: když web není v profilu na sociální síti ani u bota, doplní se z adresy RSS feedu (dřív zůstala pomlčka). Vyplněný web se nepřepisuje; služební adresy (rss.app, FeedBurner, `servis.`, `api.`, `rss.`…) se nepoužijí
+
+---
 ## 2026-12 — Twitter jen přes Nitter, konec IFTTT a Syndication API
 
 Twitter přešel z IFTTT webhooků na Nitter polling (od 8. 12. všechny zdroje). Po smazání IFTTT appletů a týdnu bez webhooků je IFTTT kód odstraněn. Viz ADR-056.
