@@ -20,6 +20,7 @@ Tento changelog je psaný **chronologicky po měsících** (projekt nepoužívá
 
 ### Opraveno
 - Synchronizace profilu: když web není v profilu na sociální síti ani u bota, doplní se z adresy RSS feedu (dřív zůstala pomlčka). Vyplněný web se nepřepisuje; služební adresy (rss.app, FeedBurner, `servis.`, `api.`, `rss.`…) se nepoužijí
+- RSS bez dat: když přijde víc nových článků, než je `max_posts_per_run`, zbytek vyjde v dalších bězích (dřív se nad limit ztratil). Nové je to, co stojí ve feedu nad naposledy vyřízeným článkem; co je pod ním, se nevydává
 
 ---
 ## 2026-12 — Twitter jen přes Nitter, konec IFTTT a Syndication API

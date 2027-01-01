@@ -319,11 +319,11 @@ end
 
     # Posts newer than last_success all go out, the oldest first; what is over the
     # limit waits for the next run. Without a date (RSS, a new source) the feed
-    # reaches far back, so only its newest posts are taken, and the recent ones
+    # reaches far back, so only its newest posts are taken, and the new ones
     # that an earlier run did not get to.
     max_posts = source.max_posts_per_run
     posts = posts.sort_by { |p| p.published_at || Time.at(0) }
-    posts = left_behind(source, posts[0...-max_posts] || []) + posts.last(max_posts) unless since
+    posts = left_behind(source, posts, max_posts) + posts.last(max_posts) unless since
 
     published_count = 0
     failed_count = 0
@@ -416,14 +416,23 @@ end
 
   # More new posts than the limit came between two runs: the older ones still go out.
   # Only for as long as a failed post is retried, the feed may offer weeks of articles.
-  def left_behind(source, posts)
+  # Without a date the age is unknown, there the order tells: what stands above the
+  # newest post we have already dealt with is new.
+  # @param posts [Array] everything the feed offers, the oldest first
+  # @param newest_count [Integer] how many at the end go out anyway
+  def left_behind(source, posts, newest_count)
+    older = posts[0...-newest_count] || []
+    first_new = posts.size - posts.reverse_each.take_while { |post| unseen?(source, post) }.size if older.any? { |post| undated?(post) }
     recent = Time.now - PUBLISH_RETRY_SECONDS
-    posts.select do |post|
-      next if undated?(post) || post.published_at < recent
 
-      post_id = post.id || post.url
-      !@state_manager.published?(source.id, post_id) && !@state_manager.skipped_recently?(source.id, post_id)
+    older.select.with_index do |post, index|
+      undated?(post) ? index >= first_new : post.published_at >= recent && unseen?(source, post)
     end
+  end
+
+  def unseen?(source, post)
+    post_id = post.id || post.url
+    !@state_manager.published?(source.id, post_id) && !@state_manager.skipped_recently?(source.id, post_id)
   end
 
   # A post older than the last check that has already been published or filtered out

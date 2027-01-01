@@ -170,6 +170,28 @@ test('nejdřív vyjdou nejstarší nevydané', %w[n1 n3 n4], published)
 test('ostatní v dalších bězích, každý jednou, týden starý ne', %w[n1 n3 n4 n5 n6 n7 n8], published)
 
 # =============================================================================
+section('RSS bez dat: nové číslo časopisu se vydá postupně celé')
+# =============================================================================
+# Adaptér dává položkám bez data čas podle pořadí ve feedu, první je nejnovější
+undated_feed = lambda do |*ids|
+  ids.each_with_index.map { |id, i| FeedPost.new(id, Time.now - i / 1000.0).tap { |p| p.define_singleton_method(:raw) { { undated: true } } } }
+end
+run_undated = lambda do |ids, done:, runs: 1, extra: []|
+  out = []
+  runner = runner_with(MemoryState.new(last_success: Time.now - 3600, published: done), undated_feed.(*ids) + extra, out)
+  runs.times { quietly { runner.send(:process_source, source('rss', { max_posts_per_run: 2 })) } }
+  out
+end
+issue = %w[c7 c6 c5 c4 c3 c2 c1]
+test('první běh: dva nejstarší z nových', %w[c1 c2], run_undated.(issue, done: []))
+test('další běhy: zbytek, každý jednou', %w[c1 c2 c3 c4 c5 c6 c7], run_undated.(issue, done: [], runs: 6))
+test('nové nad vydaným: vyjdou všechny nové', %w[c3 c4 c5 c6 c7], run_undated.(issue, done: %w[c1 c2], runs: 6))
+test('nevydané pod už vydaným jsou staré, nevyjdou', %w[c6 c7], run_undated.(issue, done: %w[c5], runs: 6))
+test('vydané připnuté nahoře: dál se berou jen nejnovější', %w[c6], run_undated.(issue, done: %w[c7], runs: 6))
+test('starý článek s datem nevyjde ani vedle nových bez data', issue.reverse,
+     run_undated.(issue, done: [], runs: 6, extra: [FeedPost.new('starý s datem', Time.now - 7 * 86_400)]))
+
+# =============================================================================
 section('resume: zvolený čas platí i pro stahování')
 # =============================================================================
 require 'tmpdir'
