@@ -52,6 +52,10 @@ module Syncers
     # Mastodon hard limit for a single field value (characters).
     MASTODON_FIELD_VALUE_MAX = 255
 
+    # Feed hosts that are not the website itself: aggregators, podcast hosting,
+    # mirrors, and service subdomains (servis.idnes.cz, api.mujrozhlas.cz).
+    FEED_SERVICE_HOSTS = /\A(?:api|rss|feeds?|servis)\.|(?:\A|\.)(?:rss\.app|feedburner\.com|spreaker\.com|trumpstruth\.org)\z/i
+
     # Short display labels for each source platform, used in the SPRAVUJE field.
     PLATFORM_LABELS = {
       'twitter'   => 'X',
@@ -91,6 +95,7 @@ module Syncers
     # @param current_fields [Array<Hash>] Current Mastodon fields
     # @param extra_data [Hash] Additional profile data.
     #   :website          → when present, used for web: instead of the current Mastodon value
+    #   :feed_website     → used for web: only when neither of the above is known
     #   :source_platforms → overrides the managed-by platform list
     # @return [Array<Hash>] 4-element fields array with :name and :value
     def build_fields(handle, current_fields, extra_data = {})
@@ -102,6 +107,7 @@ module Syncers
                   else
                     extract_web_value(current_fields)
                   end
+      web_value = sanitize_url_field(extra_data[:feed_website]) if EMPTY_WEB_MARKERS.include?(web_value)
       web_value = EMPTY_FIELD_VALUE if web_value.empty?
 
       [
@@ -110,6 +116,20 @@ module Syncers
         { name: labels[:managed],   value: build_managed_by_value(source_platforms: extra_data[:source_platforms]) },
         { name: labels[:retention], value: "#{retention_days} #{labels[:days]}" }
       ]
+    end
+
+    # Website of an RSS source, taken from the address of its feed.
+    # @param feed_url [String, nil]
+    # @return [String, nil] e.g. "https://ekolist.cz", or nil when the feed lives on
+    #   a service host and says nothing about the website
+    def self.website_from_feed(feed_url)
+      uri = URI.parse(feed_url.to_s.strip)
+      return nil unless uri.is_a?(URI::HTTP) && uri.host
+      return nil if uri.host.match?(FEED_SERVICE_HOSTS)
+
+      "#{uri.scheme}://#{uri.host.downcase}"
+    rescue URI::InvalidURIError
+      nil
     end
 
     # Extract the current web: field value from Mastodon fields.

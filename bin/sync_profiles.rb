@@ -457,6 +457,10 @@ class ProfileSyncRunner
   end
 
   def run_syncer(source, syncer, sync_config)
+    if source.platform == 'rss'
+      syncer.feed_website = Syncers::ProfileFieldsBuilder.website_from_feed(source.data.dig(:source, :feed_url))
+    end
+
     if @options[:dry_run]
       syncer.preview
       @stats[:skipped] += 1

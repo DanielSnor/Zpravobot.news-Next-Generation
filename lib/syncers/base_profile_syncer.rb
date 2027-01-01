@@ -41,6 +41,9 @@ module Syncers
     attr_reader :mastodon_instance, :mastodon_token,
                 :language, :retention_days, :cache_dir, :use_cache, :mentions_config
 
+    # Website derived from the RSS feed, fills an otherwise empty web: field
+    attr_accessor :feed_website
+
     def initialize(mastodon_instance:, mastodon_token:,
                    language: 'cs', retention_days: 90, cache_dir: nil, use_cache: true,
                    mentions_config: nil, source_platforms: nil)
@@ -173,7 +176,7 @@ module Syncers
         log '  Fetching current Mastodon profile fields...'
         current_fields = @profile_updater.fetch_fields
 
-        new_fields = build_fields(profile[:handle], current_fields, profile.merge(source_platforms: @source_platforms))
+        new_fields = build_fields(profile[:handle], current_fields, profile.merge(source_platforms: @source_platforms, feed_website: feed_website))
 
         new_fields.each_with_index do |field, idx|
           params[:"fields_attributes[#{idx}][name]"] = field[:name]

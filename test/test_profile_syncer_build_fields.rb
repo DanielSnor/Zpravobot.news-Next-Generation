@@ -373,6 +373,30 @@ test 'platform website replaces legacy ""', 'https://fel.cvut.cz', fields[1][:va
 fields = twitter_syncer.send(:build_fields, 'hrzinap', EMPTY_FIELDS)
 test 'no field value is ""', false, fields.any? { |f| f[:value] == '""' }
 
+# ============================================================
+# build_fields — website from the RSS feed fills only an empty web:
+# ============================================================
+puts
+puts 'build_fields — website from the RSS feed'
+
+feed = { feed_website: 'https://dopravnidenik.cz' }
+web  = ->(current, extra) { twitter_syncer.send(:build_fields, 'x', current, extra)[1][:value] }
+test 'no web: field → website from the feed', 'https://dopravnidenik.cz', web.call(EMPTY_FIELDS, feed)
+test 'dash → website from the feed', 'https://dopravnidenik.cz', web.call([{ name: 'web:', value: '—' }], feed)
+test 'web: already filled → kept', 'https://jiny.cz', web.call([{ name: 'web:', value: 'https://jiny.cz' }], feed)
+test 'website from the social network wins', 'https://ze-site.cz', web.call(EMPTY_FIELDS, feed.merge(website: 'https://ze-site.cz'))
+test 'no website known → dash', '—', web.call(EMPTY_FIELDS, { feed_website: nil })
+
+from_feed = Syncers::ProfileFieldsBuilder.method(:website_from_feed)
+test 'www kept', 'https://www.ceska-justice.cz', from_feed.call('https://www.ceska-justice.cz/feed/')
+test 'section subdomain kept', 'https://wave.rozhlas.cz', from_feed.call('https://wave.rozhlas.cz/rss')
+%w[https://rss.app/feeds/a.xml https://feeds.feedburner.com/x https://api.mujrozhlas.cz/rss/1
+   https://rss.podcasty.seznam.cz/x https://www.spreaker.com/show/1 https://www.trumpstruth.org/feed].each do |url|
+  test "service host → nil (#{url})", nil, from_feed.call(url)
+end
+test 'missing address → nil', nil, from_feed.call(nil)
+test 'broken address → nil', nil, from_feed.call('https://a b/')
+
 # Platform URL (field 0) always http/https
 fields = twitter_syncer.send(:build_fields, 'ct24zive', EMPTY_FIELDS)
 test 'platform URL field starts with https',
